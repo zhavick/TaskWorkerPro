@@ -55,7 +55,7 @@ export default function TaskStudioPage() {
   const params = useParams();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user: currentUser, isAdmin, userId: currentUserId } = useCurrentUser();
+  const { user: currentUser, isAdmin, isProjectManager, userId: currentUserId } = useCurrentUser();
   const taskId = Number(params.id);
 
   // Main task fields
@@ -299,11 +299,17 @@ export default function TaskStudioPage() {
   const totalSeconds = sessions.reduce((acc: number, s: any) => acc + (s.duration || 0), 0);
   const totalHours = Math.round((totalSeconds / 3600) * 10) / 10;
 
-  // Creator & Admin authorization check (User Request #4)
+  // Creator, Project Manager (same company), & Admin authorization check
   const isCreator = task?.createdByUserId
     ? task.createdByUserId === currentUserId
     : task?.assignedToUserId === currentUserId;
-  const canEdit = Boolean(isAdmin || isCreator);
+  const isSameCompany = Boolean(
+    !currentUser?.companyId ||
+    !task?.companyId ||
+    task.companyId === currentUser.companyId
+  );
+  const isProjectManagerInSameCompany = Boolean(isProjectManager && isSameCompany);
+  const canEdit = Boolean(isAdmin || isProjectManagerInSameCompany || isCreator);
 
   // Past month completed task protection (User Request #5)
   // If task status === 2 (Done), and its dueDate or createdAt is before the 1st of the current month, deletion is locked!
@@ -334,7 +340,7 @@ export default function TaskStudioPage() {
         throw new Error("Judul tugas wajib diisi.");
       }
       if (!canEdit) {
-        throw new Error("Hanya pembuat tugas atau Administrator yang dapat menyimpan perubahan data tugas.");
+        throw new Error("Hanya pembuat tugas, Project Manager, atau Administrator yang dapat menyimpan perubahan data tugas.");
       }
 
       const payload: any = {
@@ -383,7 +389,7 @@ export default function TaskStudioPage() {
   const toggleSubtaskMutation = useMutation({
     mutationFn: async ({ subtaskId, currentStatus }: { subtaskId: number; currentStatus: any }) => {
       if (!canEdit) {
-        throw new Error("Hanya pembuat tugas atau Administrator yang dapat mengubah sub-tugas ini.");
+        throw new Error("Hanya pembuat tugas, Project Manager, atau Administrator yang dapat mengubah sub-tugas ini.");
       }
       const curNum = parseStatus(currentStatus);
       const nextStatus = curNum === 2 ? 0 : 2;
@@ -405,7 +411,7 @@ export default function TaskStudioPage() {
   const addSubtaskMutation = useMutation({
     mutationFn: async () => {
       if (!canEdit) {
-        throw new Error("Hanya pembuat tugas atau Administrator yang dapat menambah sub-tugas.");
+        throw new Error("Hanya pembuat tugas, Project Manager, atau Administrator yang dapat menambah sub-tugas.");
       }
       const res = await apiClient.post(`/tasks/${taskId}/subtasks`, {
         title: subtaskTitle.trim(),
@@ -425,7 +431,7 @@ export default function TaskStudioPage() {
   const deleteTaskMutation = useMutation({
     mutationFn: async () => {
       if (!canEdit) {
-        throw new Error("Hanya pembuat tugas atau Administrator yang dapat menghapus tugas ini.");
+        throw new Error("Hanya pembuat tugas, Project Manager, atau Administrator yang dapat menghapus tugas ini.");
       }
       if (isPastMonthDone) {
         throw new Error("Data tugas bulan lalu yang sudah selesai dilindungi arsip dan tidak dapat dihapus.");
@@ -551,7 +557,7 @@ export default function TaskStudioPage() {
         <div className="mx-3 mt-4 sm:mx-6 lg:mx-8 xl:mx-10 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200 flex items-center gap-3 shadow-xs">
           <Lock className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="text-xs sm:text-sm">
-            <span className="font-bold">Mode Hanya Lihat (Read-Only):</span> Anda tidak memiliki hak akses untuk mengedit tugas ini. Tugas ini dibuat oleh <strong>{task?.createdByUserName || "pengguna lain"}</strong>. Hanya pembuat tugas tersebut atau Administrator yang dapat memperbarui atau menghapus tugas ini.
+            <span className="font-bold">Mode Hanya Lihat (Read-Only):</span> Anda tidak memiliki hak akses untuk mengedit tugas ini. Tugas ini dibuat oleh <strong>{task?.createdByUserName || "pengguna lain"}</strong>. Hanya pembuat tugas tersebut, Project Manager perusahaan, atau Administrator yang dapat memperbarui atau menghapus tugas ini.
           </div>
         </div>
       )}

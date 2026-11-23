@@ -74,7 +74,7 @@ type SortField = "title" | "project" | "priority" | "status" | "progress" | "due
 
 export default function TasksListPage() {
   const queryClient = useQueryClient();
-  const { user: currentUser, isAdmin, userId: currentUserId } = useCurrentUser();
+  const { user: currentUser, isAdmin, isProjectManager, userId: currentUserId } = useCurrentUser();
 
   // Search & Filter state
   const [search, setSearch] = useState("");
@@ -180,6 +180,12 @@ export default function TasksListPage() {
 
   const canUserModifyTask = (t: any) => {
     if (isAdmin) return true;
+    if (isProjectManager) {
+      if (!currentUser?.companyId || !t.companyId || t.companyId === currentUser.companyId) {
+        return true;
+      }
+      return false;
+    }
     if (t.createdByUserId) {
       return t.createdByUserId === currentUserId;
     }
@@ -197,7 +203,7 @@ export default function TasksListPage() {
   const nonModifiableCount = useMemo(() => {
     if (isAdmin) return 0;
     return selectedTasks.filter((t: any) => !canUserModifyTask(t)).length;
-  }, [selectedTasks, isAdmin, currentUserId]);
+  }, [selectedTasks, isAdmin, isProjectManager, currentUser?.companyId, currentUserId]);
 
   // 2. Projects Query for filter & select
   const { data: projects = [] } = useQuery<any[]>({

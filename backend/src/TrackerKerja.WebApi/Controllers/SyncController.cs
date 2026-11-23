@@ -269,7 +269,6 @@ public class SyncController : ControllerBase
             return false;
         }
 
-        // Hanya kunci dari konfigurasi (env/appsettings) dan SystemSettings yang berlaku, tanpa kunci bawaan di kode
         var validKeys = new HashSet<string>(StringComparer.Ordinal);
 
         var configuredKey = _configuration["SyncSettings:ApiKey"] 
@@ -290,14 +289,21 @@ public class SyncController : ControllerBase
 
         if (_context != null)
         {
-            var dbKeys = _context.SystemSettings
-                .Where(s => s.Key == "Sync_ApiKey" || s.Key == "HostSync_ApiKey" || s.Key == "Sync_HostSecret" || s.Key == "SyncApiKey" || s.Key == "SyncSettings:ApiKey")
-                .Select(s => s.Value)
-                .ToList();
-
-            foreach (var dbKey in dbKeys)
+            try
             {
-                if (!string.IsNullOrWhiteSpace(dbKey)) validKeys.Add(dbKey.Trim());
+                var dbKeys = _context.SystemSettings
+                    .Where(s => s.Key == "Sync_ApiKey" || s.Key == "HostSync_ApiKey" || s.Key == "Sync_HostSecret" || s.Key == "SyncApiKey" || s.Key == "SyncSettings:ApiKey")
+                    .Select(s => s.Value)
+                    .ToList();
+
+                foreach (var dbKey in dbKeys)
+                {
+                    if (!string.IsNullOrWhiteSpace(dbKey)) validKeys.Add(dbKey.Trim());
+                }
+            }
+            catch
+            {
+                // In case database table is not yet migrated
             }
         }
 

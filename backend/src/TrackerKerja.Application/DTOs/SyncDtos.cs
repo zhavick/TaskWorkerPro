@@ -57,6 +57,11 @@ public record CompanySyncDto
     public string? Description { get; init; }
     public string? Address { get; init; }
     public string? ContactEmail { get; init; }
+    public bool EnableDms { get; init; } = true;
+    public bool EnableTicketing { get; init; } = true;
+    public bool EnableInvoicing { get; init; } = true;
+    public long MaxStorageSizeBytes { get; init; } = 1073741824;
+    public long MaxUploadFileSizeBytes { get; init; } = 52428800;
     public DateTimeOffset CreatedAt { get; init; }
 }
 
@@ -81,6 +86,10 @@ public record UserSyncDto
     public bool IsApproved { get; init; }
     public DateTimeOffset? ApprovedAt { get; init; }
     public string? ApprovedByUserId { get; init; }
+    public string? RejectionReason { get; init; }
+    public bool IsActive { get; init; } = true;
+    public DateTimeOffset? ResignedAt { get; init; }
+    public string? ResignationReason { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
 }
 
@@ -160,6 +169,7 @@ public record TaskSyncDto
     public int? ProjectId { get; init; }
     public int? CategoryId { get; init; }
     public string? AssignedToUserId { get; init; }
+    public string? CreatedByUserId { get; init; }
     public int? ParentTaskId { get; init; }
     public int? CompanyId { get; init; }
     public DateTimeOffset? StartDate { get; init; }
@@ -331,11 +341,170 @@ public record RewardClaimSyncDto
     public int RewardItemId { get; init; }
     public string? RewardItemName { get; init; }
     public int PointsSpent { get; init; }
+    public decimal PointValueSnapshot { get; init; } = 100.00m;
+    public decimal RupiahEquivalent { get; init; }
     public ClaimStatus Status { get; init; }
+    public string? UserNotes { get; init; }
+    public string? AdminNotes { get; init; }
     public DateTimeOffset ClaimedAt { get; init; }
     public DateTimeOffset? ProcessedAt { get; init; }
     public string? ProcessedByUserId { get; init; }
-    public string? AdminNotes { get; init; }
+}
+
+public record ClientSyncDto
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string Code { get; init; } = string.Empty;
+    public string? Email { get; init; }
+    public string? Phone { get; init; }
+    public string? ContactPerson { get; init; }
+    public string? Address { get; init; }
+    public string? TaxId { get; init; }
+    public string? Notes { get; init; }
+    public bool IsActive { get; init; } = true;
+    public int? CompanyId { get; init; }
+    public int? SourceCompanyId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
+}
+
+public record RoleSyncDto
+{
+    public string Id { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public string NormalizedName { get; init; } = string.Empty;
+    public string? ConcurrencyStamp { get; init; }
+}
+
+public record UserRoleSyncDto
+{
+    public string UserId { get; init; } = string.Empty;
+    public string RoleId { get; init; } = string.Empty;
+    public string? RoleName { get; init; }
+}
+
+public record IssueTicketSyncDto
+{
+    public int Id { get; init; }
+    public string TicketCode { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public IssueStatus Status { get; init; } = IssueStatus.Open;
+    public IssuePriority Priority { get; init; } = IssuePriority.Medium;
+    public string? Category { get; init; }
+    public int CompanyId { get; init; }
+    public int? ProjectId { get; init; }
+    public string? ReportedByUserId { get; init; }
+    public string? AssignedToUserId { get; init; }
+    public DateTimeOffset? ResolvedAt { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
+}
+
+public record IssueTicketCommentSyncDto
+{
+    public int Id { get; init; }
+    public int TicketId { get; init; }
+    public string UserId { get; init; } = string.Empty;
+    public string Message { get; init; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
+public record InvoiceSyncDto
+{
+    public int Id { get; init; }
+    public string InvoiceNumber { get; init; } = string.Empty;
+    public int CompanyId { get; init; }
+    public int? ProjectId { get; init; }
+    public int? ClientId { get; init; }
+    public string ClientName { get; init; } = string.Empty;
+    public string? ClientEmail { get; init; }
+    public string? ClientAddress { get; init; }
+    public DateTimeOffset IssueDate { get; init; }
+    public DateTimeOffset DueDate { get; init; }
+    public InvoiceStatus Status { get; init; } = InvoiceStatus.Draft;
+    public decimal TaxRatePercent { get; init; } = 11.00m;
+    public decimal DiscountAmount { get; init; }
+    public decimal SubTotal { get; init; }
+    public decimal TaxAmount { get; init; }
+    public decimal TotalAmount { get; init; }
+    public string? Notes { get; init; }
+    public string? CreatedByUserId { get; init; }
+    public DateTimeOffset? PaidAt { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
+}
+
+public record InvoiceItemSyncDto
+{
+    public int Id { get; init; }
+    public int InvoiceId { get; init; }
+    public string Description { get; init; } = string.Empty;
+    public decimal Quantity { get; init; } = 1.00m;
+    public decimal UnitPrice { get; init; }
+    public decimal Amount { get; init; }
+}
+
+public record MasterInvoiceItemSyncDto
+{
+    public int Id { get; init; }
+    public int CompanyId { get; init; }
+    public string Code { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public string Category { get; init; } = "Jasa";
+    public string Unit { get; init; } = "Jam";
+    public decimal UnitPrice { get; init; }
+    public bool IsActive { get; init; } = true;
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
+}
+
+public record TimesheetPeriodSyncDto
+{
+    public int Id { get; init; }
+    public int CompanyId { get; init; }
+    public string PeriodCode { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public DateOnly StartDate { get; init; }
+    public DateOnly EndDate { get; init; }
+    public int WorkingDaysCount { get; init; }
+    public bool IsClosed { get; init; }
+    public string? Notes { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
+}
+
+public record CompanyTimesheetConfigSyncDto
+{
+    public int Id { get; init; }
+    public int CompanyId { get; init; }
+    public string? TemplateFilePath { get; init; }
+    public string HeaderTitle { get; init; } = "ELISTEC - Timesheet";
+    public string ClientName { get; init; } = "Tugu Insurance";
+    public string? SowNumber { get; init; }
+    public string ApproverTitle { get; init; } = "Mengetahui,";
+    public string ApproverName { get; init; } = "xxxx";
+    public string ResourceTitle { get; init; } = "Resource,";
+    public bool IncludeWeekends { get; init; } = true;
+    public string WeekendTaskTextFormat { get; init; } = "Hari Libur Akhir Pekan ({DayName}) - Tidak Ada Pengerjaan Task";
+    public int HeaderRowIndex { get; init; } = 7;
+    public int DataStartRowIndex { get; init; } = 8;
+    public string ColumnsMappingJson { get; init; } = string.Empty;
+    public DateTimeOffset UpdatedAt { get; init; }
+}
+
+public record HolidaySyncDto
+{
+    public int Id { get; init; }
+    public DateOnly Date { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public bool IsNational { get; init; } = true;
+    public int? CompanyId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
 }
 
 public record AnnouncementSyncDto
@@ -356,11 +525,14 @@ public record AnnouncementSyncDto
 public record SyncDatabaseData
 {
     public List<CompanySyncDto> Companies { get; init; } = new();
+    public List<RoleSyncDto> Roles { get; init; } = new();
     public List<UserSyncDto> Users { get; init; } = new();
+    public List<UserRoleSyncDto> UserRoles { get; init; } = new();
     public List<CategorySyncDto> Categories { get; init; } = new();
     public List<MasterPrioritySyncDto> MasterPriorities { get; init; } = new();
     public List<MasterStatusSyncDto> MasterStatuses { get; init; } = new();
     public List<MasterMilestoneSyncDto> MasterMilestones { get; init; } = new();
+    public List<ClientSyncDto> Clients { get; init; } = new();
     public List<MasterBadgeSyncDto> MasterBadges { get; init; } = new();
     public List<UserBadgeSyncDto> UserBadges { get; init; } = new();
     public List<DailyCheckInSyncDto> DailyCheckIns { get; init; } = new();
@@ -376,6 +548,14 @@ public record SyncDatabaseData
     public List<WorkNoteSyncDto> Notes { get; init; } = new();
     public List<NoteAttachmentSyncDto> NoteAttachments { get; init; } = new();
     public List<CompanyDocumentSyncDto> Documents { get; init; } = new();
+    public List<IssueTicketSyncDto> IssueTickets { get; init; } = new();
+    public List<IssueTicketCommentSyncDto> IssueTicketComments { get; init; } = new();
+    public List<InvoiceSyncDto> Invoices { get; init; } = new();
+    public List<InvoiceItemSyncDto> InvoiceItems { get; init; } = new();
+    public List<MasterInvoiceItemSyncDto> MasterInvoiceItems { get; init; } = new();
+    public List<TimesheetPeriodSyncDto> TimesheetPeriods { get; init; } = new();
+    public List<CompanyTimesheetConfigSyncDto> CompanyTimesheetConfigs { get; init; } = new();
+    public List<HolidaySyncDto> Holidays { get; init; } = new();
 }
 
 public record SyncPayload

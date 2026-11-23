@@ -28,7 +28,11 @@ public record CreateCompanyRequest(
     bool EnableTicketing = true,
     bool EnableInvoicing = true,
     long? MaxStorageSizeBytes = null,
-    long? MaxUploadFileSizeBytes = null
+    long? MaxUploadFileSizeBytes = null,
+    string? InitialMemberFullName = null,
+    string? InitialMemberEmail = null,
+    string? InitialMemberJobTitle = null,
+    string? InitialMemberPassword = null
 );
 
 public record UpdateCompanyRequest(

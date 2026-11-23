@@ -151,4 +151,36 @@ public record ResetGamificationPointsRequest(
     bool ResetClaims = true
 );
 
+public record GamificationConfigDto(
+    decimal PointRupiahValue,
+    int PointReferenceBase,
+    decimal PointReferenceRupiah,
+    decimal MonthlyClaimBudget,
+    int MinClaimPoints,
+    int MaxClaimPointsPerTx,
+    int DailyCheckInPoints,
+    int MonthlyMilestonePoints,
+    bool EnableRewardClaims,
+    int TotalClaimsCount,
+    int TotalPointsClaimed,
+    decimal TotalApprovedAmount,
+    decimal TotalPendingAmount,
+    decimal TotalSpentMonth,
+    decimal RemainingMonthlyBudget,
+    double BudgetUtilizationPercent
+);
+
+public record UpdateGamificationConfigRequest(
+    int? PointReferenceBase = null,
+    decimal? PointReferenceRupiah = null,
+    decimal? PointRupiahValue = null,
+    decimal? MonthlyClaimBudget = null,
+    int? MinClaimPoints = null,
+    int? MaxClaimPointsPerTx = null,
+    int? DailyCheckInPoints = null,
+    int? MonthlyMilestonePoints = null,
+    bool? EnableRewardClaims = null
+);
+
+
 

@@ -5,6 +5,7 @@ using TrackerKerja.Application.Common.Interfaces;
 using TrackerKerja.Application.DTOs;
 using TrackerKerja.Domain.Entities;
 using TrackerKerja.Infrastructure.Persistence;
+using TrackerKerja.Infrastructure.Services;
 
 namespace TrackerKerja.WebApi.Controllers;
 
@@ -117,7 +118,7 @@ public class CompaniesController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> CreateCompany([FromBody] CreateCompanyRequest request)
     {
-        if (!_tenantService.IsSuperAdmin)
+        if (!_tenantService.IsSuperAdmin && !CheckIsAdmin() && !_tenantService.IsProjectManager)
         {
             return Forbid();
         }
@@ -158,6 +159,38 @@ public class CompaniesController : ControllerBase
         _context.Companies.Add(company);
         await _context.SaveChangesAsync();
 
+        // Tambah Anggota Tim / PIC Perusahaan Awal (Opsional)
+        if (!string.IsNullOrWhiteSpace(request.InitialMemberFullName) && !string.IsNullOrWhiteSpace(request.InitialMemberEmail))
+        {
+            var cleanMemberEmail = request.InitialMemberEmail.Trim().ToLowerInvariant();
+            var emailExists = await _context.Users.AnyAsync(u => u.Email != null && u.Email.ToLower() == cleanMemberEmail);
+            if (!emailExists)
+            {
+                var initialUser = new AppUser
+                {
+                    Id = Guid.NewGuid().ToString(),
+                    FullName = request.InitialMemberFullName.Trim(),
+                    Email = cleanMemberEmail,
+                    NormalizedEmail = cleanMemberEmail.ToUpperInvariant(),
+                    UserName = cleanMemberEmail,
+                    NormalizedUserName = cleanMemberEmail.ToUpperInvariant(),
+                    JobTitle = string.IsNullOrWhiteSpace(request.InitialMemberJobTitle) ? "PIC / Anggota Tim" : request.InitialMemberJobTitle.Trim(),
+                    CompanyId = company.Id,
+                    PasswordHash = PasswordHasher.HashPassword(string.IsNullOrWhiteSpace(request.InitialMemberPassword) ? "Tracker2026!" : request.InitialMemberPassword),
+                    IsApproved = true,
+                    ApprovedAt = DateTimeOffset.UtcNow,
+                    ApprovedByUserId = _tenantService.UserId,
+                    IsActive = true,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    EmailConfirmed = true
+                };
+                _context.Users.Add(initialUser);
+                await _context.SaveChangesAsync();
+            }
+        }
+
+        var totalMembers = await _context.Users.CountAsync(u => u.CompanyId == company.Id && u.IsApproved);
+
         var dto = new CompanyDto(
             company.Id,
             company.Name,
@@ -166,7 +199,7 @@ public class CompaniesController : ControllerBase
             company.Address,
             company.ContactEmail,
             company.CreatedAt,
-            0,
+            totalMembers,
             0,
             0,
             company.EnableDms,

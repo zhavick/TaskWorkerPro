@@ -305,11 +305,12 @@ public class GamificationController : ControllerBase
             }
         }
 
+        var (_, _, _, _, _, _, dailyPts, milestonePts, _) = await GetGamificationSettingsAsync();
         bool isMonthlyMilestone = newStreak >= 30;
-        int pointsEarned = 10;
+        int pointsEarned = dailyPts;
         if (isMonthlyMilestone)
         {
-            pointsEarned += 500; // Monthly streak 30-day bonus per FSD 5.20.3
+            pointsEarned += milestonePts; // Monthly streak 30-day bonus per FSD 5.20.3
         }
 
         var entry = new DailyCheckIn
@@ -503,9 +504,248 @@ public class GamificationController : ControllerBase
         });
     }
 
+    private async Task<(
+        decimal PointRupiahValue,
+        int PointReferenceBase,
+        decimal PointReferenceRupiah,
+        decimal MonthlyClaimBudget,
+        int MinClaimPoints,
+        int MaxClaimPointsPerTx,
+        int DailyCheckInPoints,
+        int MonthlyMilestonePoints,
+        bool EnableRewardClaims)> GetGamificationSettingsAsync()
+    {
+        var settings = await _context.SystemSettings
+            .AsNoTracking()
+            .Where(s => s.Key.StartsWith("Gamification") || s.Key.StartsWith("Gamification:"))
+            .ToDictionaryAsync(s => s.Key, s => s.Value);
+
+        int pointBase = 10;
+        if (settings.TryGetValue("Gamification:PointReferenceBase", out var baseStr) && int.TryParse(baseStr, out var pb))
+        {
+            pointBase = pb > 0 ? pb : 10;
+        }
+        else if (settings.TryGetValue("Gamification_PointReferenceBase", out var pb2Str) && int.TryParse(pb2Str, out var pb2))
+        {
+            pointBase = pb2 > 0 ? pb2 : 10;
+        }
+
+        decimal pointRefRp = 100.00m;
+        if (settings.TryGetValue("Gamification:PointReferenceRupiah", out var refRpStr) &&
+            decimal.TryParse(refRpStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var prp))
+        {
+            pointRefRp = prp;
+        }
+        else if (settings.TryGetValue("Gamification_PointReferenceRupiah", out var refRp2Str) &&
+                 decimal.TryParse(refRp2Str, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var prp2))
+        {
+            pointRefRp = prp2;
+        }
+
+        decimal pointVal = pointBase > 0 ? Math.Round(pointRefRp / pointBase, 4) : 10.00m;
+        if (settings.TryGetValue("Gamification:PointRupiahValue", out var valStr) &&
+            decimal.TryParse(valStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var pv))
+        {
+            pointVal = pv;
+        }
+        else if (settings.TryGetValue("Gamification_PointValueRupiah", out var valLegacyStr) &&
+                 decimal.TryParse(valLegacyStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var pvl))
+        {
+            pointVal = pvl;
+        }
+
+        decimal monthlyBudget = 5000000.00m;
+        if (settings.TryGetValue("Gamification:MonthlyClaimBudget", out var mbStr) &&
+            decimal.TryParse(mbStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var mb))
+        {
+            monthlyBudget = mb;
+        }
+
+        int minClaim = 10;
+        if (settings.TryGetValue("Gamification:MinClaimPoints", out var minStr) && int.TryParse(minStr, out var mcp))
+        {
+            minClaim = mcp;
+        }
+
+        int maxClaim = 1000;
+        if (settings.TryGetValue("Gamification:MaxClaimPointsPerTx", out var maxStr) && int.TryParse(maxStr, out var mxcp))
+        {
+            maxClaim = mxcp;
+        }
+
+        int dailyPts = 10;
+        if (settings.TryGetValue("Gamification:DailyCheckInPoints", out var dStr) && int.TryParse(dStr, out var dp))
+        {
+            dailyPts = dp;
+        }
+        else if (settings.TryGetValue("Gamification_DailyCheckInPoints", out var dStr2) && int.TryParse(dStr2, out var dp2))
+        {
+            dailyPts = dp2;
+        }
+
+        int milestonePts = 500;
+        if (settings.TryGetValue("Gamification:MonthlyMilestonePoints", out var msStr) && int.TryParse(msStr, out var msp))
+        {
+            milestonePts = msp;
+        }
+        else if (settings.TryGetValue("Gamification_MonthlyStreakBonusPoints", out var msStr2) && int.TryParse(msStr2, out var msp2))
+        {
+            milestonePts = msp2;
+        }
+
+        bool enableClaims = true;
+        if (settings.TryGetValue("Gamification:EnableRewardClaims", out var encStr) && bool.TryParse(encStr, out var ec))
+        {
+            enableClaims = ec;
+        }
+
+        return (pointVal, pointBase, pointRefRp, monthlyBudget, minClaim, maxClaim, dailyPts, milestonePts, enableClaims);
+    }
+
+    [HttpGet("config")]
+    public async Task<IActionResult> GetGamificationConfig()
+    {
+        var (pointRupiahVal, pointBase, pointRefRp, monthlyBudget, minClaim, maxClaim, dailyPts, milestonePts, enableClaims) = await GetGamificationSettingsAsync();
+
+        var today = DateTime.UtcNow;
+        var startOfMonth = new DateTimeOffset(new DateTime(today.Year, today.Month, 1), TimeSpan.Zero);
+
+        var claimsQuery = _context.RewardClaims.AsNoTracking();
+
+        var totalClaimsCount = await claimsQuery.CountAsync();
+        var totalPointsClaimed = await claimsQuery
+            .Where(c => c.Status != ClaimStatus.Rejected)
+            .SumAsync(c => (int?)c.PointsSpent) ?? 0;
+
+        var totalApprovedAmount = await claimsQuery
+            .Where(c => c.Status == ClaimStatus.Approved)
+            .SumAsync(c => (decimal?)c.RupiahEquivalent) ?? 0m;
+
+        var totalPendingAmount = await claimsQuery
+            .Where(c => c.Status == ClaimStatus.Pending)
+            .SumAsync(c => (decimal?)c.RupiahEquivalent) ?? 0m;
+
+        var totalSpentMonth = await claimsQuery
+            .Where(c => c.Status == ClaimStatus.Approved && c.ClaimedAt >= startOfMonth)
+            .SumAsync(c => (decimal?)c.RupiahEquivalent) ?? 0m;
+
+        var remainingMonthlyBudget = Math.Max(0m, monthlyBudget - totalSpentMonth);
+        var utilizationPercent = monthlyBudget > 0 ? (double)Math.Min(100m, Math.Round((totalSpentMonth / monthlyBudget) * 100m, 2)) : 0;
+
+        var dto = new GamificationConfigDto(
+            PointRupiahValue: pointRupiahVal,
+            PointReferenceBase: pointBase,
+            PointReferenceRupiah: pointRefRp,
+            MonthlyClaimBudget: monthlyBudget,
+            MinClaimPoints: minClaim,
+            MaxClaimPointsPerTx: maxClaim,
+            DailyCheckInPoints: dailyPts,
+            MonthlyMilestonePoints: milestonePts,
+            EnableRewardClaims: enableClaims,
+            TotalClaimsCount: totalClaimsCount,
+            TotalPointsClaimed: totalPointsClaimed,
+            TotalApprovedAmount: totalApprovedAmount,
+            TotalPendingAmount: totalPendingAmount,
+            TotalSpentMonth: totalSpentMonth,
+            RemainingMonthlyBudget: remainingMonthlyBudget,
+            BudgetUtilizationPercent: utilizationPercent
+        );
+
+        return Ok(new { success = true, data = dto });
+    }
+
+    [HttpPut("config")]
+    public async Task<IActionResult> UpdateGamificationConfig([FromBody] UpdateGamificationConfigRequest request)
+    {
+        var isAuthorized = await IsUserProjectManagerOrAdminAsync();
+        if (!isAuthorized)
+        {
+            return Forbid();
+        }
+
+        async Task UpsertSetting(string key, string value, string description)
+        {
+            var setting = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == key);
+            if (setting != null)
+            {
+                setting.Value = value;
+                setting.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+            else
+            {
+                _context.SystemSettings.Add(new SystemSetting
+                {
+                    Key = key,
+                    Value = value,
+                    Description = description,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                });
+            }
+        }
+
+        int pointBase = request.PointReferenceBase ?? 10;
+        if (pointBase <= 0) pointBase = 10;
+
+        decimal pointRefRp = request.PointReferenceRupiah ?? 100.00m;
+        if (pointRefRp < 0) pointRefRp = 0m;
+
+        decimal pointRupiahVal = request.PointRupiahValue ?? (pointBase > 0 ? Math.Round(pointRefRp / pointBase, 4) : 10.00m);
+        if (request.PointReferenceBase.HasValue && request.PointReferenceRupiah.HasValue && !request.PointRupiahValue.HasValue)
+        {
+            pointRupiahVal = Math.Round(pointRefRp / pointBase, 4);
+        }
+
+        await UpsertSetting("Gamification:PointReferenceBase", pointBase.ToString(), "Jumlah poin acuan rasio konversi");
+        await UpsertSetting("Gamification:PointReferenceRupiah", pointRefRp.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), "Nilai Rupiah untuk poin acuan");
+        await UpsertSetting("Gamification:PointRupiahValue", pointRupiahVal.ToString("F4", System.Globalization.CultureInfo.InvariantCulture), "Nilai 1 Poin dalam Rupiah");
+        await UpsertSetting("Gamification_PointValueRupiah", pointRupiahVal.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), "Nilai konversi 1 poin dalam rupiah (Legacy sync key)");
+
+        if (request.MonthlyClaimBudget.HasValue)
+        {
+            await UpsertSetting("Gamification:MonthlyClaimBudget", request.MonthlyClaimBudget.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), "Batas anggaran pengeluaran klaim reward per bulan");
+        }
+
+        if (request.MinClaimPoints.HasValue)
+        {
+            await UpsertSetting("Gamification:MinClaimPoints", request.MinClaimPoints.Value.ToString(), "Batas minimum poin per klaim");
+        }
+
+        if (request.MaxClaimPointsPerTx.HasValue)
+        {
+            await UpsertSetting("Gamification:MaxClaimPointsPerTx", request.MaxClaimPointsPerTx.Value.ToString(), "Batas maksimum poin per transaksi klaim");
+        }
+
+        if (request.DailyCheckInPoints.HasValue)
+        {
+            await UpsertSetting("Gamification:DailyCheckInPoints", request.DailyCheckInPoints.Value.ToString(), "Poin perolehan per daily check-in");
+            await UpsertSetting("Gamification_DailyCheckInPoints", request.DailyCheckInPoints.Value.ToString(), "Poin reward per daily check-in (Legacy sync key)");
+        }
+
+        if (request.MonthlyMilestonePoints.HasValue)
+        {
+            await UpsertSetting("Gamification:MonthlyMilestonePoints", request.MonthlyMilestonePoints.Value.ToString(), "Bonus poin streak 30 hari milestone");
+            await UpsertSetting("Gamification_MonthlyStreakBonusPoints", request.MonthlyMilestonePoints.Value.ToString(), "Bonus poin streak 1 bulan penuh (Legacy sync key)");
+        }
+
+        if (request.EnableRewardClaims.HasValue)
+        {
+            await UpsertSetting("Gamification:EnableRewardClaims", request.EnableRewardClaims.Value.ToString().ToLowerInvariant(), "Status aktif/nonaktif modul klaim hadiah");
+        }
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            success = true,
+            message = "Konfigurasi gamifikasi dan nilai tukar poin berhasil diperbarui!"
+        });
+    }
+
     [HttpGet("rewards")]
     public async Task<IActionResult> GetRewards()
     {
+        var (pointRupiahVal, _, _, _, _, _, _, _, _) = await GetGamificationSettingsAsync();
+
         var rewards = await _context.RewardItems
             .Where(r => r.IsActive)
             .OrderBy(r => r.OrderIndex)
@@ -514,7 +754,7 @@ public class GamificationController : ControllerBase
                 r.Name,
                 r.Description,
                 r.PointCost,
-                r.PointCost * 100.00m, // 1 Poin = Rp 100
+                r.PointCost * pointRupiahVal,
                 r.Stock,
                 r.Category,
                 r.Icon,
@@ -544,10 +784,26 @@ public class GamificationController : ControllerBase
             });
         }
 
+        var (pointRupiahVal, _, _, _, minClaim, maxClaim, _, _, enableClaims) = await GetGamificationSettingsAsync();
+        if (!enableClaims)
+        {
+            return BadRequest(new { success = false, message = "Modul penukaran hadiah sedang dinonaktifkan sementara oleh Administrator." });
+        }
+
         var reward = await _context.RewardItems.FirstOrDefaultAsync(r => r.Id == request.RewardItemId && r.IsActive);
         if (reward == null) return NotFound(new { success = false, message = "Hadiah tidak ditemukan atau tidak aktif." });
 
         if (reward.Stock <= 0) return BadRequest(new { success = false, message = "Stok hadiah ini sudah habis." });
+
+        if (reward.PointCost < minClaim)
+        {
+            return BadRequest(new { success = false, message = $"Batas minimum penukaran adalah {minClaim} poin." });
+        }
+
+        if (maxClaim > 0 && reward.PointCost > maxClaim)
+        {
+            return BadRequest(new { success = false, message = $"Batas maksimum penukaran per transaksi adalah {maxClaim} poin." });
+        }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -595,8 +851,8 @@ public class GamificationController : ControllerBase
             UserId = userId,
             RewardItemId = reward.Id,
             PointsSpent = reward.PointCost,
-            PointValueSnapshot = 100.00m,
-            RupiahEquivalent = reward.PointCost * 100.00m,
+            PointValueSnapshot = pointRupiahVal,
+            RupiahEquivalent = reward.PointCost * pointRupiahVal,
             Status = ClaimStatus.Pending,
             UserNotes = request.UserNotes?.Trim(),
             ClaimedAt = DateTimeOffset.UtcNow

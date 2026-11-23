@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using TrackerKerja.Application.DTOs;
+using TrackerKerja.Domain.Entities;
 using TrackerKerja.Domain.Enums;
 
 namespace TrackerKerja.Infrastructure.Services;
@@ -135,10 +136,12 @@ public static class SqlDumpImportParser
     private static readonly HashSet<string> KnownTables = new(StringComparer.OrdinalIgnoreCase)
     {
         "companies", "aspnetusers", "aspnetroles", "aspnetuserroles", "categories",
-        "masterpriorities", "masterstatuses", "mastermilestones", "masterbadges", "userbadges",
+        "masterpriorities", "masterstatuses", "mastermilestones", "clients", "masterbadges", "userbadges",
         "dailycheckins", "rewarditems", "rewardclaims", "emailtemplates", "systemsettings",
         "announcements", "projects", "tasks", "sessions", "attendances", "notes", "noteattachments",
-        "documents", "companydocuments"
+        "documents", "companydocuments", "issuetickets", "issueticketcomments",
+        "invoices", "invoiceitems", "masterinvoiceitems", "timesheetperiods",
+        "companytimesheetconfigs", "holidays"
     };
 
     /// <summary>
@@ -439,6 +442,11 @@ public static class SqlDumpImportParser
                 Description = r.Str("Description"),
                 Address = r.Str("Address"),
                 ContactEmail = r.Str("ContactEmail"),
+                EnableDms = r.Bool(true, "EnableDms"),
+                EnableTicketing = r.Bool(true, "EnableTicketing"),
+                EnableInvoicing = r.Bool(true, "EnableInvoicing"),
+                MaxStorageSizeBytes = r.Long(1073741824, "MaxStorageSizeBytes"),
+                MaxUploadFileSizeBytes = r.Long(52428800, "MaxUploadFileSizeBytes"),
                 CreatedAt = r.Date("CreatedAt") ?? now
             });
             Count("Companies", 1);
@@ -469,6 +477,10 @@ public static class SqlDumpImportParser
                 IsApproved = r.Bool(true, "IsApproved"),
                 ApprovedAt = r.Date("ApprovedAt"),
                 ApprovedByUserId = r.Str("ApprovedByUserId"),
+                RejectionReason = r.Str("RejectionReason"),
+                IsActive = r.Bool(true, "IsActive"),
+                ResignedAt = r.Date("ResignedAt"),
+                ResignationReason = r.Str("ResignationReason"),
                 CreatedAt = r.Date("CreatedAt") ?? now
             });
             Count("AspNetUsers", 1);
@@ -539,6 +551,30 @@ public static class SqlDumpImportParser
                 IsDefault = r.Bool(false, "IsDefault")
             });
             Count("MasterMilestones", 1);
+        }
+
+        foreach (var r in Rows("clients"))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            d.Clients.Add(new ClientSyncDto
+            {
+                Id = id.Value,
+                Name = r.Str("Name") ?? $"Klien {id.Value}",
+                Code = r.Str("Code") ?? $"CLI{id.Value}",
+                Email = r.Str("Email"),
+                Phone = r.Str("Phone"),
+                ContactPerson = r.Str("ContactPerson"),
+                Address = r.Str("Address"),
+                TaxId = r.Str("TaxId"),
+                Notes = r.Str("Notes"),
+                IsActive = r.Bool(true, "IsActive"),
+                CompanyId = r.IntN("CompanyId"),
+                SourceCompanyId = r.IntN("SourceCompanyId"),
+                CreatedAt = r.Date("CreatedAt") ?? now,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("Clients", 1);
         }
 
         foreach (var r in Rows("masterbadges"))
@@ -691,6 +727,7 @@ public static class SqlDumpImportParser
                 ProjectId = r.IntN("ProjectId"),
                 CategoryId = r.IntN("CategoryId"),
                 AssignedToUserId = r.Str("AssignedToUserId"),
+                CreatedByUserId = r.Str("CreatedByUserId"),
                 ParentTaskId = r.IntN("ParentTaskId"),
                 CompanyId = r.IntN("CompanyId"),
                 StartDate = r.Date("StartDate"),
@@ -841,7 +878,10 @@ public static class SqlDumpImportParser
                 RewardItemId = itemId.Value,
                 RewardItemName = r.Str("RewardItemName"),
                 PointsSpent = r.Int(0, "PointsSpent"),
+                PointValueSnapshot = r.Dec(100.00m, "PointValueSnapshot"),
+                RupiahEquivalent = r.Dec(0m, "RupiahEquivalent"),
                 Status = r.EnumVal(ClaimStatus.Pending, "Status"),
+                UserNotes = r.Str("UserNotes"),
                 ClaimedAt = r.Date("ClaimedAt") ?? now,
                 ProcessedAt = r.Date("ProcessedAt"),
                 ProcessedByUserId = r.Str("ProcessedByUserId"),
@@ -883,6 +923,14 @@ public static class SqlDumpImportParser
             if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
             {
                 roleNameById[id] = name;
+                d.Roles.Add(new RoleSyncDto
+                {
+                    Id = id,
+                    Name = name,
+                    NormalizedName = r.Str("NormalizedName") ?? name.ToUpperInvariant(),
+                    ConcurrencyStamp = r.Str("ConcurrencyStamp")
+                });
+                Count("AspNetRoles", 1);
             }
         }
         foreach (var r in Rows("aspnetuserroles"))
@@ -893,7 +941,195 @@ public static class SqlDumpImportParser
             // RoleId bisa berupa Id peran dari dump, atau langsung nama peran
             var roleName = roleNameById.TryGetValue(roleId, out var n) ? n : roleId;
             result.UserRoles.Add((userId, roleName));
+            d.UserRoles.Add(new UserRoleSyncDto
+            {
+                UserId = userId,
+                RoleId = roleId,
+                RoleName = roleName
+            });
             Count("AspNetUserRoles", 1);
+        }
+
+        // Tiket / Issue
+        foreach (var r in Rows("issuetickets").Concat(Rows("issue_tickets")))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            d.IssueTickets.Add(new IssueTicketSyncDto
+            {
+                Id = id.Value,
+                TicketCode = r.Str("TicketCode") ?? $"TCK-{id.Value}",
+                Title = r.Str("Title") ?? $"Tiket #{id.Value}",
+                Description = r.Str("Description"),
+                Status = r.EnumVal(IssueStatus.Open, "Status"),
+                Priority = r.EnumVal(IssuePriority.Medium, "Priority"),
+                Category = r.Str("Category"),
+                CompanyId = r.Int(1, "CompanyId"),
+                ProjectId = r.IntN("ProjectId"),
+                ReportedByUserId = r.Str("ReportedByUserId"),
+                AssignedToUserId = r.Str("AssignedToUserId"),
+                ResolvedAt = r.Date("ResolvedAt"),
+                CreatedAt = r.Date("CreatedAt") ?? now,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("IssueTickets", 1);
+        }
+
+        foreach (var r in Rows("issueticketcomments").Concat(Rows("issue_ticket_comments")))
+        {
+            var id = r.IntN("Id");
+            var ticketId = r.IntN("TicketId");
+            if (!id.HasValue || !ticketId.HasValue) continue;
+            d.IssueTicketComments.Add(new IssueTicketCommentSyncDto
+            {
+                Id = id.Value,
+                TicketId = ticketId.Value,
+                UserId = r.Str("UserId") ?? string.Empty,
+                Message = r.Str("Message") ?? string.Empty,
+                CreatedAt = r.Date("CreatedAt") ?? now
+            });
+            Count("IssueTicketComments", 1);
+        }
+
+        // Invoices & Items
+        foreach (var r in Rows("invoices"))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            d.Invoices.Add(new InvoiceSyncDto
+            {
+                Id = id.Value,
+                InvoiceNumber = r.Str("InvoiceNumber") ?? $"INV-{id.Value}",
+                CompanyId = r.Int(1, "CompanyId"),
+                ProjectId = r.IntN("ProjectId"),
+                ClientId = r.IntN("ClientId"),
+                ClientName = r.Str("ClientName") ?? "Pelanggan",
+                ClientEmail = r.Str("ClientEmail"),
+                ClientAddress = r.Str("ClientAddress"),
+                IssueDate = r.Date("IssueDate") ?? now,
+                DueDate = r.Date("DueDate") ?? now.AddDays(30),
+                Status = r.EnumVal(InvoiceStatus.Draft, "Status"),
+                TaxRatePercent = r.Dec(11.00m, "TaxRatePercent"),
+                DiscountAmount = r.Dec(0m, "DiscountAmount"),
+                SubTotal = r.Dec(0m, "SubTotal"),
+                TaxAmount = r.Dec(0m, "TaxAmount"),
+                TotalAmount = r.Dec(0m, "TotalAmount"),
+                Notes = r.Str("Notes"),
+                CreatedByUserId = r.Str("CreatedByUserId"),
+                PaidAt = r.Date("PaidAt"),
+                CreatedAt = r.Date("CreatedAt") ?? now,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("Invoices", 1);
+        }
+
+        foreach (var r in Rows("invoiceitems").Concat(Rows("invoice_items")))
+        {
+            var id = r.IntN("Id");
+            var invoiceId = r.IntN("InvoiceId");
+            if (!id.HasValue || !invoiceId.HasValue) continue;
+            var qty = r.Dec(1.00m, "Quantity", "Qty");
+            var unitPrice = r.Dec(0m, "UnitPrice", "Price");
+            var calcAmount = qty * unitPrice;
+            d.InvoiceItems.Add(new InvoiceItemSyncDto
+            {
+                Id = id.Value,
+                InvoiceId = invoiceId.Value,
+                Description = r.Str("Description") ?? r.Str("ItemName") ?? r.Str("Name") ?? r.Str("Title") ?? "Item",
+                Quantity = qty,
+                UnitPrice = unitPrice,
+                Amount = r.Dec(calcAmount, "Amount", "TotalPrice", "Total")
+            });
+            Count("InvoiceItems", 1);
+        }
+
+        foreach (var r in Rows("masterinvoiceitems").Concat(Rows("master_invoice_items")))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            d.MasterInvoiceItems.Add(new MasterInvoiceItemSyncDto
+            {
+                Id = id.Value,
+                CompanyId = r.Int(1, "CompanyId"),
+                Code = r.Str("Code") ?? $"ITM{id.Value}",
+                Name = r.Str("Name") ?? $"Item {id.Value}",
+                Description = r.Str("Description"),
+                Category = r.Str("Category") ?? "Jasa",
+                Unit = r.Str("Unit") ?? "Jam",
+                UnitPrice = r.Dec(0m, "UnitPrice"),
+                IsActive = r.Bool(true, "IsActive"),
+                CreatedAt = r.Date("CreatedAt") ?? now,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("MasterInvoiceItems", 1);
+        }
+
+        // Timesheet Periods, Configs, Holidays
+        foreach (var r in Rows("timesheetperiods").Concat(Rows("timesheet_periods")))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            var start = r.DateOnlyValue("StartDate") ?? DateOnly.FromDateTime(now.DateTime);
+            var end = r.DateOnlyValue("EndDate") ?? start.AddDays(30);
+            d.TimesheetPeriods.Add(new TimesheetPeriodSyncDto
+            {
+                Id = id.Value,
+                CompanyId = r.Int(1, "CompanyId"),
+                PeriodCode = r.Str("PeriodCode") ?? $"PER-{id.Value}",
+                Name = r.Str("Name") ?? $"Periode {id.Value}",
+                StartDate = start,
+                EndDate = end,
+                WorkingDaysCount = r.Int(22, "WorkingDaysCount"),
+                IsClosed = r.Bool(false, "IsClosed"),
+                Notes = r.Str("Notes"),
+                CreatedAt = r.Date("CreatedAt") ?? now,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("TimesheetPeriods", 1);
+        }
+
+        foreach (var r in Rows("companytimesheetconfigs").Concat(Rows("company_timesheet_configs")))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            d.CompanyTimesheetConfigs.Add(new CompanyTimesheetConfigSyncDto
+            {
+                Id = id.Value,
+                CompanyId = r.Int(1, "CompanyId"),
+                TemplateFilePath = r.Str("TemplateFilePath"),
+                HeaderTitle = r.Str("HeaderTitle") ?? "ELISTEC - Timesheet",
+                ClientName = r.Str("ClientName") ?? "Tugu Insurance",
+                SowNumber = r.Str("SowNumber"),
+                ApproverTitle = r.Str("ApproverTitle") ?? "Mengetahui,",
+                ApproverName = r.Str("ApproverName") ?? "xxxx",
+                ResourceTitle = r.Str("ResourceTitle") ?? "Resource,",
+                IncludeWeekends = r.Bool(true, "IncludeWeekends"),
+                WeekendTaskTextFormat = r.Str("WeekendTaskTextFormat") ?? "Hari Libur Akhir Pekan ({DayName}) - Tidak Ada Pengerjaan Task",
+                HeaderRowIndex = r.Int(7, "HeaderRowIndex"),
+                DataStartRowIndex = r.Int(8, "DataStartRowIndex"),
+                ColumnsMappingJson = r.Str("ColumnsMappingJson") ?? string.Empty,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("CompanyTimesheetConfigs", 1);
+        }
+
+        foreach (var r in Rows("holidays"))
+        {
+            var id = r.IntN("Id");
+            var date = r.DateOnlyValue("Date");
+            if (!id.HasValue || !date.HasValue) continue;
+            d.Holidays.Add(new HolidaySyncDto
+            {
+                Id = id.Value,
+                Date = date.Value,
+                Name = r.Str("Name") ?? "Hari Libur",
+                Description = r.Str("Description"),
+                IsNational = r.Bool(true, "IsNational"),
+                CompanyId = r.IntN("CompanyId"),
+                CreatedAt = r.Date("CreatedAt") ?? now,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("Holidays", 1);
         }
     }
 }

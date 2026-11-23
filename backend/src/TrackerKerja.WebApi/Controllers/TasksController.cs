@@ -488,8 +488,9 @@ public class TasksController : ControllerBase
         // Aturan: Judul tugas yang sama diizinkan jika member berbeda. Jika member sama, tidak diizinkan duplikasi tugas.
         var isDuplicateForSameMember = await _context.Tasks.AnyAsync(t =>
             (t.CompanyId == targetCompanyId || t.CompanyId == null) &&
-            t.Title.ToLower() == cleanTitle.ToLower() &&
-            t.AssignedToUserId == assignedUserId);
+            t.Title.Trim().ToLower() == cleanTitle.ToLower() &&
+            t.AssignedToUserId == assignedUserId &&
+            (!request.ProjectId.HasValue || t.ProjectId == request.ProjectId));
 
         if (isDuplicateForSameMember)
         {
@@ -500,7 +501,7 @@ public class TasksController : ControllerBase
             return BadRequest(new
             {
                 success = false,
-                message = $"Tugas dengan judul '{cleanTitle}' sudah ada untuk {picName}. Duplikasi nama tugas untuk anggota yang sama tidak diizinkan."
+                message = $"Tugas dengan judul '{cleanTitle}' sudah ada untuk {picName}. Duplikasi nama tugas untuk anggota yang sama tidak diizinkan agar data tidak bertambah 2 kali lipat."
             });
         }
 
@@ -549,12 +550,12 @@ public class TasksController : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<IActionResult> UpdateTask(int id, [FromBody] UpdateTaskRequest request)
     {
-        var task = await _context.Tasks.FirstOrDefaultAsync(t => t.Id == id);
+        var task = await _context.Tasks.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == id);
         if (task == null) return NotFound(new { success = false, message = "Tugas tidak ditemukan." });
 
         if (!CanUserModifyTask(task))
         {
-            return StatusCode(403, new { success = false, message = "Hanya pembuat tugas atau Administrator yang dapat mengubah data tugas ini." });
+            return StatusCode(403, new { success = false, message = "Hanya pembuat tugas, Project Manager, atau Administrator yang dapat mengubah data tugas ini." });
         }
 
         var previousAssignedUserId = task.AssignedToUserId;
@@ -756,12 +757,12 @@ public class TasksController : ControllerBase
     [HttpPatch("{id:int}/status")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateTaskStatusRequest request)
     {
-        var task = await _context.Tasks.FirstOrDefaultAsync(t => t.Id == id);
+        var task = await _context.Tasks.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == id);
         if (task == null) return NotFound(new { success = false, message = "Tugas tidak ditemukan." });
 
         if (!CanUserModifyTask(task))
         {
-            return StatusCode(403, new { success = false, message = "Hanya pembuat tugas atau Administrator yang dapat mengubah data tugas ini." });
+            return StatusCode(403, new { success = false, message = "Hanya pembuat tugas, Project Manager, atau Administrator yang dapat mengubah data tugas ini." });
         }
 
         task.Status = request.Status;
@@ -797,12 +798,12 @@ public class TasksController : ControllerBase
     [HttpPatch("{id:int}/progress")]
     public async Task<IActionResult> UpdateProgress(int id, [FromBody] UpdateTaskProgressRequest request)
     {
-        var task = await _context.Tasks.FirstOrDefaultAsync(t => t.Id == id);
+        var task = await _context.Tasks.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == id);
         if (task == null) return NotFound(new { success = false, message = "Tugas tidak ditemukan." });
 
         if (!CanUserModifyTask(task))
         {
-            return StatusCode(403, new { success = false, message = "Hanya pembuat tugas atau Administrator yang dapat mengubah data tugas ini." });
+            return StatusCode(403, new { success = false, message = "Hanya pembuat tugas, Project Manager, atau Administrator yang dapat mengubah data tugas ini." });
         }
 
         task.Progress = Math.Clamp(request.Progress, 0, 100);
@@ -821,6 +822,7 @@ public class TasksController : ControllerBase
     public async Task<IActionResult> DeleteTask(int id)
     {
         var task = await _context.Tasks
+            .IgnoreQueryFilters()
             .Include(t => t.Subtasks)
             .Include(t => t.Sessions)
             .FirstOrDefaultAsync(t => t.Id == id);
@@ -833,10 +835,10 @@ public class TasksController : ControllerBase
             return BadRequest(new { success = false, message = "Tugas yang sudah selesai pada bulan-bulan sebelumnya telah diarsipkan secara permanen dan tidak boleh dihapus." });
         }
 
-        // Item 4: Only creator or admin can delete task
+        // Item 4: Only creator, PM (same company), or admin can delete task
         if (!CanUserModifyTask(task))
         {
-            return StatusCode(403, new { success = false, message = "Hanya pembuat tugas atau Administrator yang dapat menghapus tugas ini." });
+            return StatusCode(403, new { success = false, message = "Hanya pembuat tugas, Project Manager, atau Administrator yang dapat menghapus tugas ini." });
         }
 
         _context.Tasks.Remove(task);
@@ -867,7 +869,7 @@ public class TasksController : ControllerBase
             var nonModifiable = tasks.Where(t => !CanUserModifyTask(t)).ToList();
             if (nonModifiable.Any())
             {
-                return StatusCode(403, new { success = false, message = "Anda hanya dapat mengubah status tugas yang Anda buat sendiri." });
+                return StatusCode(403, new { success = false, message = "Anda hanya dapat mengubah status tugas yang Anda buat sendiri, milik sesama perusahaan (Project Manager), atau Administrator." });
             }
         }
 
@@ -913,7 +915,7 @@ public class TasksController : ControllerBase
             var nonModifiable = tasks.Where(t => !CanUserModifyTask(t)).ToList();
             if (nonModifiable.Any())
             {
-                return StatusCode(403, new { success = false, message = "Anda hanya dapat mengubah prioritas tugas yang Anda buat sendiri." });
+                return StatusCode(403, new { success = false, message = "Anda hanya dapat mengubah prioritas tugas yang Anda buat sendiri, milik sesama perusahaan (Project Manager), atau Administrator." });
             }
         }
 
@@ -969,7 +971,7 @@ public class TasksController : ControllerBase
             var nonModifiable = tasks.Where(t => !CanUserModifyTask(t)).ToList();
             if (nonModifiable.Any())
             {
-                return StatusCode(403, new { success = false, message = "Anda hanya dapat menghapus tugas yang Anda buat sendiri." });
+                return StatusCode(403, new { success = false, message = "Anda hanya dapat menghapus tugas yang Anda buat sendiri, milik sesama perusahaan (Project Manager), atau Administrator." });
             }
         }
 
@@ -1288,13 +1290,46 @@ public class TasksController : ControllerBase
         return taskDate < startOfCurrentMonth;
     }
 
+    private int? ResolveTaskCompanyId(WorkTask task)
+    {
+        if (task.CompanyId.HasValue) return task.CompanyId.Value;
+        if (task.ProjectId.HasValue)
+        {
+            var project = _context.Projects.IgnoreQueryFilters().AsNoTracking().FirstOrDefault(p => p.Id == task.ProjectId.Value);
+            if (project?.CompanyId.HasValue == true) return project.CompanyId.Value;
+        }
+        if (!string.IsNullOrEmpty(task.CreatedByUserId))
+        {
+            var creator = _context.Users.IgnoreQueryFilters().AsNoTracking().FirstOrDefault(u => u.Id == task.CreatedByUserId);
+            if (creator?.CompanyId.HasValue == true) return creator.CompanyId.Value;
+        }
+        if (!string.IsNullOrEmpty(task.AssignedToUserId))
+        {
+            var assignee = _context.Users.IgnoreQueryFilters().AsNoTracking().FirstOrDefault(u => u.Id == task.AssignedToUserId);
+            if (assignee?.CompanyId.HasValue == true) return assignee.CompanyId.Value;
+        }
+        return null;
+    }
+
     private bool CanUserModifyTask(WorkTask task)
     {
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && task.CompanyId.HasValue && task.CompanyId != _tenantService.CompanyId)
+        var taskCompanyId = task.CompanyId ?? ResolveTaskCompanyId(task);
+
+        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && taskCompanyId.HasValue && taskCompanyId.Value != _tenantService.CompanyId.Value)
         {
             return false;
         }
-        if (_tenantService.IsAdmin || _tenantService.IsProjectManager) return true;
+
+        if (_tenantService.IsAdmin) return true;
+
+        if (_tenantService.IsProjectManager)
+        {
+            // Project Manager berhak mengedit data task milik anggota perusahaan sesama perusahaannya
+            if (_tenantService.IsSuperAdmin || !_tenantService.CompanyId.HasValue) return true;
+            if (!taskCompanyId.HasValue || taskCompanyId.Value == _tenantService.CompanyId.Value) return true;
+            return false;
+        }
+
         if (!string.IsNullOrEmpty(task.CreatedByUserId))
         {
             return task.CreatedByUserId == _tenantService.UserId;

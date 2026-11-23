@@ -835,19 +835,162 @@ public class TasksControllerTests
         resultDuplicate.Value.ToString().Should().Contain("Duplikasi nama tugas untuk anggota yang sama tidak diizinkan");
     }
 
+    [Fact]
+    public async Task UpdateTask_AsProjectManager_SameCompanyMemberTask_ShouldSucceed()
+    {
+        // Arrange
+        var task = new WorkTask
+        {
+            Id = 901,
+            Title = "Task Member Lain",
+            CompanyId = 10,
+            CreatedByUserId = "user-2",
+            AssignedToUserId = "user-2",
+            Status = Domain.Enums.TaskStatus.Todo,
+            Priority = TaskPriority.Medium
+        };
+        _context.Tasks.Add(task);
+        await _context.SaveChangesAsync();
+
+        // PM dari company 10 (bukan creator, bukan admin)
+        var pmTenantService = new FakeTenantService(10, "WCH", "pm-user-1", isAdmin: false, isProjectManager: true);
+        var controller = new TasksController(_context, pmTenantService, null);
+
+        var request = new UpdateTaskRequest(
+            Title: "Task Member Lain (Updated by PM)",
+            Description: "Deskripsi diperbarui oleh Project Manager",
+            Priority: TaskPriority.High,
+            Status: Domain.Enums.TaskStatus.InProgress,
+            Progress: 50,
+            Milestone: "Sprint 2",
+            Obstacle: null,
+            Solution: null,
+            ProjectId: 1,
+            CategoryId: null,
+            AssignedToUserId: "user-2",
+            StartDate: null,
+            DueDate: null
+        );
+
+        // Act
+        var result = await controller.UpdateTask(901, request);
+
+        // Assert
+        var okResult = result as OkObjectResult;
+        okResult.Should().NotBeNull();
+        okResult!.StatusCode.Should().Be(200);
+
+        var updatedTask = await _context.Tasks.FindAsync(901);
+        updatedTask!.Title.Should().Be("Task Member Lain (Updated by PM)");
+        updatedTask.Progress.Should().Be(50);
+        updatedTask.Status.Should().Be(Domain.Enums.TaskStatus.InProgress);
+    }
+
+    [Fact]
+    public async Task UpdateTask_AsProjectManager_DifferentCompanyTask_ShouldReturnForbidden()
+    {
+        // Arrange
+        _context.Projects.Add(new Project { Id = 99, Name = "Proyek Eksternal", CompanyId = 99 });
+        var task = new WorkTask
+        {
+            Id = 902,
+            Title = "Task Perusahaan Lain",
+            ProjectId = 99,
+            CompanyId = null,
+            CreatedByUserId = "user-foreign",
+            Status = Domain.Enums.TaskStatus.Todo,
+            Priority = TaskPriority.Medium
+        };
+        _context.Tasks.Add(task);
+        await _context.SaveChangesAsync();
+
+        // PM dari company 10
+        var pmTenantService = new FakeTenantService(10, "WCH", "pm-user-1", isAdmin: false, isProjectManager: true);
+        var controller = new TasksController(_context, pmTenantService, null);
+
+        var request = new UpdateTaskRequest(
+            Title: "Coba Edit Perusahaan Lain",
+            Description: null,
+            Priority: null,
+            Status: null,
+            Progress: 0,
+            Milestone: null,
+            Obstacle: null,
+            Solution: null,
+            ProjectId: null,
+            CategoryId: null,
+            AssignedToUserId: null,
+            StartDate: null,
+            DueDate: null
+        );
+
+        // Act
+        var result = await controller.UpdateTask(902, request) as ObjectResult;
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(403);
+    }
+
+    [Fact]
+    public async Task UpdateTask_AsRegularMember_OtherMemberTask_ShouldReturnForbidden()
+    {
+        // Arrange
+        var task = new WorkTask
+        {
+            Id = 903,
+            Title = "Task Milik User Lain",
+            CompanyId = 10,
+            CreatedByUserId = "user-creator",
+            AssignedToUserId = "user-creator",
+            Status = Domain.Enums.TaskStatus.Todo
+        };
+        _context.Tasks.Add(task);
+        await _context.SaveChangesAsync();
+
+        // Member biasa (bukan PM, bukan admin, bukan creator)
+        var memberTenantService = new FakeTenantService(10, "WCH", "user-random", isAdmin: false, isProjectManager: false);
+        var controller = new TasksController(_context, memberTenantService, null);
+
+        var request = new UpdateTaskRequest(
+            Title: "Edit Ilegal",
+            Description: null,
+            Priority: null,
+            Status: null,
+            Progress: 0,
+            Milestone: null,
+            Obstacle: null,
+            Solution: null,
+            ProjectId: null,
+            CategoryId: null,
+            AssignedToUserId: null,
+            StartDate: null,
+            DueDate: null
+        );
+
+        // Act
+        var result = await controller.UpdateTask(903, request) as ObjectResult;
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(403);
+    }
+
     private class FakeTenantService : ICurrentTenantService
     {
-        public FakeTenantService(int? companyId, string? companyCode, string? userId, bool isAdmin)
+        public FakeTenantService(int? companyId, string? companyCode, string? userId, bool isAdmin, bool isProjectManager = false)
         {
             CompanyId = companyId;
             CompanyCode = companyCode;
             UserId = userId;
             IsAdmin = isAdmin;
+            IsProjectManager = isProjectManager;
         }
 
         public int? CompanyId { get; }
         public string? CompanyCode { get; }
         public string? UserId { get; }
         public bool IsAdmin { get; }
+        public bool IsProjectManager { get; }
     }
 }

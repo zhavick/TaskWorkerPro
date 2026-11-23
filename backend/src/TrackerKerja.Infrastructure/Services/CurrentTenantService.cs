@@ -50,6 +50,12 @@ public class CurrentTenantService : ICurrentTenantService
             if (user == null) return false;
             if (user.IsInRole("Administrator") || user.IsInRole("SuperAdmin") || user.IsInRole("Admin"))
                 return true;
+            if (user.Claims.Any(c => (c.Type == ClaimTypes.Role || c.Type == "role" || c.Type == "roles") &&
+                (c.Value.Equals("Administrator", StringComparison.OrdinalIgnoreCase) ||
+                 c.Value.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
+                 c.Value.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                 c.Value.Equals("r-admin", StringComparison.OrdinalIgnoreCase))))
+                return true;
             var roleClaim = user.FindFirst(ClaimTypes.Role)?.Value;
             if (!string.IsNullOrEmpty(roleClaim) && (roleClaim.Equals("Administrator", StringComparison.OrdinalIgnoreCase) || roleClaim.Equals("Admin", StringComparison.OrdinalIgnoreCase) || roleClaim.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)))
                 return true;
@@ -67,6 +73,12 @@ public class CurrentTenantService : ICurrentTenantService
             var user = _httpContextAccessor.HttpContext?.User;
             if (user == null) return false;
             if (user.IsInRole("Project Manager") || user.IsInRole("ProjectManager") || user.IsInRole("PM"))
+                return true;
+            if (user.Claims.Any(c => (c.Type == ClaimTypes.Role || c.Type == "role" || c.Type == "roles") &&
+                (c.Value.Equals("Project Manager", StringComparison.OrdinalIgnoreCase) ||
+                 c.Value.Equals("ProjectManager", StringComparison.OrdinalIgnoreCase) ||
+                 c.Value.Equals("PM", StringComparison.OrdinalIgnoreCase) ||
+                 c.Value.Equals("r-pm", StringComparison.OrdinalIgnoreCase))))
                 return true;
             var roleClaim = user.FindFirst(ClaimTypes.Role)?.Value;
             if (!string.IsNullOrEmpty(roleClaim) && (roleClaim.Equals("Project Manager", StringComparison.OrdinalIgnoreCase) || roleClaim.Equals("ProjectManager", StringComparison.OrdinalIgnoreCase) || roleClaim.Equals("PM", StringComparison.OrdinalIgnoreCase)))

@@ -23,6 +23,9 @@ import {
   Download,
   Calendar,
   Package,
+  FileText,
+  UserPlus,
+  Users,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/tailgrids/core/button";
@@ -30,6 +33,48 @@ import { Input } from "@/components/tailgrids/core/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/tailgrids/core/dialog";
 import { toast } from "sonner";
 import { useCurrentUser } from "@/hooks/use-current-user";
+
+export const parseInvoiceStatus = (status: any): number => {
+  if (typeof status === "number") return status;
+  if (typeof status === "string") {
+    const s = status.trim().toLowerCase();
+    if (s === "paid" || s === "lunas" || s === "2") return 2;
+    if (s === "sent" || s === "terkirim" || s === "1") return 1;
+    if (s === "overdue" || s === "jatuh tempo" || s === "3") return 3;
+    if (s === "cancelled" || s === "dibatalkan" || s === "canceled" || s === "4") return 4;
+    if (s === "draft" || s === "0") return 0;
+  }
+  return 0;
+};
+
+export function angkaKeTerbilang(nilai: number): string {
+  const bilangan = [
+    "", "Satu", "Dua", "Tiga", "Empat", "Lima",
+    "Enam", "Tujuh", "Delapan", "Sembilan", "Sepuluh", "Sebelas"
+  ];
+  nilai = Math.floor(Math.abs(nilai));
+  if (nilai === 0) return "Nol";
+  if (nilai < 12) return bilangan[nilai];
+  if (nilai < 20) return (angkaKeTerbilang(nilai - 10) + " Belas").trim();
+  if (nilai < 100) return (angkaKeTerbilang(Math.floor(nilai / 10)) + " Puluh " + angkaKeTerbilang(nilai % 10)).trim();
+  if (nilai < 200) return ("Seratus " + angkaKeTerbilang(nilai - 100)).trim();
+  if (nilai < 1000) return (angkaKeTerbilang(Math.floor(nilai / 100)) + " Ratus " + angkaKeTerbilang(nilai % 100)).trim();
+  if (nilai < 2000) return ("Seribu " + angkaKeTerbilang(nilai - 1000)).trim();
+  if (nilai < 1000000) return (angkaKeTerbilang(Math.floor(nilai / 1000)) + " Ribu " + angkaKeTerbilang(nilai % 1000)).trim();
+  if (nilai < 1000000000) return (angkaKeTerbilang(Math.floor(nilai / 1000000)) + " Juta " + angkaKeTerbilang(nilai % 1000000)).trim();
+  if (nilai < 1000000000000) return (angkaKeTerbilang(Math.floor(nilai / 1000000000)) + " Miliar " + angkaKeTerbilang(nilai % 1000000000)).trim();
+  return (angkaKeTerbilang(Math.floor(nilai / 1000000000000)) + " Triliun " + angkaKeTerbilang(nilai % 1000000000000)).trim();
+}
+
+export function escapeHtml(str: string): string {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
 
 interface InvoiceItemRow {
   description: string;
@@ -49,6 +94,7 @@ export default function InvoicesPage() {
   // Create/Edit Invoice Modal State
   const [modalOpen, setModalOpen] = useState(false);
   const [editingInvoiceId, setEditingInvoiceId] = useState<number | null>(null);
+  const [editingInvoiceStatus, setEditingInvoiceStatus] = useState<number>(0);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [clientSourceFilter, setClientSourceFilter] = useState<"all" | "client" | "company">("all");
   const [selectedClientOptionKey, setSelectedClientOptionKey] = useState<string>("");
@@ -68,6 +114,40 @@ export default function InvoicesPage() {
   const [items, setItems] = useState<InvoiceItemRow[]>([
     { description: "Jasa Konsultasi & Pengembangan Sistem", quantity: 1, unitPrice: 15000000 },
   ]);
+
+  // Create New Target Company Modal State
+  const [newCompanyModalOpen, setNewCompanyModalOpen] = useState(false);
+  const [newCompName, setNewCompName] = useState("");
+  const [newCompCode, setNewCompCode] = useState("");
+  const [newCompEmail, setNewCompEmail] = useState("");
+  const [newCompAddress, setNewCompAddress] = useState("");
+  const [newCompDescription, setNewCompDescription] = useState("");
+  const [newCompEnableDms, setNewCompEnableDms] = useState(true);
+  const [newCompEnableTicketing, setNewCompEnableTicketing] = useState(true);
+  const [newCompEnableInvoicing, setNewCompEnableInvoicing] = useState(true);
+
+  // Initial Team Member / PIC fields (optional)
+  const [withInitialMember, setWithInitialMember] = useState(false);
+  const [initialMemberName, setInitialMemberName] = useState("");
+  const [initialMemberEmail, setInitialMemberEmail] = useState("");
+  const [initialMemberJobTitle, setInitialMemberJobTitle] = useState("Finance & Procurement PIC");
+  const [initialMemberPassword, setInitialMemberPassword] = useState("Tracker2026!");
+
+  const resetNewCompanyForm = () => {
+    setNewCompName("");
+    setNewCompCode("");
+    setNewCompEmail("");
+    setNewCompAddress("");
+    setNewCompDescription("");
+    setNewCompEnableDms(true);
+    setNewCompEnableTicketing(true);
+    setNewCompEnableInvoicing(true);
+    setWithInitialMember(false);
+    setInitialMemberName("");
+    setInitialMemberEmail("");
+    setInitialMemberJobTitle("Finance & Procurement PIC");
+    setInitialMemberPassword("Tracker2026!");
+  };
 
   // Preview Print Modal State
   const [previewInvoice, setPreviewInvoice] = useState<any | null>(null);
@@ -121,8 +201,8 @@ export default function InvoicesPage() {
     queryFn: async () => {
       try {
         const url = companyId
-          ? `/master/clients/invoice-options?companyId=${companyId}`
-          : "/master/clients/invoice-options";
+          ? `/invoices/client-options?companyId=${companyId}`
+          : "/invoices/client-options";
         const res = await apiClient.get(url);
         return res.data?.data || [];
       } catch {
@@ -235,6 +315,7 @@ export default function InvoicesPage() {
 
   const handleOpenEditModal = (inv: any) => {
     setEditingInvoiceId(inv.id);
+    setEditingInvoiceStatus(parseInvoiceStatus(inv.status));
     setInvoiceNumber(inv.invoiceNumber || "");
     setClientSourceFilter("all");
     if (inv.clientId) {
@@ -343,7 +424,7 @@ export default function InvoicesPage() {
       if (editingInvoiceId) {
         const res = await apiClient.put(`/invoices/${editingInvoiceId}`, {
           ...payload,
-          status: 0, // Keep or update status
+          status: editingInvoiceStatus,
         });
         return res.data;
       } else {
@@ -360,20 +441,34 @@ export default function InvoicesPage() {
     onError: (err: any) => toast.error(err.response?.data?.message || err.message || "Gagal menyimpan invoice"),
   });
 
-  // 6. Update Invoice Status Mutation
+  // 6. Update Invoice Status Mutation with Optimistic Updates
   const updateStatusMutation = useMutation({
     mutationFn: async ({ id, newStatus }: { id: number; newStatus: number }) => {
       const res = await apiClient.patch(`/invoices/${id}/status`, {
         status: newStatus,
       });
-      return res.data;
+      return { id, newStatus, data: res.data };
     },
-    onSuccess: () => {
+    onMutate: async ({ id, newStatus }) => {
+      await queryClient.cancelQueries({ queryKey: ["invoicesList"] });
+      queryClient.setQueriesData<any[]>({ queryKey: ["invoicesList"] }, (old) => {
+        if (!old || !Array.isArray(old)) return old;
+        return old.map((inv) => (inv.id === id ? { ...inv, status: newStatus } : inv));
+      });
+    },
+    onSuccess: ({ id, newStatus }) => {
       toast.success("Status invoice berhasil diperbarui!");
+      queryClient.setQueriesData<any[]>({ queryKey: ["invoicesList"] }, (old) => {
+        if (!old || !Array.isArray(old)) return old;
+        return old.map((inv) => (inv.id === id ? { ...inv, status: newStatus } : inv));
+      });
       queryClient.invalidateQueries({ queryKey: ["invoicesList"] });
       queryClient.invalidateQueries({ queryKey: ["invoicesSummary"] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || "Gagal memperbarui status invoice"),
+    onError: (err: any) => {
+      toast.error(err.response?.data?.message || "Gagal memperbarui status invoice");
+      queryClient.invalidateQueries({ queryKey: ["invoicesList"] });
+    },
   });
 
   // 7. Delete Invoice Mutation
@@ -390,10 +485,437 @@ export default function InvoicesPage() {
     onError: (err: any) => toast.error(err.response?.data?.message || "Gagal menghapus invoice"),
   });
 
-  const getStatusBadge = (s: number) => {
-    switch (s) {
+  // 8. Create Company Mutation (Dari Modal Invoice)
+  const createCompanyMutation = useMutation({
+    mutationFn: async () => {
+      if (!newCompName.trim()) throw new Error("Nama Perusahaan wajib diisi.");
+      const payload: any = {
+        name: newCompName.trim(),
+        code: newCompCode.trim() || undefined,
+        description: newCompDescription.trim() || undefined,
+        address: newCompAddress.trim() || undefined,
+        contactEmail: newCompEmail.trim() || undefined,
+        enableDms: newCompEnableDms,
+        enableTicketing: newCompEnableTicketing,
+        enableInvoicing: newCompEnableInvoicing,
+      };
+
+      if (withInitialMember && initialMemberName.trim() && initialMemberEmail.trim()) {
+        payload.initialMemberFullName = initialMemberName.trim();
+        payload.initialMemberEmail = initialMemberEmail.trim();
+        payload.initialMemberJobTitle = initialMemberJobTitle.trim() || "PIC / Anggota Tim";
+        payload.initialMemberPassword = initialMemberPassword.trim() || "Tracker2026!";
+      }
+
+      const res = await apiClient.post("/companies", payload);
+      return res.data;
+    },
+    onSuccess: (resData) => {
+      const createdCompany = resData.data;
+      toast.success(
+        `Perusahaan '${createdCompany.name}' berhasil dibentuk dan dipilih untuk tagihan ini!`
+      );
+      setNewCompanyModalOpen(false);
+      resetNewCompanyForm();
+
+      queryClient.invalidateQueries({ queryKey: ["companiesList"] });
+      queryClient.invalidateQueries({ queryKey: ["invoiceClientOptions"] });
+      queryClient.invalidateQueries({ queryKey: ["membersList"] });
+
+      // Otomatis pilih perusahaan baru ini di form invoice
+      setSelectedClientOptionKey(`company:${createdCompany.id}`);
+      setSelectedClientId(null);
+      setSelectedSourceCompanyClientId(createdCompany.id);
+      setClientName(createdCompany.name || "");
+      setClientEmail(createdCompany.contactEmail || "");
+      setClientAddress(createdCompany.address || "");
+      setSaveAsNewMasterClient(false);
+    },
+    onError: (err: any) => {
+      toast.error(err.response?.data?.message || err.message || "Gagal mendaftarkan perusahaan baru.");
+    },
+  });
+
+  // PDF Preview & Printable Sheet Generator
+  const handleOpenInvoicePdf = (inv: any) => {
+    if (!inv) return;
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      toast.error("Popup browser diblokir. Harap izinkan pop-up untuk melihat dokumen PDF.");
+      return;
+    }
+
+    const subTotal = Number(inv.subTotal || 0);
+    const taxRate = Number(inv.taxRatePercent ?? 11);
+    const taxAmount = Number(inv.taxAmount || 0);
+    const discount = Number(inv.discountAmount || 0);
+    const grandTotal = Number(inv.totalAmount || 0);
+    const statusNum = parseInvoiceStatus(inv.status);
+
+    let statusStampHtml = "";
+    if (statusNum === 2) {
+      statusStampHtml = `
+        <div style="border: 2px solid #059669; color: #059669; padding: 6px 16px; font-weight: 900; font-size: 13px; border-radius: 8px; text-transform: uppercase; letter-spacing: 1.5px; display: inline-block; background: #ecfdf5;">
+          ✓ LUNAS / PAID
+        </div>
+      `;
+    } else if (statusNum === 1) {
+      statusStampHtml = `
+        <div style="border: 2px solid #2563eb; color: #2563eb; padding: 5px 14px; font-weight: 800; font-size: 12px; border-radius: 6px; text-transform: uppercase; display: inline-block; background: #eff6ff;">
+          TERKIRIM (MENUNGGU PEMBAYARAN)
+        </div>
+      `;
+    } else if (statusNum === 3) {
+      statusStampHtml = `
+        <div style="border: 2px solid #dc2626; color: #dc2626; padding: 6px 14px; font-weight: 900; font-size: 12px; border-radius: 8px; text-transform: uppercase; letter-spacing: 1px; display: inline-block; background: #fef2f2;">
+          ⚠ JATUH TEMPO / OVERDUE
+        </div>
+      `;
+    } else if (statusNum === 4) {
+      statusStampHtml = `
+        <div style="border: 2px solid #6b7280; color: #6b7280; padding: 5px 14px; font-weight: 800; font-size: 12px; border-radius: 6px; text-transform: uppercase; display: inline-block; background: #f3f4f6;">
+          DIBATALKAN / CANCELLED
+        </div>
+      `;
+    } else {
+      statusStampHtml = `
+        <div style="border: 2px dashed #9ca3af; color: #4b5563; padding: 5px 14px; font-weight: 800; font-size: 12px; border-radius: 6px; text-transform: uppercase; display: inline-block; background: #f9fafb;">
+          DRAFT / RANCANGAN
+        </div>
+      `;
+    }
+
+    const itemsRowsHtml = (inv.items || [])
+      .map(
+        (it: any, idx: number) => `
+        <tr style="border-bottom: 1px solid #e5e7eb;">
+          <td style="padding: 10px 12px; text-align: center; color: #6b7280;">${idx + 1}</td>
+          <td style="padding: 10px 12px; font-weight: 600; color: #111827;">${escapeHtml(it.description || "-")}</td>
+          <td style="padding: 10px 12px; text-align: center; font-weight: 600;">${it.quantity}</td>
+          <td style="padding: 10px 12px; text-align: right; font-family: monospace;">Rp ${Number(it.unitPrice || 0).toLocaleString("id-ID")}</td>
+          <td style="padding: 10px 12px; text-align: right; font-family: monospace; font-weight: 700; color: #111827;">Rp ${Number(it.amount || 0).toLocaleString("id-ID")}</td>
+        </tr>
+      `
+      )
+      .join("");
+
+    const issueDateStr = inv.issueDate ? new Date(inv.issueDate).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "-";
+    const dueDateStr = inv.dueDate ? new Date(inv.dueDate).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "-";
+    const terbilangStr = grandTotal > 0 ? `${angkaKeTerbilang(grandTotal)} Rupiah` : "Nol Rupiah";
+
+    const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invoice ${escapeHtml(inv.invoiceNumber || "")} - ${escapeHtml(inv.clientName || "")}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 12mm 15mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #1f2937;
+      background: #f8fafc;
+      margin: 0;
+      padding: 0;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      background: #312e81;
+      color: #fff;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .toolbar h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .toolbar .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .btn {
+      border: none;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: all 0.15s ease;
+    }
+    .btn-primary {
+      background: #4f46e5;
+      color: #fff;
+    }
+    .btn-primary:hover {
+      background: #4338ca;
+    }
+    .btn-white {
+      background: #fff;
+      color: #1e1b4b;
+    }
+    .btn-white:hover {
+      background: #f1f5f9;
+    }
+    .sheet-wrapper {
+      max-width: 840px;
+      margin: 24px auto;
+      padding: 0 12px;
+    }
+    .invoice-card {
+      background: #fff;
+      padding: 40px;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08), 0 8px 10px -6px rgba(0,0,0,0.04);
+      border: 1px solid #e2e8f0;
+    }
+    @media print {
+      body {
+        background: #fff !important;
+      }
+      .toolbar {
+        display: none !important;
+      }
+      .sheet-wrapper {
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .invoice-card {
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+      }
+    }
+    .table-items {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+      font-size: 12px;
+    }
+    .table-items th {
+      background: #f8fafc;
+      color: #475569;
+      padding: 10px 12px;
+      font-weight: 700;
+      border-top: 1px solid #e2e8f0;
+      border-bottom: 2px solid #cbd5e1;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <h1>
+      <span>📄</span>
+      <span>Pratinjau Dokumen PDF Invoice: ${escapeHtml(inv.invoiceNumber || "")}</span>
+    </h1>
+    <div class="actions">
+      <button onclick="window.print()" class="btn btn-white">
+        🖨️ Cetak / Simpan sebagai PDF
+      </button>
+      <button onclick="window.close()" class="btn btn-primary">
+        ✕ Tutup
+      </button>
+    </div>
+  </div>
+
+  <div class="sheet-wrapper">
+    <div class="invoice-card">
+      <!-- Header Perusahaan -->
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #e2e8f0; padding-bottom: 24px;">
+        <div style="display: flex; gap: 14px; align-items: center;">
+          <div style="width: 48px; height: 48px; background: #4f46e5; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 900; font-size: 20px;">
+            TK
+          </div>
+          <div>
+            <h2 style="margin: 0; font-size: 20px; font-weight: 900; color: #0f172a;">${escapeHtml(inv.companyName || "TrackerKerja Korporat")}</h2>
+            <p style="margin: 2px 0 0 0; color: #64748b; font-size: 11px;">Sistem Manajemen Operasional & Penagihan Resmi Proyek</p>
+          </div>
+        </div>
+        <div style="text-align: right;">
+          <div style="font-size: 11px; font-weight: 800; color: #6366f1; letter-spacing: 1px; text-transform: uppercase;">FAKTUR PENAGIHAN RESMI</div>
+          <div style="font-family: monospace; font-size: 18px; font-weight: 900; color: #1e1b4b; margin-top: 2px;">${escapeHtml(inv.invoiceNumber || "")}</div>
+          <div style="margin-top: 8px;">${statusStampHtml}</div>
+        </div>
+      </div>
+
+      <!-- Informasi Klien & Tanggal -->
+      <div style="display: flex; justify-content: space-between; margin-top: 24px; gap: 24px;">
+        <div style="flex: 1.2;">
+          <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #94a3b8; letter-spacing: 0.5px;">DITAGIHKAN KEPADA:</div>
+          <div style="font-size: 15px; font-weight: 800; color: #0f172a; margin-top: 4px;">${escapeHtml(inv.clientName || "-")}</div>
+          ${inv.clientEmail ? `<div style="color: #475569; font-size: 12px; margin-top: 2px;">📧 ${escapeHtml(inv.clientEmail)}</div>` : ""}
+          ${inv.clientAddress ? `<div style="color: #64748b; font-size: 11px; margin-top: 4px; white-space: pre-line;">📍 ${escapeHtml(inv.clientAddress)}</div>` : ""}
+        </div>
+        <div style="flex: 0.8; text-align: right;">
+          <table style="margin-left: auto; border-collapse: collapse; font-size: 12px;">
+            <tr>
+              <td style="color: #64748b; padding: 3px 8px; text-align: right;">Tanggal Terbit:</td>
+              <td style="font-weight: 700; color: #1e293b; padding: 3px 0 3px 8px; text-align: right;">${issueDateStr}</td>
+            </tr>
+            <tr>
+              <td style="color: #64748b; padding: 3px 8px; text-align: right;">Jatuh Tempo:</td>
+              <td style="font-weight: 700; color: #dc2626; padding: 3px 0 3px 8px; text-align: right;">${dueDateStr}</td>
+            </tr>
+            ${inv.projectName ? `<tr>
+              <td style="color: #64748b; padding: 3px 8px; text-align: right;">Proyek:</td>
+              <td style="font-weight: 700; color: #4f46e5; padding: 3px 0 3px 8px; text-align: right;">${escapeHtml(inv.projectName)}</td>
+            </tr>` : ""}
+          </table>
+        </div>
+      </div>
+
+      <!-- Tabel Item Tagihan -->
+      <table class="table-items">
+        <thead>
+          <tr>
+            <th style="width: 40px; text-align: center;">No</th>
+            <th style="text-align: left;">Deskripsi Layanan / Item Produk</th>
+            <th style="width: 60px; text-align: center;">Qty</th>
+            <th style="width: 140px; text-align: right;">Harga Satuan</th>
+            <th style="width: 150px; text-align: right;">Jumlah</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${itemsRowsHtml || '<tr><td colspan="5" style="text-align:center; padding:16px; color:#94a3b8;">Tidak ada rincian item tagihan.</td></tr>'}
+        </tbody>
+      </table>
+
+      <!-- Kalkulasi & Terbilang -->
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-top: 20px; gap: 20px;">
+        <div style="flex: 1;">
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+            <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b;">TERBILANG :</div>
+            <div style="font-size: 12px; font-weight: 700; color: #334155; margin-top: 4px; font-style: italic;">
+              "${escapeHtml(terbilangStr)}"
+            </div>
+          </div>
+          ${inv.notes ? `
+          <div style="margin-top: 12px; font-size: 11px; color: #64748b; background: #fffbeb; border: 1px solid #fef3c7; border-radius: 8px; padding: 10px;">
+            <strong style="color: #b45309; text-transform: uppercase; font-size: 10px;">Catatan & Rekening Pembayaran:</strong>
+            <div style="margin-top: 4px; white-space: pre-line; color: #78350f;">${escapeHtml(inv.notes)}</div>
+          </div>` : ""}
+        </div>
+
+        <div style="width: 290px;">
+          <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+            <tr>
+              <td style="padding: 4px 0; color: #64748b;">Subtotal:</td>
+              <td style="padding: 4px 0; text-align: right; font-family: monospace; font-weight: 600; color: #1e293b;">Rp ${subTotal.toLocaleString("id-ID")}</td>
+            </tr>
+            <tr>
+              <td style="padding: 4px 0; color: #64748b;">PPN (${taxRate}%):</td>
+              <td style="padding: 4px 0; text-align: right; font-family: monospace; font-weight: 600; color: #1e293b;">Rp ${taxAmount.toLocaleString("id-ID")}</td>
+            </tr>
+            ${discount > 0 ? `
+            <tr>
+              <td style="padding: 4px 0; color: #dc2626;">Diskon:</td>
+              <td style="padding: 4px 0; text-align: right; font-family: monospace; font-weight: 600; color: #dc2626;">- Rp ${discount.toLocaleString("id-ID")}</td>
+            </tr>` : ""}
+            <tr style="border-top: 2px solid #cbd5e1;">
+              <td style="padding: 10px 0; font-weight: 800; font-size: 13px; color: #0f172a;">TOTAL AKHIR:</td>
+              <td style="padding: 10px 0; text-align: right; font-family: monospace; font-weight: 900; font-size: 16px; color: #4338ca;">Rp ${grandTotal.toLocaleString("id-ID")}</td>
+            </tr>
+          </table>
+        </div>
+      </div>
+
+      <!-- Lembar Pengesahan / Tanda Tangan -->
+      <div style="display: flex; justify-content: space-between; margin-top: 48px; padding-top: 16px; page-break-inside: avoid;">
+        <div style="width: 220px; text-align: center;">
+          <div style="color: #64748b; font-size: 11px;">Penerima / Klien,</div>
+          <div style="height: 60px;"></div>
+          <div style="border-top: 1px dashed #94a3b8; padding-top: 4px; font-weight: 700; color: #334155;">
+            ${escapeHtml(inv.clientName || "Penerima Tagihan")}
+          </div>
+        </div>
+
+        <div style="width: 240px; text-align: center;">
+          <div style="color: #64748b; font-size: 11px;">Hormat Kami,</div>
+          <div style="font-weight: 700; color: #0f172a; margin-top: 2px; font-size: 12px;">${escapeHtml(inv.companyName || "TrackerKerja Korporat")}</div>
+          <div style="height: 44px; display: flex; align-items: center; justify-content: center;">
+            ${statusNum === 2 ? '<span style="font-size: 10px; font-weight: 800; color: #059669; border: 1px dashed #059669; border-radius: 4px; padding: 2px 8px;">VERIFIED & PAID</span>' : ''}
+          </div>
+          <div style="border-top: 1px solid #334155; padding-top: 4px; font-weight: 700; color: #0f172a;">
+            Bagian Keuangan & Billing
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+  };
+
+  const getStatusBadge = (s: any) => {
+    const statusNum = parseInvoiceStatus(s);
+    switch (statusNum) {
       case 2:
-        if (!isAdmin && !enableInvoicing) {
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+            <CheckCircle2 className="h-3 w-3" />
+            Lunas (Paid)
+          </span>
+        );
+      case 1:
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-extrabold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+            <Send className="h-3 w-3" />
+            Terkirim (Sent)
+          </span>
+        );
+      case 3:
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-extrabold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+            <AlertTriangle className="h-3 w-3" />
+            Jatuh Tempo (Overdue)
+          </span>
+        );
+      case 4:
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-gray-200 px-2.5 py-0.5 text-[10px] font-extrabold text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+            Dibatalkan
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-0.5 text-[10px] font-extrabold text-gray-600 dark:bg-gray-800 dark:text-gray-400">
+            <Clock className="h-3 w-3" />
+            Draft
+          </span>
+        );
+    }
+  };
+
+  if (!isAdmin && !enableInvoicing) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-8">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 mb-4 shadow-sm">
@@ -408,38 +930,6 @@ export default function InvoicesPage() {
       </div>
     );
   }
-
-  return (
-          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-            Lunas (Paid)
-          </span>
-        );
-      case 1:
-        return (
-          <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-extrabold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
-            Terkirim (Sent)
-          </span>
-        );
-      case 3:
-        return (
-          <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-extrabold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
-            Jatuh Tempo (Overdue)
-          </span>
-        );
-      case 4:
-        return (
-          <span className="rounded-full bg-gray-200 px-2.5 py-0.5 text-[10px] font-extrabold text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-            Dibatalkan
-          </span>
-        );
-      default:
-        return (
-          <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-[10px] font-extrabold text-gray-600 dark:bg-gray-800 dark:text-gray-400">
-            Draft
-          </span>
-        );
-    }
-  };
 
   return (
     <div className="space-y-6 px-2 py-4 lg:px-6">
@@ -629,28 +1119,39 @@ export default function InvoicesPage() {
                     <div className="flex items-center justify-end gap-1.5">
                       {/* Status Selector */}
                       <select
-                        value={inv.status}
+                        value={parseInvoiceStatus(inv.status)}
                         onChange={(e) =>
                           updateStatusMutation.mutate({ id: inv.id, newStatus: Number(e.target.value) })
                         }
                         className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                       >
                         <option value={0}>Draft</option>
-                        <option value={1}>Sent</option>
-                        <option value={2}>Paid</option>
-                        <option value={3}>Overdue</option>
-                        <option value={4}>Cancelled</option>
+                        <option value={1}>Sent (Terkirim)</option>
+                        <option value={2}>Paid (Lunas)</option>
+                        <option value={3}>Overdue (Jatuh Tempo)</option>
+                        <option value={4}>Cancelled (Dibatalkan)</option>
                       </select>
+
+                      {/* PDF Viewer / Print Button */}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleOpenInvoicePdf(inv)}
+                        title="Tampilkan & Cetak Dokumen PDF"
+                        className="text-xs text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                      </Button>
 
                       {/* Print / View Modal */}
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => setPreviewInvoice(inv)}
-                        title="Pratinjau / Cetak Nota"
+                        title="Pratinjau Nota"
                         className="text-xs"
                       >
-                        <Printer className="h-3.5 w-3.5" />
+                        <Eye className="h-3.5 w-3.5" />
                       </Button>
 
                       {/* Edit */}
@@ -764,9 +1265,21 @@ export default function InvoicesPage() {
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <label className="text-xs font-bold text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
                   <Building2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                  Pilih Klien Penagihan (Tabel Master Client / Companies)
+                  Pilih Klien / Perusahaan yang Ditagihkan
                 </label>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      resetNewCompanyForm();
+                      setNewCompanyModalOpen(true);
+                    }}
+                    className="gap-1.5 bg-indigo-600 text-white hover:bg-indigo-700 text-[11px] font-bold shadow-xs py-1 px-2.5 h-auto"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    + Tambah Perusahaan Baru
+                  </Button>
                   <button
                     type="button"
                     onClick={() => setClientSourceFilter("all")}
@@ -780,17 +1293,6 @@ export default function InvoicesPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setClientSourceFilter("client")}
-                    className={`rounded-lg px-2 py-0.5 text-[10px] font-bold transition ${
-                      clientSourceFilter === "client"
-                        ? "bg-indigo-600 text-white"
-                        : "bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300"
-                    }`}
-                  >
-                    Tabel Clients ({masterClientList.length})
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setClientSourceFilter("company")}
                     className={`rounded-lg px-2 py-0.5 text-[10px] font-bold transition ${
                       clientSourceFilter === "company"
@@ -798,7 +1300,18 @@ export default function InvoicesPage() {
                         : "bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300"
                     }`}
                   >
-                    Tabel Companies ({companyClientList.length})
+                    Perusahaan / Companies ({companyClientList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setClientSourceFilter("client")}
+                    className={`rounded-lg px-2 py-0.5 text-[10px] font-bold transition ${
+                      clientSourceFilter === "client"
+                        ? "bg-indigo-600 text-white"
+                        : "bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300"
+                    }`}
+                  >
+                    Master Client ({masterClientList.length})
                   </button>
                 </div>
               </div>
@@ -809,6 +1322,16 @@ export default function InvoicesPage() {
                 className="w-full rounded-xl border border-indigo-200 bg-white p-2.5 text-xs text-gray-900 focus:border-indigo-500 focus:outline-hidden dark:border-indigo-800 dark:bg-gray-900 dark:text-white"
               >
                 <option value="">-- Ketik Klien Manual / Pilih dari Daftar Klien &amp; Perusahaan --</option>
+                {(clientSourceFilter === "all" || clientSourceFilter === "company") &&
+                  companyClientList.length > 0 && (
+                    <optgroup label="Daftar Perusahaan (Tabel companies)">
+                      {companyClientList.map((comp: any) => (
+                        <option key={comp.key} value={comp.key}>
+                          [Company] {comp.name} {comp.code ? `(${comp.code})` : ""} {comp.email ? `- ${comp.email}` : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 {(clientSourceFilter === "all" || clientSourceFilter === "client") &&
                   masterClientList.length > 0 && (
                     <optgroup label="Master Data Client (Tabel clients)">
@@ -819,21 +1342,38 @@ export default function InvoicesPage() {
                       ))}
                     </optgroup>
                   )}
-                {(clientSourceFilter === "all" || clientSourceFilter === "company") &&
-                  companyClientList.length > 0 && (
-                    <optgroup label="Master Perusahaan (Tabel companies)">
-                      {companyClientList.map((comp: any) => (
-                        <option key={comp.key} value={comp.key}>
-                          [Company] {comp.name} {comp.code ? `(${comp.code})` : ""} {comp.email ? `- ${comp.email}` : ""}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
               </select>
+
+              {/* Status Perusahaan Terpilih & Link Anggota Tim */}
+              {selectedSourceCompanyClientId && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-white p-2.5 text-xs text-indigo-950 shadow-xs dark:border-indigo-900/60 dark:bg-gray-800 dark:text-indigo-200">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 font-bold text-[10px]">
+                      TK
+                    </span>
+                    <div>
+                      <div className="font-bold text-gray-900 dark:text-white">
+                        {clientName}
+                      </div>
+                      <div className="text-[10px] text-gray-500 dark:text-gray-400">
+                        Perusahaan Korporat Terdaftar (ID #{selectedSourceCompanyClientId}) • Anggota tim &amp; proyek dapat dikelola di aplikasi
+                      </div>
+                    </div>
+                  </div>
+                  <Link
+                    href={`/members`}
+                    target="_blank"
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                    Kelola Anggota Tim Perusahaan Ini ↗
+                  </Link>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-indigo-800/80 dark:text-indigo-300/80">
                 <span>
-                  Pilih dari daftar di atas untuk mengisi otomatis Nama, Email, dan Alamat Klien, atau ketik manual di bawah.
+                  Perusahaan belum ada pada list? Klik tombol <strong>+ Tambah Perusahaan Baru</strong> untuk mendaftarkan perusahaan.
                 </span>
                 {!selectedClientId && clientName.trim() && (
                   <label className="inline-flex items-center gap-1.5 font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer">
@@ -1265,18 +1805,248 @@ export default function InvoicesPage() {
           )}
 
           {/* Modal Actions */}
-          <div className="mt-8 flex justify-end gap-2 border-t border-gray-100 pt-4 dark:border-gray-800 print:hidden">
-            <Button variant="outline" onClick={() => setPreviewInvoice(null)}>
-              Tutup
-            </Button>
-            <Button
-              onClick={() => window.print()}
-              className="gap-2 bg-indigo-600 text-white hover:bg-indigo-700 font-semibold"
-            >
-              <Printer className="h-4 w-4" />
-              Cetak Invoice Resmi
-            </Button>
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4 dark:border-gray-800 print:hidden">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-gray-500">Ubah Status:</span>
+              <select
+                value={parseInvoiceStatus(previewInvoice?.status)}
+                onChange={(e) => {
+                  const newSt = Number(e.target.value);
+                  updateStatusMutation.mutate({ id: previewInvoice.id, newStatus: newSt });
+                  setPreviewInvoice((prev: any) => (prev ? { ...prev, status: newSt } : prev));
+                }}
+                className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              >
+                <option value={0}>Draft</option>
+                <option value={1}>Sent (Terkirim)</option>
+                <option value={2}>Paid (Lunas)</option>
+                <option value={3}>Overdue (Jatuh Tempo)</option>
+                <option value={4}>Cancelled (Dibatalkan)</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={() => setPreviewInvoice(null)}>
+                Tutup
+              </Button>
+              <Button
+                type="button"
+                onClick={() => handleOpenInvoicePdf(previewInvoice)}
+                className="gap-2 bg-indigo-600 text-white hover:bg-indigo-700 font-semibold"
+              >
+                <FileText className="h-4 w-4" />
+                Buka / Simpan Dokumen PDF
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => window.print()}
+                className="gap-2"
+              >
+                <Printer className="h-4 w-4" />
+                Cetak Langsung
+              </Button>
+            </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Tambah Perusahaan Baru & Anggota Tim */}
+      <Dialog open={newCompanyModalOpen} onOpenChange={setNewCompanyModalOpen}>
+        <DialogContent className="max-w-xl bg-white p-6 shadow-2xl dark:bg-gray-900 max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <Building2 className="h-5 w-5 text-indigo-600" />
+              Daftarkan Perusahaan Baru untuk Ditagihkan
+            </DialogTitle>
+          </DialogHeader>
+
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            Perusahaan yang didaftarkan akan tersimpan sebagai perusahaan korporat resmi di dalam sistem, dapat diasosiasikan dengan anggota tim, proyek, dan penagihan invoice.
+          </p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createCompanyMutation.mutate();
+            }}
+            className="mt-4 space-y-4"
+          >
+            {/* Bagian 1: Data Identitas Perusahaan */}
+            <div className="space-y-3 rounded-xl border border-gray-100 bg-gray-50/70 p-3.5 dark:border-gray-800 dark:bg-gray-800/40">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+                <Building2 className="h-3.5 w-3.5 text-indigo-500" />
+                Informasi Utama Perusahaan
+              </h4>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Nama Perusahaan *
+                  </label>
+                  <Input
+                    required
+                    placeholder="cth. PT Sinar Mahakarya Indonesia"
+                    value={newCompName}
+                    onChange={(e) => setNewCompName(e.target.value)}
+                    className="mt-1 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Kode Singkatan
+                  </label>
+                  <Input
+                    placeholder="cth. SMI"
+                    value={newCompCode}
+                    onChange={(e) => setNewCompCode(e.target.value)}
+                    className="mt-1 text-xs font-mono uppercase"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Email Kontak / Finance
+                  </label>
+                  <Input
+                    type="email"
+                    placeholder="finance@sinarmahakarya.co.id"
+                    value={newCompEmail}
+                    onChange={(e) => setNewCompEmail(e.target.value)}
+                    className="mt-1 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Bidang Usaha / Kategori
+                  </label>
+                  <Input
+                    placeholder="cth. Vendor IT &amp; Konstruksi"
+                    value={newCompDescription}
+                    onChange={(e) => setNewCompDescription(e.target.value)}
+                    className="mt-1 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Alamat Kantor &amp; Penagihan
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="cth. Wisma GKBI Lt. 12, Jl. Jend. Sudirman No. 28, Jakarta Pusat"
+                  value={newCompAddress}
+                  onChange={(e) => setNewCompAddress(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-gray-200 bg-white p-2 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            {/* Bagian 2: Anggota Tim / PIC Perusahaan (Opsional) */}
+            <div className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5 dark:border-indigo-950/60 dark:bg-indigo-950/20">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={withInitialMember}
+                    onChange={(e) => setWithInitialMember(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>Tambahkan Anggota Tim / PIC untuk Perusahaan Ini Sekaligus</span>
+                </label>
+                <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                  (Opsional)
+                </span>
+              </div>
+
+              {withInitialMember && (
+                <div className="space-y-2.5 pt-2 border-t border-indigo-100 dark:border-indigo-900/60">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        Nama Lengkap Anggota Tim / PIC *
+                      </label>
+                      <Input
+                        required={withInitialMember}
+                        placeholder="cth. Budi Setiawan"
+                        value={initialMemberName}
+                        onChange={(e) => setInitialMemberName(e.target.value)}
+                        className="mt-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        Email Anggota Tim / PIC *
+                      </label>
+                      <Input
+                        required={withInitialMember}
+                        type="email"
+                        placeholder="budi.setiawan@sinarmahakarya.co.id"
+                        value={initialMemberEmail}
+                        onChange={(e) => setInitialMemberEmail(e.target.value)}
+                        className="mt-1 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        Jabatan / Posisi
+                      </label>
+                      <Input
+                        placeholder="cth. Finance Manager &amp; PIC Penagihan"
+                        value={initialMemberJobTitle}
+                        onChange={(e) => setInitialMemberJobTitle(e.target.value)}
+                        className="mt-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        Kata Sandi Awal Akun
+                      </label>
+                      <Input
+                        type="text"
+                        placeholder="Tracker2026!"
+                        value={initialMemberPassword}
+                        onChange={(e) => setInitialMemberPassword(e.target.value)}
+                        className="mt-1 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                💡 Anggota tim lain juga dapat ditambahkan atau dikelola kapan saja melalui menu <strong>Anggota Tim</strong> di sidebar aplikasi.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setNewCompanyModalOpen(false);
+                  resetNewCompanyForm();
+                }}
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={createCompanyMutation.isPending || !newCompName.trim()}
+                className="bg-indigo-600 text-white hover:bg-indigo-700 font-semibold"
+              >
+                {createCompanyMutation.isPending
+                  ? "Menyimpan Perusahaan..."
+                  : "Daftarkan Perusahaan & Pilih"}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

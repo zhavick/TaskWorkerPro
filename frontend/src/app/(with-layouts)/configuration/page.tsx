@@ -50,6 +50,7 @@ import {
   Search,
   FileSpreadsheet,
   Calendar,
+  Trophy,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
@@ -73,6 +74,7 @@ import { MasterHolidaysManager } from "@/components/configuration/master-holiday
 import { MasterClientsManager } from "@/components/configuration/master-clients-manager";
 import { CompanyModuleMatrixManager } from "@/components/configuration/company-module-matrix-manager";
 import { CompanyStorageLimitManager } from "@/components/configuration/company-storage-limit-manager";
+import { GamificationSettingsManager } from "@/components/configuration/gamification-settings-manager";
 
 const COLOR_PRESETS = [
   "#6366F1", // Indigo
@@ -92,7 +94,7 @@ export default function ConfigurationPage() {
   const isPurgeOnly = isPurgeAdmin && !isAdmin;
 
   const [activeTab, setActiveTab] = useState<
-    "general" | "security" | "smtp" | "audit" | "master" | "sync" | "maintenance" | "matrix" | "storage"
+    "general" | "security" | "smtp" | "audit" | "master" | "sync" | "maintenance" | "matrix" | "storage" | "gamification"
   >("general");
 
   useEffect(() => {
@@ -1166,7 +1168,13 @@ export default function ConfigurationPage() {
           </p>
         </div>
 
-        {!isPurgeOnly && activeTab !== "master" && activeTab !== "sync" && activeTab !== "maintenance" && (
+        {!isPurgeOnly &&
+          activeTab !== "master" &&
+          activeTab !== "sync" &&
+          activeTab !== "maintenance" &&
+          activeTab !== "matrix" &&
+          activeTab !== "storage" &&
+          activeTab !== "gamification" && (
           <Button
             onClick={() => saveMutation.mutate()}
             disabled={saveMutation.isPending}
@@ -1291,6 +1299,18 @@ export default function ConfigurationPage() {
             >
               <HardDrive className="h-4 w-4" />
               Kuota Penyimpanan
+            </button>
+
+            <button
+              onClick={() => setActiveTab("gamification")}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                activeTab === "gamification"
+                  ? "bg-indigo-600 text-white shadow-xs"
+                  : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300"
+              }`}
+            >
+              <Trophy className="h-4 w-4" />
+              Gamifikasi & Poin Hadiah
             </button>
           </>
         ) : null}
@@ -3462,6 +3482,13 @@ export default function ConfigurationPage() {
       {/* ======================================================== */}
       {activeTab === "storage" && (
         <CompanyStorageLimitManager />
+      )}
+
+      {/* ======================================================== */}
+      {/* TAB 10: GAMIFIKASI & POIN HADIAH */}
+      {/* ======================================================== */}
+      {activeTab === "gamification" && (
+        <GamificationSettingsManager />
       )}
 
       {/* ======================================================== */}
