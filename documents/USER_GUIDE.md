@@ -1,9 +1,9 @@
 # Buku Panduan Pengguna (User Guide)
 # Work Tracker Pro (TrackerKerja Modern)
 
-> **Versi Aplikasi**: 4.3 (Master Data Client & Unified Invoice Picker, Member 2-Day Consecutive Task Gamification Unlock, Task Re-upload Diff & Attendance Sync Edition)  
+> **Versi Aplikasi**: 4.4 (Pembersihan Duplikasi Tugas Redundan, Pengaturan Gamifikasi Dinamis & Kurs Rupiah, Registrasi Instan Klien Invoice & Cetak PDF A4 Edition)  
 > **Target Pengguna**: Seluruh Karyawan, System Analyst, Developer, QA, Technical Writer, Project Lead, dan Administrator  
-> **Terakhir Diperbarui**: 6 November 2026  
+> **Terakhir Diperbarui**: 23 November 2026  
 
 ---
 
@@ -30,6 +30,7 @@
    - 3.8 [Re-upload Data Tugas Excel dengan Diff Engine & In-Place Update (Anti-Duplikasi)](#38-re-upload-data-tugas-excel-dengan-diff-engine--in-place-update-anti-duplikasi)
    - 3.9 [Kartu Catatan & Dokumentasi Terkait pada Halaman Detail/Edit Tugas (/tasks/[id])](#39-kartu-catatan--dokumentasi-terkait-pada-halaman-detailedit-tugas-tasksid)
    - 3.10 [Penyatuan Formulir Edit Tugas & Pengisian Jam Kerja Manual (Satu Tombol Simpan)](#310-penyatuan-formulir-edit-tugas--pengisian-jam-kerja-manual-satu-tombol-simpan)
+   - 3.11 [Hak Akses Edit Tugas untuk Project Manager (Sesama Perusahaan)](#311-hak-akses-edit-tugas-untuk-project-manager-sesama-perusahaan)
 4. [Modul Project (Manajemen Proyek, Finansial & Alokasi Massal Tugas)](#4-modul-project-manajemen-proyek-finansial--alokasi-massal-tugas)
    - 4.1 [Membuat & Mengelola Proyek (Client, PM, Budget & Actual Cost)](#41-membuat--mengelola-proyek-client-pm-budget--actual-cost)
    - 4.2 [Analitik Finansial, Indikator Burn Rate & Linimasa Proyek](#42-analitik-finansial-indikator-burn-rate--linimasa-proyek)
@@ -94,6 +95,27 @@
     - 16.2 [Navigasi 4 Lembar Kerja Buku Tracking Excel](#162-navigasi-4-lembar-kerja-buku-tracking-excel)
     - 16.3 [Prosedur Eksekusi Pengujian & Pencatatan Bug (Defect Logging)](#163-prosedur-eksekusi-pengujian--pencatatan-bug-defect-logging)
 17. [Tips & Pertanyaan Umum (FAQ)](#17-tips--pertanyaan-umum-faq)
+18. [Panduan Menjalankan Aplikasi via Docker](#18-panduan-menjalankan-aplikasi-via-docker)
+19. [Modul Pengumuman Resmi & Notifikasi Modal Popup](#19-modul-pengumuman-resmi--notifikasi-modal-popup)
+20. [Pemeliharaan Basis Data & Kompaksi Ruang Penyimpanan (VACUUM)](#20-pemeliharaan-basis-data--kompaksi-ruang-penyimpanan-vacuum)
+21. [Modul Deteksi Integritas, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan](#21-modul-deteksi-integritas-peringatan-dashboard--pembersihan-duplikasi-tugas-redundan)
+    - 21.1 [Peringatan Darurat Tugas Duplikat pada Dashboard](#211-peringatan-darurat-tugas-duplikat-pada-dashboard)
+    - 21.2 [Pembersihan Otomatis 1-Klik & Modal Inspeksi Salinan](#212-pembersihan-otomatis-1-klik--modal-inspeksi-salinan)
+    - 21.3 [Smart Re-linking Sesi Kerja, Catatan & Subtask](#213-smart-re-linking-sesi-kerja-catatan--subtask)
+    - 21.4 [Proteksi Pencegahan Input Ganda](#214-proteksi-pencegahan-input-ganda)
+22. [Konfigurasi Gamifikasi, Nilai Tukar Poin Rupiah & Plafon Anggaran Klaim](#22-konfigurasi-gamifikasi-nilai-tukar-poin-rupiah--plafon-anggaran-klaim)
+    - 22.1 [Pengaturan Rasio Nilai Tukar Poin (Acuan 10 Poin = Rp 100) & Tombol Preset](#221-pengaturan-rasio-nilai-tukar-poin-acuan-10-poin--rp-100--tombol-preset)
+    - 22.2 [Live Interactive Simulator Penukaran Hadiah](#222-live-interactive-simulator-penukaran-hadiah)
+    - 22.3 [Plafon Anggaran Pengeluaran Bulanan & Progress Bar Utilisasi](#223-plafon-anggaran-pengeluaran-bulanan--progress-bar-utilisasi)
+    - 22.4 [Metrik Keuangan Klaim Real-Time & Batasan Transaksi](#224-metrik-keuangan-klaim-real-time--batasan-transaksi)
+23. [Modul Invoice & Penagihan Proyek](#23-modul-invoice--penagihan-proyek)
+    - 23.1 [Pembaruan Status Invoice Real-Time pada UI Grid](#231-pembaruan-status-invoice-real-time-pada-ui-grid)
+    - 23.2 [Registrasi Instan Perusahaan Baru dari Form/Dropdown Invoice](#232-registrasi-instan-perusahaan-baru-dari-formdropdown-invoice)
+    - 23.3 [Katalog Master Item Tagihan & Jasa (MasterInvoiceItems)](#233-katalog-master-item-tagihan--jasa-masterinvoiceitems)
+    - 23.4 [Pratinjau & Cetak Dokumen PDF Standar A4](#234-pratinjau--cetak-dokumen-pdf-standar-a4)
+24. [Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File](#24-modul-kuota-penyimpanan-perusahaan--batas-ukuran-file)
+    - 24.1 [Manajemen Kuota Penyimpanan per Perusahaan](#241-manajemen-kuota-penyimpanan-per-perusahaan)
+    - 24.2 [Batas Maksimal Ukuran Unggah Berkas](#242-batas-maksimal-ukuran-unggah-berkas)
 
 ---
 
@@ -355,6 +377,12 @@ Untuk mempercepat alur kerja harian pengembang dan analis sistem:
 - **Tombol Aksi Tunggal ("Simpan Perubahan & Sesi Kerja Manual")**:
   - Cukup satu kali klik, sistem secara atomik akan memperbarui informasi tugas di tabel `WorkTasks` dan sekaligus membuat entri log sesi kerja baru di tabel `WorkSessions`.
   - Anda tidak perlu lagi berpindah bolak-balik antara menu Tugas dan menu Timesheet terpisah.
+
+### 3.11 Hak Akses Edit Tugas untuk Project Manager (Sesama Perusahaan)
+Pengguna dengan peran **Project Manager (PM)** diberikan wewenang tata kelola tugas tim yang lebih fleksibel:
+- **Pengeditan Tugas Lintas Anggota Co-Worker**: Project Manager dapat membuka, mengubah rincian, memperbarui status, progress, target deadline, serta menyesuaikan alokasi PIC pada seluruh tugas yang dimiliki oleh rekan kerja satu perusahaannya (`CompanyId`).
+- **Pencatatan Timesheet dan Timer**: PM dapat membantu mencatatkan sesi kerja atau penyesuaian jam kerja tugas untuk anggota perusahaannya.
+- **Batasan Keamanan**: Hak akses ini secara ketat terisolasi pada lingkup perusahaan aktif yang sama. PM tidak dapat melihat atau mengedit tugas dari perusahaan/tenant lain.
 
 ---
 
@@ -1002,6 +1030,124 @@ Khusus pengguna dengan hak akses **Administrator**:
 3. Gulir ke **Bagian 4: Kompaksi & Defragmentasi Basis Data (VACUUM Engine)**.
 4. Klik tombol **Jalankan Kompaksi (VACUUM)**.
 5. Sistem akan menjalankan proses `VACUUM ANALYZE` (PostgreSQL) atau `VACUUM` (SQLite) untuk memulihkan ruang penyimpanan disk pasca pembersihan data dan menampilkan rincian kapasitas ruang yang berhasil dioptimalkan.
+
+---
+
+## 21. Modul Deteksi Integritas, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan
+
+### 21.1 Peringatan Darurat Tugas Duplikat pada Dashboard
+- Jika terdapat tugas yang sama persis tanpa perbedaan sedikit pun (judul, proyek, personil penugasan, dan perusahaan sama), sistem akan memunculkan **Spanduk Peringatan Darurat (Redundancy Alert)** di bagian atas Dashboard.
+- Spanduk ini menginformasikan secara transparan:
+  - Jumlah total tugas duplikat yang redundan.
+  - Jumlah kelompok kerja yang terdampak.
+  - Sampel judul tugas duplikat.
+- Spanduk dilengkapi dua tombol aksi langsung:
+  - **Bersihkan Semua Otomatis**: Menghapus seluruh data salinan seketika dengan aman.
+  - **Periksa Detail Duplikat**: Membuka dialog modal untuk melihat perbandingan rekaman asli dan salinan.
+
+### 21.2 Pembersihan Otomatis 1-Klik & Modal Inspeksi Salinan
+1. Klik tombol **Periksa Detail Duplikat** pada banner Dashboard.
+2. Jendela modal akan menampilkan kelompok tugas duplikat:
+   - Baris berlabel **Data Asli (Pertama Dibuat)**: Data yang akan tetap dipertahankan.
+   - Baris berlabel **Salinan Duplikat**: Data redundan yang dapat dihapus.
+3. Anda dapat menghapus salinan tertentu satu per satu dengan mengeklik tombol tempat sampah merah pada baris yang diinginkan, atau mengeklik **Bersihkan Semua Salinan Sekarang**.
+
+### 21.3 Smart Re-linking Sesi Kerja, Catatan & Subtask
+Sebelum salinan duplikat dihapus, sistem menjalankan mekanisme **Smart Re-linking**:
+- Sesi jam kerja (*Timesheet Sessions*) pada tugas salinan otomatis dipindahkan ke tugas asli.
+- Catatan kerja (*Notes*) pada tugas salinan otomatis dialihkan ke tugas asli.
+- Sub-tugas (*Subtasks*) yang menginduk pada tugas salinan dialihkan ke tugas asli.
+- Dengan demikian, tidak ada data historis waktu kerja atau dokumentasi yang hilang saat duplikat dibersihkan.
+
+### 21.4 Proteksi Pencegahan Input Ganda
+Sistem secara proaktif mencegah data tugas bertambah 2x lipat:
+- **Formulir Tugas Manual**: Jika pengguna secara tidak sengaja menekan tombol buat tugas berkali-kali untuk tugas yang identik, sistem menolak duplikasi dan menampilkan pesan informasi.
+- **Sinkronisasi Multi-Instance**: Layanan sinkronisasi memverifikasi keberadaan tugas sebelum melakukan insert agar proses replikasi antar server tidak melipatgandakan data.
+
+---
+
+## 22. Konfigurasi Gamifikasi, Nilai Tukar Poin Rupiah & Plafon Anggaran Klaim
+
+### 22.1 Pengaturan Rasio Nilai Tukar Poin (Acuan 10 Poin = Rp 100) & Tombol Preset
+Khusus pengguna **Administrator**:
+1. Buka menu **Konfigurasi** dari sidebar.
+2. Klik tab **Gamifikasi & Poin Hadiah**.
+3. Pada panel **Nilai Tukar Poin & Konversi Rupiah**, Anda dapat mengubah rasio konversi:
+   - Acuan bawaan: **10 Poin = Rp 100** (Rp 10 per poin).
+   - Gunakan **Tombol Preset Cepat**:
+     - *Standar Kantor (10 Poin = Rp 100)*: Cocok untuk operasional reguler tim.
+     - *Menengah (10 Poin = Rp 250)*: Nilai Rp 25 per poin.
+     - *Premium (10 Poin = Rp 500)*: Nilai Rp 50 per poin.
+     - *Ultra Disiplin (10 Poin = Rp 1.000)*: Nilai Rp 100 per poin untuk apresiasi tinggi.
+     - *Setara 1:1 (1 Poin = Rp 100)*: 1 poin bernilai langsung Rp 100.
+4. Klik **Simpan Pengaturan Gamifikasi**.
+
+### 22.2 Live Interactive Simulator Penukaran Hadiah
+- Di bawah kolom input rasio, tersedia kalkulator simulasi interaktif yang merespons ketikan Anda secara langsung.
+- Simulator menampilkan nilai Rupiah riil untuk 50 Poin, 100 Poin, 250 Poin, 500 Poin, dan 1.000 Poin sesuai rasio kurs yang sedang diuji.
+
+### 22.3 Plafon Anggaran Pengeluaran Bulanan & Progress Bar Utilisasi
+- **Plafon Anggaran Bulanan (`MonthlyClaimExpenseBudgetLimit`)**: Batas maksimal anggaran Rupiah yang disediakan perusahaan untuk penukaran reward karyawan setiap bulannya (misal: Rp 5.000.000 / bulan).
+- **Progress Bar Utilisasi Real-Time**:
+  - *Hijau*: Pemakaian aman (< 75% dari plafon).
+  - *Kuning Warning*: Pemakaian mendekati batas (75% - 89%).
+  - *Merah Kritis*: Pemakaian $\ge$ 90% atau melebihi kuota pagu.
+
+### 22.4 Metrik Keuangan Klaim Real-Time & Batasan Transaksi
+- **4 Kartu Metrik Keuangan**:
+  1. *Sisa Kuota Anggaran Bulan Berjalan*: Dana yang masih aman untuk persetujuan klaim hadiah.
+  2. *Pengeluaran Disetujui Bulan Ini*: Total Rupiah klaim berstatus Approved / Delivered pada bulan aktif.
+  3. *Total Pengeluaran All-Time*: Akumulasi pengeluaran reward sepanjang masa.
+  4. *Klaim Pending Review*: Jumlah antrean klaim karyawan yang menunggu persetujuan admin.
+- **Batasan Transaksi**:
+  - *Minimal Poin per Klaim*: Batas paling sedikit poin untuk mengajukan 1 voucher (contoh: 50 poin).
+  - *Maksimal Poin per Transaksi*: Batas maksimal poin per satu kali penukaran (contoh: 5.000 poin).
+  - *Toggle Klaim Aktif*: Sakelar untuk menonaktifkan atau mengaktifkan sementara modul klaim hadiah saat masa pemeliharaan anggaran.
+
+---
+
+## 23. Modul Invoice & Penagihan Proyek
+
+### 23.1 Pembaruan Status Invoice Real-Time pada UI Grid
+- Pada halaman **Invoice** (`/invoices`), status tagihan (Draft, Terkirim, Sebagian, Lunas, Dibatalkan) dapat diperbarui dengan cepat melalui dropdown aksi.
+- Grid data secara otomatis memperbarui label status dan warna badge seketika tanpa perlu memuat ulang peramban (*instant auto-refresh*), menyelesaikan kendala tampilan status lama.
+
+### 23.2 Registrasi Instan Perusahaan Baru dari Form/Dropdown Invoice
+- Saat membuat invoice baru (`/invoices/create`), jika nama perusahaan klien yang akan ditagihkan belum terdaftar di sistem:
+  1. Buka dropdown pemilih perusahaan / klien.
+  2. Klik tombol **"+ Tambah Perusahaan Baru"**.
+  3. Modal popup pendaftaran perusahaan akan muncul di layar.
+  4. Isi **Nama Perusahaan**, **Kode Perusahaan**, dan deskripsi singkat, lalu klik **Simpan Perusahaan**.
+  5. Perusahaan baru langsung otomatis terpilih di formulir invoice tanpa mereset data isian yang sudah Anda ketik.
+  6. Perusahaan yang baru dibuat dapat ditambahkan anggota tim, proyek, dan kontak PIC lebih lanjut di menu Perusahaan.
+
+### 23.3 Katalog Master Item Tagihan & Jasa (MasterInvoiceItems)
+- Pengguna dapat mengelola daftar standar jasa penagihan (misal: *Pengembangan Modul API*, *Jasa Desain UI/UX*, *Maintenance Server Bulanan*).
+- Menentukan satuan kerja (Jam, Hari, Bulan, Paket) dan tarif standar per unit sehingga pengisian invoice menjadi lebih cepat dan terstandarisasi.
+
+### 23.4 Pratinjau & Cetak Dokumen PDF Standar A4
+- Klik tombol **📄 Pratinjau PDF / Cetak** pada baris invoice yang diinginkan.
+- Sistem menampilkan pratinjau dokumen penagihan profesional standar A4 dengan:
+  - Kop resmi dan nomor invoice unik.
+  - Tanggal terbit dan batas waktu pembayaran (*due date*).
+  - Identitas lengkap klien penerima tagihan.
+  - Tabel rincian layanan, kuantitas, harga satuan, diskon, PPN 11%, dan total pembayaran.
+  - Petunjuk rekening bank transfer dan kolom tanda tangan otorisasi.
+- Klik tombol **Cetak Invoice** untuk mencetak langsung ke printer fisik atau menyimpan sebagai berkas PDF.
+
+---
+
+## 24. Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File
+
+### 24.1 Manajemen Kuota Penyimpanan per Perusahaan
+Khusus pengguna **Administrator**:
+1. Buka menu **Konfigurasi** -> **Penyimpanan & Kuota Perusahaan**.
+2. Anda dapat melihat statistik pemakaian ruang disk oleh masing-masing perusahaan (berkas lampiran catatan, avatar, dan dokumen).
+3. Atur batas kuota maksimal per perusahaan (misal: 1.024 MB atau 5.120 MB). Jika kuota tercapai, sistem akan mengingatkan pengguna untuk membersihkan berkas lama.
+
+### 24.2 Batas Maksimal Ukuran Unggah Berkas
+- Tetapkan batas maksimal ukuran per file lampiran (default: 10 MB per berkas).
+- Sistem memvalidasi ukuran berkas di peramban sebelum proses unggah dimulai, menghemat kuota internet dan mencegah kegagalan unggah.
 
 ---
 

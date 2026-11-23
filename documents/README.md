@@ -1,10 +1,10 @@
 # 🚀 Work Tracker Pro (TrackerKerja Modern)
 
-> **Enterprise Work Task Management, Multi-Timer Timesheet Tracking, Attendance Management, Master Client & Invoice Billing, Technical Documentation, Calendar Scheduling, & Team Performance Analytics Platform (v4.3 Master Data Client & Unified Invoice Picker, Member 2-Day Consecutive Task Gamification Unlock, Task Re-upload Diff & Attendance Sync Edition)**
+> **Enterprise Work Task Management, Multi-Timer Timesheet Tracking, Attendance Management, Master Client & Invoice Billing, Technical Documentation, Calendar Scheduling, & Team Performance Analytics Platform (v4.4 Task Redundancy Cleanup, Dynamic Gamification Points & Exchange Rates, Invoice Instant Client Registration & PDF Export Edition)**
 
 [![Next.js 16](https://img.shields.io/badge/Next.js-16%20TurboPack-black?logo=next.js&logoColor=white)](https://nextjs.org/)
 [![ASP.NET Core 8.0](https://img.shields.io/badge/ASP.NET%20Core-8.0%20Web%20API-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![Tests Passing](https://img.shields.io/badge/Tests-287%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
+[![Tests Passing](https://img.shields.io/badge/Tests-299%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2016%20%7C%20SQLite-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![ClosedXML](https://img.shields.io/badge/ClosedXML-0.104.2-emerald?logo=microsoft-excel&logoColor=white)](https://github.com/ClosedXML/ClosedXML)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Container-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
@@ -15,9 +15,40 @@
 
 ---
 
-## 🌟 Fitur Unggulan Sistem (v4.3 Modern)
+## 🌟 Fitur Unggulan Sistem (v4.4 Modern)
 
-### 🧾 1. Modul Master Data Client & Integrasi Pembuatan Invoice (`clients` & `companies`)
+### 🧹 1. Deteksi Integritas, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan
+- **Deteksi Kesamaan 100% Tanpa Beda Sedikitpun**: Mengidentifikasi tugas-tugas ganda yang memiliki kesamaan identik pada judul tugas, asosiasi proyek, personil penugasan (PIC), dan afiliasi perusahaan.
+- **Audit & Peringatan Darurat di Dashboard (`/dashboard`)**: Spanduk peringatan darurat bernuansa amber/rose menginformasikan jumlah tugas duplikat dan kelompok kerja yang terdampak, dilengkapi metrik `duplicateTasksCount` dan sampel data.
+- **Pembersihan 1-Klik & Modal Inspeksi Salinan**: Pembersihan massal otomatis (`POST /api/dashboard/duplicate-tasks/cleanup`) atau penghapusan selektif per salinan (`DELETE /api/dashboard/duplicate-tasks/{id}`) via modal interaktif.
+- **Smart Re-linking Transaksional**: Sebelum data salinan dihapus, seluruh sesi kerja (*Timesheet Sessions*), catatan kerja (*Notes*), dan sub-tugas (*Subtasks*) dialihkan secara otomatis ke tugas asli sehingga tidak ada riwayat jam kerja atau dokumentasi yang hilang.
+- **Pencegahan Input Ganda (Anti-Redundancy Guard)**: Validasi di `TasksController.CreateTask` dan `SyncService` menjamin data tidak bertambah menjadi 2x lipat besarnya.
+
+### 🎮 2. Konfigurasi Gamifikasi Dinamis, Nilai Tukar Poin Rupiah & Plafon Anggaran Klaim Bulanan
+- **Manajemen Nilai Tukar Poin Dinamis (`/configuration` -> Gamifikasi & Poin Hadiah)**: Administrator dapat mengubah rasio konversi nilai poin ke Rupiah secara dinamis (acuan dasar: **10 Poin = Rp 100** / Rp 10 per poin) dengan tombol preset instan (*Standar, Menengah, Premium, Ultra, 1:1*).
+- **Live Interactive Simulator**: Kalkulator konversi interaktif yang menampilkan estimasi nilai Rupiah riil untuk 50, 100, 250, 500, dan 1.000 poin secara real-time.
+- **Plafon Anggaran Pengeluaran Bulanan & Progress Bar Utilisasi**: Batas maksimal anggaran klaim reward per bulan kalender dengan indikator warna serapan real-time (Hijau normal <75%, Kuning warning 75-89%, Merah kritis $\ge$90%).
+- **Metrik Keuangan Klaim Real-Time**: Sisa kuota anggaran bulan berjalan, pengeluaran disetujui bulan ini, total pengeluaran all-time, jumlah klaim pending review, dan total akumulasi poin yang dicairkan.
+- **Kebijakan Batasan Transaksi**: Batas minimum poin per klaim, batas maksimum poin per transaksi, perolehan check-in harian, bonus streak 30 hari, dan toggle darurat status modul klaim.
+
+### 🧾 3. Modul Invoice & Penagihan: Registrasi Instan Perusahaan, Master Item Jasa & Dokumen Cetak PDF A4
+- **Pembaruan Status Invoice Real-Time pada UI Grid**: Mutasi status tagihan (Draft, Terkirim, Sebagian, Lunas, Dibatalkan) langsung memperbarui grid seketika tanpa reload halaman.
+- **Registrasi Instan Perusahaan Baru dari Form/Dropdown Invoice**: Tombol **"+ Tambah Perusahaan Baru"** langsung di form pembuatan/pengeditan invoice untuk mendaftarkan klien baru tanpa kehilangan isian formulir.
+- **Katalog Master Item Tagihan & Jasa (`MasterInvoiceItems`)**: Pengelolaan katalog jasa standar penagihan dengan satuan (Jam, Hari, Bulan, Paket) dan tarif standar.
+- **Dokumen Cetak & Ekspor PDF Standar A4**: Halaman dan modal pratinjau PDF berstandar A4 dengan kop resmi, nomor faktur, tabel rincian bergaris rapi, ringkasan PPN 11%, instruksi transfer bank, dan tombol cetak langsung (*window.print*).
+
+### 💾 4. Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File
+- **Batas Kuota Penyimpanan per Perusahaan**: Pengaturan kuota penyimpanan maksimal (MB/GB) per tenant perusahaan dengan pelacakan kapasitas real-time.
+- **Batas Maksimal Ukuran Unggah Berkas**: Konfigurasi batas upload per berkas (default: 10 MB) dengan validasi pre-flight klien dan filter sisi server.
+
+### 👥 5. Hak Akses Project Manager: Izin Mengedit Tugas Anggota Sesama Perusahaan
+- **Manajemen Tugas Tim Fleksibel**: Project Manager dapat membuka, mengubah rincian, memperbarui status, progress, deadline, dan alokasi PIC pada seluruh tugas milik anggota sesama perusahaannya (`CompanyId`).
+- **Isolasi Keamanan Ketat**: Akses terbatas hanya pada lingkup perusahaan aktif yang sama.
+
+### 🔄 6. Sinkronisasi Multi-Instance 12-Modul Terpadu
+- **Replikasi Lengkap 12 Modul**: Sinkronisasi data menyeluruh dari server induk ke server child/backup meliputi: Proyek, Tugas, Anggota Tim/Users, Tiket/Issues, Timesheet, Catatan/Notes, Invoice, Invoice Item, Repositori, Konfigurasi, Profil, dan Gamifikasi.
+
+### 🧾 7. Modul Master Data Client & Integrasi Pembuatan Invoice (`clients` & `companies`)
 - **Manajemen Master Data Client (`/configuration` -> Master Data & SDLC -> Klien)**: Pengelolaan lengkap data klien (`clients`) mencakup Nama Klien, Kode Klien, Email Penagihan, Telepon, Nama Kontak PIC, NPWP / Tax ID, Alamat Penagihan, serta Catatan.
 - **Sinkronisasi 1-Klik dari Tabel Perusahaan (`companies`)**: Fitur **"Ambil dari Tabel Perusahaan"** untuk menyalin entitas perusahaan yang terdaftar di tabel `companies` ke dalam Master Data Client tanpa duplikasi.
 - **Pemilih Klien Terpadu pada Pembuatan Invoice (`/invoices`)**: Saat membuat atau mengedit Invoice, pengguna dapat memilih klien langsung dari **Tabel Master Clients**, dari **Tabel Companies**, ataupun mengisi manual (dengan opsi menyimpan otomatis ke Master Data Client).
@@ -190,8 +221,8 @@ npm run dev
 ## 📚 Referensi Dokumentasi Lengkap
 
 ### Format Markdown (.md)
-- 📐 **[`FSD.md`](FSD.md)** (atau [`documents/FSD_WORK_TRACKER_PRO.md`](documents/FSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Fungsional (FSD)**, arsitektur modul, diagram Mermaid, tata letak studio bentang penuh, dan alur bisnis v4.0.
-- 📘 **[`TSD.md`](TSD.md)** (atau [`documents/TSD_WORK_TRACKER_PRO.md`](documents/TSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Teknis (TSD)**, controller & API retrieval procedures, arsitektur basis data relasional, katalog tabel, ERD lengkap, dan sample data v4.0.
+- 📐 **[`FSD.md`](FSD.md)** (atau [`documents/FSD_WORK_TRACKER_PRO.md`](documents/FSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Fungsional (FSD)**, arsitektur modul, diagram Mermaid, tata letak studio bentang penuh, dan alur bisnis v4.4.
+- 📘 **[`TSD.md`](TSD.md)** (atau [`documents/TSD_WORK_TRACKER_PRO.md`](documents/TSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Teknis (TSD)**, controller & API retrieval procedures, arsitektur basis data relasional, katalog tabel, ERD lengkap, dan sample data v4.4.
 - 📖 **[`USER_GUIDE.md`](USER_GUIDE.md)** (atau [`documents/USER_GUIDE.md`](documents/USER_GUIDE.md)): **Buku Panduan Pengguna (User Guide)** terpadu untuk Member, Leader, dan Administrator.
 - 🐳 **[`DOCKER_GUIDE.md`](DOCKER_GUIDE.md)**: Panduan lengkap Docker multi-container, persistent volumes, backup data, dan otomatisasi deployment.
 - 🧪 **[`QA/README.md`](QA/README.md)**: Panduan pengujian mutu (QA), konvensi penamaan test case, prosedur rilis, dan standar pengujian end-to-end.
