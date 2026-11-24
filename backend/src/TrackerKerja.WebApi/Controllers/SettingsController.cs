@@ -35,6 +35,16 @@ public class SettingsController : ControllerBase
                 s.UpdatedAt))
             .ToListAsync();
 
+        if (settings.All(s => s.Key != "MaxChatAttachmentSizeMb"))
+        {
+            settings.Add(new SystemSettingDto(
+                "MaxChatAttachmentSizeMb",
+                "25",
+                "Batas maksimal ukuran berkas unggahan lampiran obrolan/percakapan (MB)",
+                DateTimeOffset.UtcNow
+            ));
+        }
+
         return Ok(new { success = true, data = settings });
     }
 

@@ -61,7 +61,7 @@ public class CalendarController : ControllerBase
         {
             query = query.Where(t => t.CompanyId == _tenantService.CompanyId.Value);
         }
-        var isAdmin = _tenantService.IsAdmin || (User.Identity?.IsAuthenticated == true && (User.IsInRole("Administrator") || User.IsInRole("SuperAdmin")));
+        var isAdmin = _tenantService.IsAdmin || (User?.Identity?.IsAuthenticated == true && (User.IsInRole("Administrator") || User.IsInRole("SuperAdmin")));
         var activeFilter = isAdmin && string.Equals(filter, "all", StringComparison.OrdinalIgnoreCase) ? "all" : "mine";
 
         if (activeFilter == "mine")
@@ -155,6 +155,83 @@ public class CalendarController : ControllerBase
         })
         .OrderBy(ev => ev.End ?? ev.Start ?? DateTimeOffset.MaxValue)
         .ToList();
+
+        // Tambahkan juga event invoice yang dibuat oleh user atau perusahaannya (jika belum tercatat sebagai tugas)
+        var invQuery = _context.Invoices
+            .Include(i => i.Project)
+            .Include(i => i.CreatedByUser)
+            .AsNoTracking();
+
+        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue)
+        {
+            invQuery = invQuery.Where(i => i.CompanyId == _tenantService.CompanyId.Value);
+        }
+
+        if (activeFilter == "mine")
+        {
+            var curUid = _tenantService.UserId ?? string.Empty;
+            invQuery = invQuery.Where(i => i.CreatedByUserId == curUid);
+        }
+
+        if (start.HasValue && end.HasValue)
+        {
+            var s = start.Value;
+            var e = end.Value;
+            invQuery = invQuery.Where(i =>
+                (i.DueDate >= s && i.DueDate <= e) ||
+                (i.IssueDate <= e && i.DueDate >= s) ||
+                (i.IssueDate >= s && i.IssueDate <= e));
+        }
+
+        if (projectId.HasValue)
+        {
+            invQuery = invQuery.Where(i => i.ProjectId == projectId.Value);
+        }
+
+        var invoices = await invQuery.ToListAsync();
+        var existingInvoiceTags = tasks
+            .Where(t => !string.IsNullOrEmpty(t.Tags) && t.Tags.Contains("INV_ID_"))
+            .Select(t => t.Tags!)
+            .ToList();
+
+        var missingInvoices = invoices.Where(inv => 
+            !existingInvoiceTags.Any(tag => tag.Contains($"INV_ID_{inv.Id}"))
+        ).ToList();
+
+        foreach (var inv in missingInvoices)
+        {
+            var isPaid = inv.Status == InvoiceStatus.Paid;
+            var isOverdue = !isPaid && inv.DueDate < now;
+            var stName = isPaid ? "Done" : (isOverdue ? "Overdue" : "Todo");
+            var stColor = isPaid ? "#10B981" : (isOverdue ? "#EF4444" : "#6366F1");
+
+            events.Add(new CalendarEventDto
+            {
+                Id = 1_000_000 + inv.Id,
+                Title = $"[Penagihan Invoice] {inv.InvoiceNumber} - {inv.ClientName}",
+                Description = $"Jadwal penagihan resmi invoice {inv.InvoiceNumber} senilai Rp {inv.TotalAmount:N0}." + (string.IsNullOrEmpty(inv.Notes) ? "" : $" Catatan: {inv.Notes}"),
+                Start = inv.IssueDate,
+                End = inv.DueDate,
+                Priority = "High",
+                PriorityColor = "#F59E0B",
+                Status = stName,
+                StatusColor = stColor,
+                Progress = isPaid ? 100 : 0,
+                ProjectName = inv.Project?.Name,
+                ProjectColor = inv.Project?.Color ?? "#6366F1",
+                ProjectId = inv.ProjectId,
+                CategoryName = "Invoice",
+                AssignedToUserId = inv.CreatedByUserId,
+                AssignedToUserName = inv.CreatedByUser?.FullName,
+                AssignedToUserAvatarColor = inv.CreatedByUser?.AvatarColor ?? "#6366F1",
+                AssignedToUserProfilePictureUrl = inv.CreatedByUser?.ProfilePictureUrl,
+                Milestone = "INVOICE",
+                IsOverdue = isOverdue,
+                AllDay = true
+            });
+        }
+
+        events = events.OrderBy(ev => ev.End ?? ev.Start ?? DateTimeOffset.MaxValue).ToList();
 
         return Ok(new { success = true, data = events });
     }

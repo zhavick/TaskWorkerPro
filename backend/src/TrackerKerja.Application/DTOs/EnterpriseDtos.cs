@@ -116,8 +116,18 @@ public record InvoiceDto(
     DateTimeOffset? PaidAt,
     DateTimeOffset CreatedAt,
     List<InvoiceItemDto> Items,
-    int? ClientId = null
+    int? ClientId = null,
+    string? PaymentMethod = null,
+    string? PaymentProofUrl = null,
+    string? PaymentNotes = null
 );
+
+public class RecordInvoicePaymentRequest
+{
+    public DateTimeOffset? PaymentDate { get; set; }
+    public string? PaymentMethod { get; set; } = "CASH";
+    public string? PaymentNotes { get; set; }
+}
 
 public record CreateInvoiceItemRequest(
     string Description,

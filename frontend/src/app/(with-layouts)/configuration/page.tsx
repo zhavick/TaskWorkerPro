@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
+import { cn } from "@/utils/cn";
 import {
   Settings,
   Shield,
@@ -51,6 +52,7 @@ import {
   FileSpreadsheet,
   Calendar,
   Trophy,
+  MessageSquare,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
@@ -121,6 +123,7 @@ export default function ConfigurationPage() {
     AppName: "TrackerKerja Modern",
     CompanyDisplayName: "Wahana Central Holding",
     DefaultCurrency: "IDR",
+    MaxChatAttachmentSizeMb: "25",
     MaxFailedLoginAttempts: "3",
     LockoutDurationMinutes: "30",
     InactivityTimeoutMinutes: "60",
@@ -1377,6 +1380,73 @@ export default function ConfigurationPage() {
               <span className="mt-1 text-[11px] text-gray-400">
                 Digunakan pada perhitungan burn rate dan anggaran proyek (misal: IDR, USD).
               </span>
+            </div>
+          </div>
+
+          {/* Pengaturan Ukuran Lampiran Berkas Percakapan / Chat */}
+          <div className="mt-8 pt-6 border-t border-gray-100 dark:border-gray-800">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+                <MessageSquare className="h-4 w-4" />
+              </span>
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                Batas Ukuran Upload Lampiran Percakapan (Chat / Messages)
+              </h3>
+            </div>
+            <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+              Konfigurasi batas maksimal kapasitas berkas (dokumen PDF, spreadsheet, gambar, zip, dll.) yang diizinkan untuk di-upload oleh pengguna saat mengirim pesan dalam modul percakapan.
+            </p>
+
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 items-start">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-gray-700 dark:text-gray-300">
+                  Kapasitas Maksimal per Berkas (MB)
+                </label>
+                <div className="flex items-center gap-3">
+                  <Input
+                    type="number"
+                    min="1"
+                    max="500"
+                    value={settings.MaxChatAttachmentSizeMb || "25"}
+                    onChange={(e) => handleFieldChange("MaxChatAttachmentSizeMb", e.target.value)}
+                    className="w-36 font-semibold"
+                    placeholder="25"
+                  />
+                  <span className="text-sm font-bold text-gray-700 dark:text-gray-300">Megabytes (MB)</span>
+                </div>
+                <span className="text-[11px] text-gray-400 block">
+                  Setara dengan {((Number(settings.MaxChatAttachmentSizeMb) || 25) * 1024 * 1024).toLocaleString("id-ID")} Bytes per pengiriman lampiran.
+                </span>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-bold text-gray-700 dark:text-gray-300">
+                  Pilihan Nilai Cepat (Presets)
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {[5, 10, 25, 50, 100, 250].map((presetMb) => {
+                    const isSelected = String(settings.MaxChatAttachmentSizeMb || "25") === String(presetMb);
+                    return (
+                      <button
+                        key={presetMb}
+                        type="button"
+                        onClick={() => handleFieldChange("MaxChatAttachmentSizeMb", String(presetMb))}
+                        className={cn(
+                          "rounded-lg px-3 py-1.5 text-xs font-bold transition-all border",
+                          isSelected
+                            ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                            : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700"
+                        )}
+                      >
+                        {presetMb} MB
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="mt-1.5 block text-[11px] text-gray-400">
+                  Pilih salah satu preset atau ketik angka kustom sesuai kebutuhan kapasitas server.
+                </span>
+              </div>
             </div>
           </div>
         </div>

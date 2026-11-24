@@ -55,6 +55,7 @@ public class AppDbContext : DbContext
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
     public DbSet<CompanyDocument> Documents => Set<CompanyDocument>();
     public DbSet<MasterInvoiceItem> MasterInvoiceItems => Set<MasterInvoiceItem>();
+    public DbSet<UserMessage> Messages => Set<UserMessage>();
 
     public int? CurrentCompanyId => _tenantService?.CompanyId;
     public bool IsCurrentUserAdmin => _tenantService?.IsAdmin ?? false;
@@ -360,5 +361,27 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<MasterInvoiceItem>().ToTable("master_invoice_items");
         modelBuilder.Entity<MasterInvoiceItem>().HasQueryFilter(it =>
             IsCurrentUserSuperAdmin || CurrentCompanyId == null || it.CompanyId == CurrentCompanyId);
+
+        modelBuilder.Entity<UserMessage>().ToTable("user_messages");
+        modelBuilder.Entity<UserMessage>()
+            .HasOne(m => m.Sender)
+            .WithMany()
+            .HasForeignKey(m => m.SenderId)
+            .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<UserMessage>()
+            .HasOne(m => m.Receiver)
+            .WithMany()
+            .HasForeignKey(m => m.ReceiverId)
+            .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<UserMessage>()
+            .HasOne(m => m.SenderCompany)
+            .WithMany()
+            .HasForeignKey(m => m.SenderCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<UserMessage>()
+            .HasOne(m => m.ReceiverCompany)
+            .WithMany()
+            .HasForeignKey(m => m.ReceiverCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }

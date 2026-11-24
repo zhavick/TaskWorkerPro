@@ -69,7 +69,8 @@ public record ProjectTaskItemDto(
     string? AssignedToUserName,
     string? AssignedToUserAvatarColor,
     DateTimeOffset? DueDate,
-    long TotalDurationSeconds
+    long TotalDurationSeconds,
+    string? AssignedToUserCompanyName = null
 );
 
 public record ProjectDetailDto(

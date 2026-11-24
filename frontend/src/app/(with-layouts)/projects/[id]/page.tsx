@@ -835,7 +835,7 @@ export default function ProjectStudioDetailPage() {
                           {t.assignedToUserName ? (
                             <div className="flex items-center gap-1.5">
                               <span
-                                className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
                                 style={{
                                   backgroundColor:
                                     t.assignedToUserAvatarColor || "#6366F1",
@@ -843,9 +843,16 @@ export default function ProjectStudioDetailPage() {
                               >
                                 {t.assignedToUserName.charAt(0).toUpperCase()}
                               </span>
-                              <span className="max-w-[100px] truncate font-medium text-gray-700 dark:text-gray-300">
-                                {t.assignedToUserName}
-                              </span>
+                              <div className="flex flex-col min-w-0">
+                                <span className="max-w-[120px] truncate font-medium text-gray-700 dark:text-gray-300">
+                                  {t.assignedToUserName}
+                                </span>
+                                {t.assignedToUserCompanyName && (
+                                  <span className="text-[9px] font-semibold text-indigo-600 dark:text-indigo-400 truncate max-w-[130px]" title={t.assignedToUserCompanyName}>
+                                    🏢 {t.assignedToUserCompanyName}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           ) : (
                             <span className="text-gray-400">-</span>

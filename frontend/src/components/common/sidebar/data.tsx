@@ -20,6 +20,7 @@ import {
   AlertCircle,
   Receipt,
   FolderTree,
+  MessageSquare,
 } from "lucide-react";
 
 export const NAV_DATA = [
@@ -30,6 +31,13 @@ export const NAV_DATA = [
         title: "Dashboard",
         icon: <Home className="h-5 w-5" />,
         url: "/dashboard",
+        items: [],
+      },
+      {
+        id: "tour-messages",
+        title: "Pesan & Komunikasi",
+        icon: <MessageSquare className="h-5 w-5" />,
+        url: "/messages",
         items: [],
       },
       {

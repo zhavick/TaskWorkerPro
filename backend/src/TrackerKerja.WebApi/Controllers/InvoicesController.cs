@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using TrackerKerja.Application.Common.Interfaces;
 using TrackerKerja.Application.DTOs;
 using TrackerKerja.Domain.Entities;
+using TrackerKerja.Domain.Enums;
 using TrackerKerja.Infrastructure.Persistence;
 
 namespace TrackerKerja.WebApi.Controllers;
@@ -15,14 +16,16 @@ public class InvoicesController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly ICurrentTenantService _tenantService;
+    private readonly IWebHostEnvironment? _environment;
 
     private static bool _tablesChecked = false;
     private static readonly SemaphoreSlim _tableLock = new(1, 1);
 
-    public InvoicesController(AppDbContext context, ICurrentTenantService tenantService)
+    public InvoicesController(AppDbContext context, ICurrentTenantService tenantService, IWebHostEnvironment? environment = null)
     {
         _context = context;
         _tenantService = tenantService;
+        _environment = environment;
     }
 
     private async Task EnsureInvoiceTablesAsync()
@@ -74,10 +77,16 @@ public class InvoicesController : ControllerBase
                         notes TEXT,
                         created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
                         paid_at TIMESTAMPTZ,
+                        payment_method VARCHAR(50),
+                        payment_proof_url VARCHAR(500),
+                        payment_notes TEXT,
                         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
                     );
                     ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
                     CREATE INDEX IF NOT EXISTS ix_invoices_company_id ON invoices(company_id);
                     CREATE INDEX IF NOT EXISTS ix_invoices_status ON invoices(status);
 
@@ -212,7 +221,10 @@ public class InvoicesController : ControllerBase
                 item.UnitPrice,
                 item.Amount
             )).ToList(),
-            inv.ClientId
+            inv.ClientId,
+            inv.PaymentMethod,
+            inv.PaymentProofUrl,
+            inv.PaymentNotes
         )).ToList();
 
         return Ok(new { success = true, data = dtos });
@@ -374,7 +386,10 @@ public class InvoicesController : ControllerBase
                 item.UnitPrice,
                 item.Amount
             )).ToList(),
-            inv.ClientId
+            inv.ClientId,
+            inv.PaymentMethod,
+            inv.PaymentProofUrl,
+            inv.PaymentNotes
         );
 
         return Ok(new { success = true, data = dto });
@@ -563,6 +578,71 @@ public class InvoicesController : ControllerBase
             _context.Invoices.Add(invoice);
             await _context.SaveChangesAsync();
 
+            // 1. Masukkan jadwal tanggal invoice secara langsung ke Event / Calendar untuk User Pembuat Invoice
+            if (!string.IsNullOrEmpty(validUserId))
+            {
+                var creatorCalendarTask = new WorkTask
+                {
+                    Title = $"[Penagihan Invoice] {invoice.InvoiceNumber} - {invoice.ClientName}",
+                    Description = $"Jadwal penagihan resmi invoice {invoice.InvoiceNumber} kepada {invoice.ClientName}. Total Tagihan: Rp {invoice.TotalAmount:N0}." +
+                                  (string.IsNullOrWhiteSpace(invoice.Notes) ? "" : $" Catatan: {invoice.Notes}"),
+                    Priority = TaskPriority.High,
+                    Status = invoice.Status == InvoiceStatus.Paid ? Domain.Enums.TaskStatus.Done : Domain.Enums.TaskStatus.Todo,
+                    Progress = invoice.Status == InvoiceStatus.Paid ? 100 : 0,
+                    Milestone = "INVOICE",
+                    Tags = $"INVOICE,INV_ID_{invoice.Id}",
+                    ProjectId = invoice.ProjectId,
+                    CompanyId = invoice.CompanyId,
+                    CreatedByUserId = validUserId,
+                    AssignedToUserId = validUserId,
+                    StartDate = invoice.IssueDate,
+                    DueDate = invoice.DueDate,
+                    CreatedAt = invoice.CreatedAt,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                };
+                _context.Tasks.Add(creatorCalendarTask);
+
+                // 2. Jika invoice terkait proyek, masukkan juga user penerima invoice ke dalam 1 proyek namun berbeda perusahaan
+                if (invoice.ProjectId.HasValue)
+                {
+                    AppUser? recipientUser = null;
+                    if (request.SourceCompanyClientId.HasValue)
+                    {
+                        recipientUser = await _context.Users.FirstOrDefaultAsync(u => u.CompanyId == request.SourceCompanyClientId.Value && u.IsApproved);
+                    }
+                    if (recipientUser == null && !string.IsNullOrEmpty(invoice.ClientEmail))
+                    {
+                        var cEmail = invoice.ClientEmail.Trim().ToLowerInvariant();
+                        recipientUser = await _context.Users.FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cEmail);
+                    }
+
+                    if (recipientUser != null && recipientUser.Id != validUserId)
+                    {
+                        var recipientTask = new WorkTask
+                        {
+                            Title = $"[Verifikasi Tagihan] {invoice.InvoiceNumber} - {company.Name}",
+                            Description = $"Verifikasi tagihan resmi nomor {invoice.InvoiceNumber} dari {company.Name} senilai Rp {invoice.TotalAmount:N0}. Jatuh tempo pada {invoice.DueDate:dd/MM/yyyy}.",
+                            Priority = TaskPriority.High,
+                            Status = invoice.Status == InvoiceStatus.Paid ? Domain.Enums.TaskStatus.Done : Domain.Enums.TaskStatus.Todo,
+                            Progress = invoice.Status == InvoiceStatus.Paid ? 100 : 0,
+                            Milestone = "INVOICE",
+                            Tags = $"INVOICE_CLIENT,INV_ID_{invoice.Id}",
+                            ProjectId = invoice.ProjectId,
+                            CompanyId = invoice.CompanyId,
+                            CreatedByUserId = validUserId,
+                            AssignedToUserId = recipientUser.Id,
+                            StartDate = invoice.IssueDate,
+                            DueDate = invoice.DueDate,
+                            CreatedAt = invoice.CreatedAt,
+                            UpdatedAt = DateTimeOffset.UtcNow
+                        };
+                        _context.Tasks.Add(recipientTask);
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+            }
+
             var project = request.ProjectId.HasValue
                 ? await _context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == request.ProjectId.Value)
                 : null;
@@ -591,7 +671,10 @@ public class InvoicesController : ControllerBase
                 invoice.PaidAt,
                 invoice.CreatedAt,
                 invoice.Items.Select(it => new InvoiceItemDto(it.Id, it.Description, it.Quantity, it.UnitPrice, it.Amount)).ToList(),
-                invoice.ClientId
+                invoice.ClientId,
+                invoice.PaymentMethod,
+                invoice.PaymentProofUrl,
+                invoice.PaymentNotes
             );
 
             return Ok(new { success = true, message = "Invoice berhasil dibuat.", data = dto });
@@ -700,6 +783,15 @@ public class InvoicesController : ControllerBase
         invoice.TotalAmount = Math.Max(0, subTotal + invoice.TaxAmount - invoice.DiscountAmount);
         invoice.UpdatedAt = DateTimeOffset.UtcNow;
 
+        var relatedTasks = await _context.Tasks.Where(t => t.Tags != null && t.Tags.Contains($"INV_ID_{invoice.Id}")).ToListAsync();
+        foreach (var t in relatedTasks)
+        {
+            t.StartDate = invoice.IssueDate;
+            t.DueDate = invoice.DueDate;
+            t.ProjectId = invoice.ProjectId;
+            t.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
         try
         {
             await _context.SaveChangesAsync();
@@ -733,7 +825,10 @@ public class InvoicesController : ControllerBase
                 invoice.PaidAt,
                 invoice.CreatedAt,
                 invoice.Items.Select(it => new InvoiceItemDto(it.Id, it.Description, it.Quantity, it.UnitPrice, it.Amount)).ToList(),
-                invoice.ClientId
+                invoice.ClientId,
+                invoice.PaymentMethod,
+                invoice.PaymentProofUrl,
+                invoice.PaymentNotes
             );
 
             return Ok(new { success = true, message = "Invoice berhasil diperbarui.", data = dto });
@@ -776,9 +871,158 @@ public class InvoicesController : ControllerBase
         }
 
         invoice.UpdatedAt = DateTimeOffset.UtcNow;
+
+        var relatedTasks = await _context.Tasks.Where(t => t.Tags != null && t.Tags.Contains($"INV_ID_{invoice.Id}")).ToListAsync();
+        foreach (var t in relatedTasks)
+        {
+            if (request.Status == InvoiceStatus.Paid)
+            {
+                t.Status = Domain.Enums.TaskStatus.Done;
+                t.Progress = 100;
+            }
+            else if (request.Status == InvoiceStatus.Cancelled)
+            {
+                t.Status = Domain.Enums.TaskStatus.Overdue;
+            }
+            else
+            {
+                t.Status = Domain.Enums.TaskStatus.Todo;
+                if (t.Progress == 100) t.Progress = 0;
+            }
+            t.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
         await _context.SaveChangesAsync();
 
         return Ok(new { success = true, message = "Status invoice berhasil diperbarui.", data = invoice });
+    }
+
+    [HttpPost("{id:int}/payment")]
+    public async Task<IActionResult> RecordPayment(
+        int id,
+        [FromForm] RecordInvoicePaymentRequest request,
+        IFormFile? paymentProof = null)
+    {
+        await EnsureInvoiceTablesAsync();
+
+        var invoice = await _context.Invoices
+            .Include(i => i.Company)
+            .Include(i => i.Project)
+            .Include(i => i.CreatedByUser)
+            .Include(i => i.Items)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice == null)
+        {
+            return NotFound(new { success = false, message = "Invoice tidak ditemukan." });
+        }
+
+        var userCompanyId = await GetUserCompanyIdAsync();
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && invoice.CompanyId != userCompanyId.Value)
+        {
+            return StatusCode(403, new { success = false, message = "Anda tidak berhak mencatat pembayaran untuk invoice ini." });
+        }
+
+        // Handle file upload for payment proof if provided
+        if (paymentProof != null && paymentProof.Length > 0)
+        {
+            var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf" };
+            var ext = Path.GetExtension(paymentProof.FileName).ToLowerInvariant();
+            if (!allowedExtensions.Contains(ext))
+            {
+                return BadRequest(new { success = false, message = "Format berkas bukti pembayaran tidak didukung. Harap unggah berkas gambar (JPG, PNG, WEBP) atau PDF." });
+            }
+
+            // Max 10MB
+            if (paymentProof.Length > 10 * 1024 * 1024)
+            {
+                return BadRequest(new { success = false, message = "Ukuran berkas bukti pembayaran melebihi batas maksimal 10 MB." });
+            }
+
+            var contentRoot = _environment?.ContentRootPath ?? Directory.GetCurrentDirectory();
+            var uploadDir = Path.Combine(contentRoot, "uploads", "invoices", "payments");
+            if (!Directory.Exists(uploadDir))
+            {
+                Directory.CreateDirectory(uploadDir);
+            }
+
+            var uniqueFileName = $"pay_{invoice.Id}_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}{ext}";
+            var physicalPath = Path.Combine(uploadDir, uniqueFileName);
+
+            using (var stream = new FileStream(physicalPath, FileMode.Create))
+            {
+                await paymentProof.CopyToAsync(stream);
+            }
+
+            invoice.PaymentProofUrl = $"/uploads/invoices/payments/{uniqueFileName}";
+        }
+
+        // Set payment details
+        var paymentDate = request.PaymentDate ?? DateTimeOffset.UtcNow;
+        invoice.PaidAt = paymentDate;
+
+        var method = (request.PaymentMethod ?? "CASH").Trim().ToUpperInvariant();
+        if (method != "CASH" && method != "BANK TRANSFER" && method != "CREDIT")
+        {
+            method = "CASH";
+        }
+        invoice.PaymentMethod = method;
+
+        if (!string.IsNullOrWhiteSpace(request.PaymentNotes))
+        {
+            invoice.PaymentNotes = request.PaymentNotes.Trim();
+        }
+
+        // Set status to Paid
+        invoice.Status = InvoiceStatus.Paid;
+        invoice.UpdatedAt = DateTimeOffset.UtcNow;
+
+        var relatedPaymentTasks = await _context.Tasks.Where(t => t.Tags != null && t.Tags.Contains($"INV_ID_{invoice.Id}")).ToListAsync();
+        foreach (var t in relatedPaymentTasks)
+        {
+            t.Status = Domain.Enums.TaskStatus.Done;
+            t.Progress = 100;
+            t.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        await _context.SaveChangesAsync();
+
+        var dto = new InvoiceDto(
+            invoice.Id,
+            invoice.InvoiceNumber,
+            invoice.CompanyId,
+            invoice.Company?.Name,
+            invoice.ProjectId,
+            invoice.Project?.Name,
+            invoice.ClientName,
+            invoice.ClientEmail,
+            invoice.ClientAddress,
+            invoice.IssueDate,
+            invoice.DueDate,
+            invoice.Status,
+            invoice.TaxRatePercent,
+            invoice.DiscountAmount,
+            invoice.SubTotal,
+            invoice.TaxAmount,
+            invoice.TotalAmount,
+            invoice.Notes,
+            invoice.CreatedByUserId,
+            invoice.CreatedByUser?.FullName,
+            invoice.PaidAt,
+            invoice.CreatedAt,
+            invoice.Items.Select(it => new InvoiceItemDto(it.Id, it.Description, it.Quantity, it.UnitPrice, it.Amount)).ToList(),
+            invoice.ClientId,
+            invoice.PaymentMethod,
+            invoice.PaymentProofUrl,
+            invoice.PaymentNotes
+        );
+
+        return Ok(new
+        {
+            success = true,
+            message = $"Pembayaran invoice {invoice.InvoiceNumber} berhasil dicatat dan status telah diperbarui menjadi Lunas.",
+            data = dto
+        });
     }
 
     [HttpDelete("{id:int}")]

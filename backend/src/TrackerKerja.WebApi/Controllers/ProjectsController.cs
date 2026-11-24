@@ -187,6 +187,7 @@ public class ProjectsController : ControllerBase
 
         var tasks = await _context.Tasks
             .Include(t => t.AssignedToUser)
+                .ThenInclude(u => u.Company)
             .Include(t => t.Category)
             .Include(t => t.Sessions)
             .AsNoTracking()
@@ -211,7 +212,8 @@ public class ProjectsController : ControllerBase
                 t.AssignedToUser?.FullName,
                 t.AssignedToUser?.AvatarColor,
                 t.DueDate,
-                taskDuration
+                taskDuration,
+                t.AssignedToUser?.Company?.Name
             );
         }).ToList();
 
@@ -226,6 +228,7 @@ public class ProjectsController : ControllerBase
             .Include(p => p.ProjectManager)
             .Include(p => p.Tasks)
                 .ThenInclude(t => t.AssignedToUser)
+                    .ThenInclude(u => u.Company)
             .Include(p => p.Tasks)
                 .ThenInclude(t => t.Category)
             .AsNoTracking()
@@ -278,7 +281,8 @@ public class ProjectsController : ControllerBase
                     t.AssignedToUser?.FullName,
                     t.AssignedToUser?.AvatarColor,
                     t.DueDate,
-                    taskDuration
+                    taskDuration,
+                    t.AssignedToUser?.Company?.Name
                 );
             }).ToList();
 

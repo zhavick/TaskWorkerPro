@@ -26,6 +26,12 @@ import {
   FileText,
   UserPlus,
   Users,
+  CreditCard,
+  Upload,
+  Image as ImageIcon,
+  ExternalLink,
+  X,
+  FolderKanban,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/tailgrids/core/button";
@@ -133,6 +139,21 @@ export default function InvoicesPage() {
   const [initialMemberJobTitle, setInitialMemberJobTitle] = useState("Finance & Procurement PIC");
   const [initialMemberPassword, setInitialMemberPassword] = useState("Tracker2026!");
 
+  // Associated Project in New Company Modal
+  const [newCompProjectMode, setNewCompProjectMode] = useState<"new" | "existing" | "none">("new");
+  const [newCompExistingProjectId, setNewCompExistingProjectId] = useState<string>("");
+  const [newCompProjectName, setNewCompProjectName] = useState<string>("");
+  const [newCompProjectDescription, setNewCompProjectDescription] = useState<string>("");
+  const [newCompProjectBudget, setNewCompProjectBudget] = useState<string>("");
+  const [newCompProjectDeadline, setNewCompProjectDeadline] = useState<string>("");
+
+  // Standalone Quick Create Project Modal State
+  const [quickProjectModalOpen, setQuickProjectModalOpen] = useState(false);
+  const [quickProjectName, setQuickProjectName] = useState("");
+  const [quickProjectDescription, setQuickProjectDescription] = useState("");
+  const [quickProjectBudget, setQuickProjectBudget] = useState("");
+  const [quickProjectDeadline, setQuickProjectDeadline] = useState("");
+
   const resetNewCompanyForm = () => {
     setNewCompName("");
     setNewCompCode("");
@@ -142,15 +163,31 @@ export default function InvoicesPage() {
     setNewCompEnableDms(true);
     setNewCompEnableTicketing(true);
     setNewCompEnableInvoicing(true);
-    setWithInitialMember(false);
+    setWithInitialMember(true);
     setInitialMemberName("");
     setInitialMemberEmail("");
     setInitialMemberJobTitle("Finance & Procurement PIC");
     setInitialMemberPassword("Tracker2026!");
+    setNewCompProjectMode("new");
+    setNewCompExistingProjectId("");
+    setNewCompProjectName("");
+    setNewCompProjectDescription("");
+    setNewCompProjectBudget("");
+    setNewCompProjectDeadline("");
   };
 
   // Preview Print Modal State
   const [previewInvoice, setPreviewInvoice] = useState<any | null>(null);
+
+  // Payment Modal State
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [paymentTargetInvoice, setPaymentTargetInvoice] = useState<any | null>(null);
+  const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "BANK TRANSFER" | "CREDIT">("BANK TRANSFER");
+  const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
+  const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
+  const [paymentNotes, setPaymentNotes] = useState<string>("");
+  const [fullProofModalUrl, setFullProofModalUrl] = useState<string | null>(null);
 
   // 1. Fetch Invoices
   const { data: invoices = [], isLoading } = useQuery<any[]>({
@@ -507,13 +544,26 @@ export default function InvoicesPage() {
         payload.initialMemberPassword = initialMemberPassword.trim() || "Tracker2026!";
       }
 
+      // Asosiasi ke Proyek (Jika belum ada, buat proyek baru langsung)
+      if (newCompProjectMode === "new") {
+        payload.newProjectName = newCompProjectName.trim() || `Proyek ${newCompName.trim()}`;
+        if (newCompProjectDescription.trim()) payload.newProjectDescription = newCompProjectDescription.trim();
+        if (newCompProjectBudget) payload.newProjectBudget = parseFloat(newCompProjectBudget);
+        if (newCompProjectDeadline) payload.newProjectDeadline = new Date(newCompProjectDeadline).toISOString();
+      } else if (newCompProjectMode === "existing" && newCompExistingProjectId) {
+        payload.associateProjectId = Number(newCompExistingProjectId);
+      }
+
       const res = await apiClient.post("/companies", payload);
       return res.data;
     },
     onSuccess: (resData) => {
       const createdCompany = resData.data;
+      const associatedProjName = createdCompany.associatedProjectName;
       toast.success(
-        `Perusahaan '${createdCompany.name}' berhasil dibentuk dan dipilih untuk tagihan ini!`
+        associatedProjName
+          ? `Perusahaan '${createdCompany.name}' berhasil dibentuk dan dimasukkan ke dalam proyek '${associatedProjName}'!`
+          : `Perusahaan '${createdCompany.name}' berhasil dibentuk dan dipilih untuk tagihan ini!`
       );
       setNewCompanyModalOpen(false);
       resetNewCompanyForm();
@@ -521,6 +571,8 @@ export default function InvoicesPage() {
       queryClient.invalidateQueries({ queryKey: ["companiesList"] });
       queryClient.invalidateQueries({ queryKey: ["invoiceClientOptions"] });
       queryClient.invalidateQueries({ queryKey: ["membersList"] });
+      queryClient.invalidateQueries({ queryKey: ["projectsList"] });
+      queryClient.invalidateQueries({ queryKey: ["calendarEvents"] });
 
       // Otomatis pilih perusahaan baru ini di form invoice
       setSelectedClientOptionKey(`company:${createdCompany.id}`);
@@ -530,11 +582,108 @@ export default function InvoicesPage() {
       setClientEmail(createdCompany.contactEmail || "");
       setClientAddress(createdCompany.address || "");
       setSaveAsNewMasterClient(false);
+
+      if (createdCompany.associatedProjectId) {
+        setProjectId(String(createdCompany.associatedProjectId));
+      }
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.message || err.message || "Gagal mendaftarkan perusahaan baru.");
     },
   });
+
+  // 8b. Create Project Standalone Mutation (Dari Form Utama Invoice)
+  const createQuickProjectMutation = useMutation({
+    mutationFn: async () => {
+      if (!quickProjectName.trim()) throw new Error("Nama Proyek wajib diisi.");
+      if (!companyId) throw new Error("Harap pilih perusahaan penerbit invoice terlebih dahulu.");
+
+      const payload = {
+        name: quickProjectName.trim(),
+        description: quickProjectDescription.trim() || undefined,
+        color: "#6366F1",
+        status: 0, // Active
+        clientName: clientName.trim() || undefined,
+        projectManagerId: null,
+        budget: parseFloat(quickProjectBudget) || 0,
+        actualCost: 0,
+        deadline: quickProjectDeadline ? new Date(quickProjectDeadline).toISOString() : null,
+        companyId: Number(companyId),
+      };
+
+      const res = await apiClient.post("/projects", payload);
+      return res.data;
+    },
+    onSuccess: (resData) => {
+      const created = resData.data;
+      toast.success(`Proyek '${created.name}' berhasil dibuat dan langsung dipilih!`);
+      setQuickProjectModalOpen(false);
+      setQuickProjectName("");
+      setQuickProjectDescription("");
+      setQuickProjectBudget("");
+      setQuickProjectDeadline("");
+
+      queryClient.invalidateQueries({ queryKey: ["projectsList"] });
+      queryClient.invalidateQueries({ queryKey: ["calendarEvents"] });
+      setProjectId(String(created.id));
+    },
+    onError: (err: any) => {
+      toast.error(err.response?.data?.message || err.message || "Gagal membuat proyek baru.");
+    },
+  });
+
+  // 9. Record Invoice Payment Mutation
+  const recordPaymentMutation = useMutation({
+    mutationFn: async ({ id, formData }: { id: number; formData: FormData }) => {
+      const res = await apiClient.post(`/invoices/${id}/payment`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return res.data;
+    },
+    onSuccess: (resData) => {
+      toast.success(resData.message || "Pembayaran berhasil dicatat dan status invoice kini LUNAS!");
+      queryClient.invalidateQueries({ queryKey: ["invoicesList"] });
+      queryClient.invalidateQueries({ queryKey: ["invoicesSummary"] });
+      if (previewInvoice && previewInvoice.id === paymentTargetInvoice?.id) {
+        setPreviewInvoice(resData.data);
+      }
+      setPaymentModalOpen(false);
+    },
+    onError: (err: any) => {
+      const msg = err.response?.data?.message || err.message || "Gagal mencatat pembayaran invoice.";
+      toast.error(msg);
+    },
+  });
+
+  const handleOpenPaymentModal = (inv: any) => {
+    if (!inv) return;
+    setPaymentTargetInvoice(inv);
+    setPaymentDate(inv.paidAt ? new Date(inv.paidAt).toISOString().split("T")[0] : new Date().toISOString().split("T")[0]);
+    setPaymentMethod((inv.paymentMethod as any) || "BANK TRANSFER");
+    setPaymentNotes(inv.paymentNotes || "");
+    setPaymentProofFile(null);
+    setPaymentProofPreview(inv.paymentProofUrl || null);
+    setPaymentModalOpen(true);
+  };
+
+  const handleSubmitPayment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentTargetInvoice) return;
+
+    const formData = new FormData();
+    if (paymentDate) {
+      formData.append("paymentDate", new Date(paymentDate).toISOString());
+    }
+    formData.append("paymentMethod", paymentMethod);
+    if (paymentNotes) {
+      formData.append("paymentNotes", paymentNotes);
+    }
+    if (paymentProofFile) {
+      formData.append("paymentProof", paymentProofFile);
+    }
+
+    recordPaymentMutation.mutate({ id: paymentTargetInvoice.id, formData });
+  };
 
   // PDF Preview & Printable Sheet Generator
   const handleOpenInvoicePdf = (inv: any) => {
@@ -818,6 +967,19 @@ export default function InvoicesPage() {
           <div style="margin-top: 12px; font-size: 11px; color: #64748b; background: #fffbeb; border: 1px solid #fef3c7; border-radius: 8px; padding: 10px;">
             <strong style="color: #b45309; text-transform: uppercase; font-size: 10px;">Catatan & Rekening Pembayaran:</strong>
             <div style="margin-top: 4px; white-space: pre-line; color: #78350f;">${escapeHtml(inv.notes)}</div>
+          </div>` : ""}
+          ${statusNum === 2 || inv.paidAt || inv.paymentMethod ? `
+          <div style="margin-top: 12px; font-size: 11px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px;">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <strong style="color: #166534; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px;">✓ Bukti & Rincian Pelunasan:</strong>
+              <span style="font-size: 10px; font-weight: 800; color: #15803d; background: #dcfce7; padding: 1px 6px; border-radius: 4px;">TERVERIFIKASI LUNAS</span>
+            </div>
+            <table style="margin-top: 6px; font-size: 11px; color: #14532d; border-collapse: collapse; width: 100%;">
+              ${inv.paidAt ? `<tr><td style="padding: 2px 8px 2px 0; color: #166534; width: 130px;">Tanggal Bayar:</td><td style="padding: 2px 0; font-weight: 700;">${new Date(inv.paidAt).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}</td></tr>` : ""}
+              ${inv.paymentMethod ? `<tr><td style="padding: 2px 8px 2px 0; color: #166534;">Metode Pembayaran:</td><td style="padding: 2px 0; font-weight: 700;">${escapeHtml(inv.paymentMethod)}</td></tr>` : ""}
+              ${inv.paymentNotes ? `<tr><td style="padding: 2px 8px 2px 0; color: #166534; vertical-align: top;">Catatan:</td><td style="padding: 2px 0;">${escapeHtml(inv.paymentNotes)}</td></tr>` : ""}
+              ${inv.paymentProofUrl ? `<tr><td style="padding: 2px 8px 2px 0; color: #166534;">Dokumen Pembayaran:</td><td style="padding: 2px 0; font-weight: 600;">Bukti Transfer / Dokumen Fisik Terlampir</td></tr>` : ""}
+            </table>
           </div>` : ""}
         </div>
 
@@ -1154,6 +1316,17 @@ export default function InvoicesPage() {
                         <Eye className="h-3.5 w-3.5" />
                       </Button>
 
+                      {/* Tambah / Kelola Pembayaran */}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleOpenPaymentModal(inv)}
+                        title={parseInvoiceStatus(inv.status) === 2 ? "Lihat / Ubah Data Pembayaran" : "Tambah Pembayaran"}
+                        className="text-xs text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                      </Button>
+
                       {/* Edit */}
                       {(isProjectManager || isAdmin) && (
                         <Button
@@ -1241,9 +1414,26 @@ export default function InvoicesPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                  Proyek Terkait (Opsional)
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Proyek Terkait (Opsional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!companyId) {
+                        toast.error("Pilih perusahaan penerbit invoice terlebih dahulu.");
+                        return;
+                      }
+                      setQuickProjectName(clientName ? `Proyek ${clientName}` : "");
+                      setQuickProjectModalOpen(true);
+                    }}
+                    className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3" />
+                    + Buat Proyek Baru
+                  </button>
+                </div>
                 <select
                   value={projectId}
                   disabled={!companyId}
@@ -1804,6 +1994,100 @@ export default function InvoicesPage() {
             </div>
           )}
 
+          {/* Rincian Pembayaran Terverifikasi (Lunas / Is Paid) */}
+          {(parseInvoiceStatus(previewInvoice?.status) === 2 || previewInvoice?.paidAt || previewInvoice?.paymentMethod) && (
+            <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+              <div className="flex items-center justify-between border-b border-emerald-200 pb-3 dark:border-emerald-800/60">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white">
+                    <CheckCircle2 className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-emerald-900 dark:text-emerald-200 text-xs">
+                      Status Pembayaran: SUDAH TERBAYAR (IS PAID)
+                    </h4>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                      Pembayaran telah berhasil diverifikasi dan tercatat ke sistem
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  type="button"
+                  onClick={() => handleOpenPaymentModal(previewInvoice)}
+                  className="h-7 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
+                >
+                  <Pencil className="h-3 w-3 mr-1" />
+                  Edit Data Bayar
+                </Button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span className="text-gray-500 dark:text-gray-400 text-[11px] block">Tanggal Pembayaran:</span>
+                  <span className="font-semibold text-gray-900 dark:text-white">
+                    {previewInvoice.paidAt
+                      ? new Date(previewInvoice.paidAt).toLocaleDateString("id-ID", {
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        })
+                      : "-"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-gray-500 dark:text-gray-400 text-[11px] block">Metode Pembayaran:</span>
+                  <span className="inline-flex items-center rounded-md bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">
+                    {previewInvoice.paymentMethod || "CASH"}
+                  </span>
+                </div>
+                {previewInvoice.paymentNotes && (
+                  <div className="sm:col-span-2">
+                    <span className="text-gray-500 dark:text-gray-400 text-[11px] block">Catatan Pembayaran:</span>
+                    <p className="mt-0.5 text-gray-800 dark:text-gray-200 italic">{previewInvoice.paymentNotes}</p>
+                  </div>
+                )}
+                {previewInvoice.paymentProofUrl && (
+                  <div className="sm:col-span-2 pt-1">
+                    <span className="text-gray-500 dark:text-gray-400 text-[11px] block mb-1">Bukti Pembayaran:</span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setFullProofModalUrl(previewInvoice.paymentProofUrl)}
+                        className="group relative h-16 w-16 overflow-hidden rounded-xl border border-emerald-300 bg-white shadow-sm hover:opacity-90 dark:border-emerald-700"
+                      >
+                        <img
+                          src={previewInvoice.paymentProofUrl}
+                          alt="Bukti Bayar"
+                          className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
+                        />
+                      </button>
+                      <div className="text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setFullProofModalUrl(previewInvoice.paymentProofUrl)}
+                          className="font-medium text-emerald-700 hover:underline dark:text-emerald-400 flex items-center gap-1"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Lihat Foto Bukti Pembayaran
+                        </button>
+                        <a
+                          href={previewInvoice.paymentProofUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-[11px] block mt-0.5"
+                        >
+                          Buka di tab baru ↗
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Modal Actions */}
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4 dark:border-gray-800 print:hidden">
             <div className="flex items-center gap-2">
@@ -1825,7 +2109,17 @@ export default function InvoicesPage() {
               </select>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Tombol Tangani Pembayaran untuk invoice terbuka */}
+              <Button
+                type="button"
+                onClick={() => handleOpenPaymentModal(previewInvoice)}
+                className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700 font-bold shadow-md shadow-emerald-500/20"
+              >
+                <CreditCard className="h-4 w-4" />
+                {parseInvoiceStatus(previewInvoice?.status) === 2 ? "Ubah Pembayaran" : "Tambah Pembayaran"}
+              </Button>
+
               <Button variant="outline" onClick={() => setPreviewInvoice(null)}>
                 Tutup
               </Button>
@@ -2025,6 +2319,136 @@ export default function InvoicesPage() {
               </p>
             </div>
 
+            {/* Bagian 3: Asosiasi Proyek Kerja Sama & Penagihan */}
+            <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3.5 dark:border-blue-950/60 dark:bg-blue-950/20">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-blue-950 dark:text-blue-200 flex items-center gap-1.5">
+                  <FolderKanban className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  Asosiasi Proyek untuk Kolaborasi &amp; Tagihan
+                </h4>
+                <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                  (Otomatis Terhubung)
+                </span>
+              </div>
+
+              <p className="text-[11px] text-blue-900/80 dark:text-blue-300">
+                Perusahaan baru yang didaftarkan akan dimasukkan ke dalam suatu proyek. User pembuat invoice dan anggota tim PIC perusahaan baru akan ditempatkan bersama dalam 1 proyek (lintas perusahaan).
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <label className={`flex items-center gap-2 rounded-lg border p-2.5 cursor-pointer text-xs font-medium transition ${newCompProjectMode === "new" ? "border-indigo-600 bg-indigo-50 text-indigo-900 dark:border-indigo-500 dark:bg-indigo-950/40 dark:text-white" : "border-gray-200 bg-white text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"}`}>
+                  <input
+                    type="radio"
+                    name="newCompProjectMode"
+                    value="new"
+                    checked={newCompProjectMode === "new"}
+                    onChange={() => setNewCompProjectMode("new")}
+                    className="text-indigo-600"
+                  />
+                  <span>Buat Proyek Baru Langsung</span>
+                </label>
+
+                <label className={`flex items-center gap-2 rounded-lg border p-2.5 cursor-pointer text-xs font-medium transition ${newCompProjectMode === "existing" ? "border-indigo-600 bg-indigo-50 text-indigo-900 dark:border-indigo-500 dark:bg-indigo-950/40 dark:text-white" : "border-gray-200 bg-white text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"}`}>
+                  <input
+                    type="radio"
+                    name="newCompProjectMode"
+                    value="existing"
+                    checked={newCompProjectMode === "existing"}
+                    onChange={() => setNewCompProjectMode("existing")}
+                    className="text-indigo-600"
+                  />
+                  <span>Pilih Proyek yang Ada</span>
+                </label>
+
+                <label className={`flex items-center gap-2 rounded-lg border p-2.5 cursor-pointer text-xs font-medium transition ${newCompProjectMode === "none" ? "border-indigo-600 bg-indigo-50 text-indigo-900 dark:border-indigo-500 dark:bg-indigo-950/40 dark:text-white" : "border-gray-200 bg-white text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"}`}>
+                  <input
+                    type="radio"
+                    name="newCompProjectMode"
+                    value="none"
+                    checked={newCompProjectMode === "none"}
+                    onChange={() => setNewCompProjectMode("none")}
+                    className="text-indigo-600"
+                  />
+                  <span>Tanpa Proyek</span>
+                </label>
+              </div>
+
+              {newCompProjectMode === "new" && (
+                <div className="space-y-2.5 pt-2 border-t border-blue-100 dark:border-blue-900/60">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        Nama Proyek Baru *
+                      </label>
+                      <Input
+                        placeholder={newCompName ? `Proyek ${newCompName}` : "cth. Implementasi Sistem & Penagihan"}
+                        value={newCompProjectName}
+                        onChange={(e) => setNewCompProjectName(e.target.value)}
+                        className="mt-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        Target Selesai / Deadline Proyek
+                      </label>
+                      <Input
+                        type="date"
+                        value={newCompProjectDeadline}
+                        onChange={(e) => setNewCompProjectDeadline(e.target.value)}
+                        className="mt-1 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        Estimasi Pagu Anggaran (Budget)
+                      </label>
+                      <Input
+                        type="number"
+                        placeholder="cth. 50000000"
+                        value={newCompProjectBudget}
+                        onChange={(e) => setNewCompProjectBudget(e.target.value)}
+                        className="mt-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        Deskripsi Ruang Lingkup Proyek
+                      </label>
+                      <Input
+                        placeholder="cth. Ruang lingkup kerja sama penagihan dan operasional"
+                        value={newCompProjectDescription}
+                        onChange={(e) => setNewCompProjectDescription(e.target.value)}
+                        className="mt-1 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {newCompProjectMode === "existing" && (
+                <div className="pt-2 border-t border-blue-100 dark:border-blue-900/60">
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Pilih Proyek dari Daftar yang Sudah Ada *
+                  </label>
+                  <select
+                    value={newCompExistingProjectId}
+                    onChange={(e) => setNewCompExistingProjectId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-gray-200 bg-white p-2 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                  >
+                    <option value="">-- Pilih Proyek --</option>
+                    {availableProjectsForModal.map((p) => (
+                      <option key={p.id} value={String(p.id)}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
             <div className="flex items-center justify-end gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
               <Button
                 type="button"
@@ -2044,6 +2468,281 @@ export default function InvoicesPage() {
                 {createCompanyMutation.isPending
                   ? "Menyimpan Perusahaan..."
                   : "Daftarkan Perusahaan & Pilih"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Tambah Pembayaran Invoice */}
+      <Dialog open={paymentModalOpen} onOpenChange={setPaymentModalOpen}>
+        <DialogContent className="max-w-lg bg-white p-6 shadow-2xl dark:bg-gray-900 rounded-2xl">
+          <DialogHeader className="border-b border-gray-100 pb-4 dark:border-gray-800">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                <CreditCard className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-gray-900 dark:text-white">
+                  Tambah Pembayaran Invoice
+                </DialogTitle>
+                <p className="text-xs text-gray-500">
+                  Faktur:{" "}
+                  <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                    {paymentTargetInvoice?.invoiceNumber}
+                  </span>{" "}
+                  — Total:{" "}
+                  <span className="font-bold text-gray-900 dark:text-white font-mono">
+                    Rp {Number(paymentTargetInvoice?.totalAmount || 0).toLocaleString("id-ID")}
+                  </span>
+                </p>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <form onSubmit={handleSubmitPayment} className="mt-4 space-y-4">
+            {/* 1. Tanggal Pembayaran */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                1. Tanggal Pembayaran <span className="text-rose-500">*</span>
+              </label>
+              <Input
+                type="date"
+                value={paymentDate}
+                onChange={(e) => setPaymentDate(e.target.value)}
+                required
+                className="w-full text-xs"
+              />
+              <p className="text-[11px] text-gray-400 mt-1">Tanggal saat dana pembayaran diterima atau transaksi dibukukan.</p>
+            </div>
+
+            {/* 2. Pembayaran Via (Dropdown) */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                2. Pembayaran Via (Metode Pembayaran) <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value as any)}
+                required
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-800 focus:border-emerald-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              >
+                <option value="CASH">CASH</option>
+                <option value="BANK TRANSFER">BANK TRANSFER</option>
+                <option value="CREDIT">CREDIT</option>
+              </select>
+              <p className="text-[11px] text-gray-400 mt-1">Pilih metode instrumen pembayaran yang digunakan klien.</p>
+            </div>
+
+            {/* 3. Upload Foto Bukti Pembayaran */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                3. Upload Foto Bukti Pembayaran
+              </label>
+              <div className="relative rounded-xl border-2 border-dashed border-gray-200 p-4 text-center hover:border-emerald-400 dark:border-gray-700 dark:hover:border-emerald-500 transition">
+                {paymentProofPreview ? (
+                  <div className="relative inline-block">
+                    <img
+                      src={paymentProofPreview}
+                      alt="Pratinjau Bukti Bayar"
+                      className="max-h-36 max-w-full rounded-lg object-contain mx-auto shadow-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentProofFile(null);
+                        setPaymentProofPreview(null);
+                      }}
+                      className="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full bg-rose-600 text-white shadow-md hover:bg-rose-700"
+                      title="Hapus Bukti"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                    {paymentProofFile && (
+                      <p className="text-[10px] text-gray-500 mt-1 font-mono">
+                        {paymentProofFile.name} ({(paymentProofFile.size / 1024).toFixed(1)} KB)
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <label className="cursor-pointer block">
+                    <Upload className="mx-auto h-7 w-7 text-gray-400 mb-1.5" />
+                    <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
+                      Pilih foto bukti pembayaran
+                    </span>
+                    <p className="text-[11px] text-gray-400 mt-0.5">Mendukung format gambar (JPG, PNG, WEBP) atau PDF</p>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          setPaymentProofFile(file);
+                          setPaymentProofPreview(URL.createObjectURL(file));
+                        }
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+
+            {/* 4. Catatan Pembayaran */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                4. Catatan Pembayaran
+              </label>
+              <textarea
+                rows={3}
+                value={paymentNotes}
+                onChange={(e) => setPaymentNotes(e.target.value)}
+                placeholder="Contoh: Pembayaran transfer melalui Bank Mandiri No. Referensi 998231 a/n PT ABC, lunas tanpa sisa."
+                className="w-full rounded-xl border border-gray-200 bg-white p-2.5 text-xs text-gray-800 placeholder-gray-400 focus:border-emerald-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              />
+            </div>
+
+            {/* Info Notice: is paid */}
+            <div className="rounded-xl bg-emerald-50/80 p-3 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 flex items-start gap-2 border border-emerald-200 dark:border-emerald-800/60">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+              <span>
+                Dengan menyimpan formulir ini, status invoice secara otomatis diperbarui menjadi <strong>Sudah Terbayar / Is Paid (Lunas)</strong>.
+              </span>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex items-center justify-end gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPaymentModalOpen(false)}
+                disabled={recordPaymentMutation.isPending}
+                className="text-xs"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={recordPaymentMutation.isPending}
+                className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700 font-bold text-xs shadow-md shadow-emerald-500/20"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                {recordPaymentMutation.isPending ? "Menyimpan Pembayaran..." : "Simpan Pembayaran (Tandai Lunas)"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Foto Bukti Pembayaran Penuh */}
+      <Dialog open={!!fullProofModalUrl} onOpenChange={(open) => !open && setFullProofModalUrl(null)}>
+        <DialogContent className="max-w-3xl bg-white p-5 dark:bg-gray-900 rounded-2xl">
+          <DialogHeader className="border-b border-gray-100 pb-3 dark:border-gray-800 flex justify-between items-center">
+            <DialogTitle className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <CreditCard className="h-4 w-4 text-emerald-600" />
+              Foto Bukti Pembayaran
+            </DialogTitle>
+          </DialogHeader>
+          <div className="mt-3 flex justify-center overflow-auto max-h-[75vh]">
+            {fullProofModalUrl && (
+              <img
+                src={fullProofModalUrl}
+                alt="Foto Bukti Pembayaran Penuh"
+                className="rounded-xl object-contain max-h-[70vh] shadow-lg border border-gray-200 dark:border-gray-800"
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+      {/* Modal Quick Buat Proyek Baru Langsung dari Form Invoice */}
+      <Dialog open={quickProjectModalOpen} onOpenChange={setQuickProjectModalOpen}>
+        <DialogContent className="max-w-md bg-white p-6 shadow-2xl dark:bg-gray-900 rounded-2xl">
+          <DialogHeader className="border-b border-gray-100 pb-3 dark:border-gray-800">
+            <DialogTitle className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <FolderKanban className="h-5 w-5 text-indigo-600" />
+              Buat Proyek Baru Langsung
+            </DialogTitle>
+          </DialogHeader>
+
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            Proyek ini akan langsung diasosiasikan dengan invoice yang sedang dibuat dan dapat diakses bersama oleh tim kolaborator.
+          </p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createQuickProjectMutation.mutate();
+            }}
+            className="mt-4 space-y-3.5"
+          >
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Nama Proyek *
+              </label>
+              <Input
+                required
+                placeholder="cth. Pengembangan Aplikasi CRM & Billing"
+                value={quickProjectName}
+                onChange={(e) => setQuickProjectName(e.target.value)}
+                className="mt-1 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Deskripsi Singkat Ruang Lingkup
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Penjelasan ringkas target dan ruang lingkup proyek..."
+                value={quickProjectDescription}
+                onChange={(e) => setQuickProjectDescription(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-gray-200 bg-white p-2 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Pagu Anggaran (Rp)
+                </label>
+                <Input
+                  type="number"
+                  placeholder="cth. 50000000"
+                  value={quickProjectBudget}
+                  onChange={(e) => setQuickProjectBudget(e.target.value)}
+                  className="mt-1 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Target Selesai (Deadline)
+                </label>
+                <Input
+                  type="date"
+                  value={quickProjectDeadline}
+                  onChange={(e) => setQuickProjectDeadline(e.target.value)}
+                  className="mt-1 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setQuickProjectModalOpen(false)}
+                disabled={createQuickProjectMutation.isPending}
+                className="text-xs"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={createQuickProjectMutation.isPending || !quickProjectName.trim()}
+                className="bg-indigo-600 text-white hover:bg-indigo-700 font-bold text-xs"
+              >
+                {createQuickProjectMutation.isPending ? "Membuat Proyek..." : "Buat & Pilih Proyek"}
               </Button>
             </div>
           </form>

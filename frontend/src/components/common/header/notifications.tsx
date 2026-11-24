@@ -19,6 +19,7 @@ import {
   Bell,
   Check,
   ExternalLink,
+  MessageSquare,
 } from "lucide-react";
 import { cn } from "@/utils/cn";
 import { toast } from "sonner";
@@ -47,6 +48,10 @@ function getCategoryIcon(category: string) {
       return <CalendarCheck className="h-4 w-4 text-emerald-500" />;
     case "broadcast":
       return <Megaphone className="h-4 w-4 text-purple-500" />;
+    case "message":
+    case "chat":
+    case "pesan":
+      return <MessageSquare className="h-4 w-4 text-sky-500" />;
     default:
       return <Bell className="h-4 w-4 text-gray-500" />;
   }
@@ -83,7 +88,7 @@ export function NotificationsButton() {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState<boolean>(false);
 
-  // 1. Fetch unread count for badge
+  // 1. Fetch unread general notifications count
   const { data: unreadData } = useQuery<{ unreadCount: number }>({
     queryKey: ["notifications-unread-count"],
     queryFn: async () => {
@@ -94,12 +99,28 @@ export function NotificationsButton() {
         return { unreadCount: 0 };
       }
     },
-    refetchInterval: 30000,
+    refetchInterval: 6000,
   });
 
   const unreadCount = unreadData?.unreadCount ?? 0;
 
-  // 2. Fetch latest 10 notifications for dropdown
+  // 2. Fetch unread messages count secara real-time
+  const { data: messagesUnreadData } = useQuery<{ unreadCount: number }>({
+    queryKey: ["messagesUnreadCount"],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get("/messages/unread-count");
+        return res.data || { unreadCount: 0 };
+      } catch {
+        return { unreadCount: 0 };
+      }
+    },
+    refetchInterval: 4000,
+  });
+
+  const unreadMessagesCount = messagesUnreadData?.unreadCount ?? 0;
+
+  // 3. Fetch latest 10 notifications for dropdown
   const { data: notifications = [] } = useQuery<NotificationItem[]>({
     queryKey: ["notifications-header"],
     queryFn: async () => {
@@ -110,7 +131,11 @@ export function NotificationsButton() {
         return [];
       }
     },
+    refetchInterval: 6000,
   });
+
+  // Total badge count yang diinformasikan pada navbar
+  const totalBadgeCount = Math.max(unreadCount, unreadMessagesCount);
 
   // Mutations
   const markAsReadMutation = useMutation({
@@ -121,18 +146,24 @@ export function NotificationsButton() {
       queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
       queryClient.invalidateQueries({ queryKey: ["notifications-header"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["messagesUnreadCount"] });
     },
   });
 
   const markAllAsReadMutation = useMutation({
     mutationFn: async () => {
       await apiClient.put("/notifications/read-all");
+      try {
+        await apiClient.post("/messages/read-all");
+      } catch {}
     },
     onSuccess: () => {
-      toast.success("Semua notifikasi ditandai telah dibaca.");
+      toast.success("Semua notifikasi dan pesan ditandai telah dibaca.");
       queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
       queryClient.invalidateQueries({ queryKey: ["notifications-header"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["messagesUnreadCount"] });
+      queryClient.invalidateQueries({ queryKey: ["messageConversations"] });
     },
   });
 
@@ -156,12 +187,9 @@ export function NotificationsButton() {
         className="relative size-10 rounded-lg border border-card-border bg-card-background text-icon-primary shadow-xs focus-visible:border-input-primary-focus-border focus-visible:ring-4 focus-visible:ring-input-primary-focus-border/20 [&>svg]:size-auto"
       >
         <BellIcon />
-        {unreadCount > 0 && (
-          <span className={cn("absolute top-2 right-2.5 z-1 flex items-center justify-center")}>
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" />
-            </span>
+        {totalBadgeCount > 0 && (
+          <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white shadow-xs ring-2 ring-white dark:ring-gray-900 animate-pulse">
+            {totalBadgeCount > 99 ? "99+" : totalBadgeCount}
           </span>
         )}
       </Button>
@@ -172,7 +200,7 @@ export function NotificationsButton() {
       >
         {/* Header */}
         <Header className="flex items-center justify-between border-b border-border-secondary-alt px-5 pt-4 pb-3 dark:border-gray-800">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <Heading level={4} className="text-sm font-bold text-text-primary dark:text-white">
               Notifikasi
             </Heading>
@@ -180,6 +208,15 @@ export function NotificationsButton() {
               <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
                 {unreadCount} baru
               </span>
+            )}
+            {unreadMessagesCount > 0 && (
+              <Link
+                href="/messages"
+                onClick={() => setIsOpen(false)}
+                className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-600 hover:bg-sky-100 dark:bg-sky-950/70 dark:text-sky-400 transition"
+              >
+                <MessageSquare className="h-3 w-3" /> {unreadMessagesCount} pesan
+              </Link>
             )}
           </div>
 
@@ -194,6 +231,37 @@ export function NotificationsButton() {
             </Link>
           </div>
         </Header>
+
+        {/* Informasi Highlight Khusus jika Terdapat Pesan Belum Dibaca */}
+        {unreadMessagesCount > 0 && (
+          <div className="mx-4 my-2.5 rounded-xl border border-sky-200 bg-sky-50/90 p-2.5 shadow-2xs dark:border-sky-800 dark:bg-sky-950/50">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-600 text-white shadow-xs">
+                  <MessageSquare className="h-4 w-4" />
+                  <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-rose-500 text-[8px] font-bold text-white">
+                    {unreadMessagesCount > 9 ? "9+" : unreadMessagesCount}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-sky-950 dark:text-sky-100">
+                    {unreadMessagesCount} Pesan Obrolan Belum Dibaca
+                  </p>
+                  <p className="text-[10px] text-sky-700 dark:text-sky-300">
+                    Buka pesan untuk melihat & membalas
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/messages"
+                onClick={() => setIsOpen(false)}
+                className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white shadow-xs hover:bg-sky-700 transition"
+              >
+                Buka <ExternalLink className="h-3 w-3" />
+              </Link>
+            </div>
+          </div>
+        )}
 
         <ScrollArea className="h-96 max-h-96">
           <ScrollAreaViewport>
@@ -216,14 +284,21 @@ export function NotificationsButton() {
                       {/* Content */}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
-                          <p
-                            className={cn(
-                              "truncate text-xs text-gray-900 dark:text-white",
-                              !item.isRead ? "font-bold" : "font-medium text-gray-700 dark:text-gray-300"
+                          <div className="flex items-center gap-1.5 truncate">
+                            <p
+                              className={cn(
+                                "truncate text-xs text-gray-900 dark:text-white",
+                                !item.isRead ? "font-bold" : "font-medium text-gray-700 dark:text-gray-300"
+                              )}
+                            >
+                              {item.title}
+                            </p>
+                            {item.category?.toLowerCase() === "message" && (
+                              <span className="rounded bg-sky-100 px-1 py-0.2 text-[9px] font-bold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+                                Pesan
+                              </span>
                             )}
-                          >
-                            {item.title}
-                          </p>
+                          </div>
 
                           {!item.isRead && (
                             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-600" />

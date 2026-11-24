@@ -9,6 +9,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { Key } from 'react-aria-components';
+import { useQuery } from '@tanstack/react-query';
+import { apiClient } from '@/services/api/client';
 import { NAV_DATA } from './data';
 import { CloseIcon, SidebarExpandedIcon, ThreeDots } from './icon';
 import NavItem from './nav-item';
@@ -32,6 +34,38 @@ export default function Sidebar({
     const { appName } = useAppSettings();
     const { isAdmin, isStaff, canManageCompany, isPurgeAdmin, enableDms, enableTicketing, enableInvoicing, enableGamification } = useCurrentUser();
     const isMobileDevice = useIsMobileDevice();
+
+    // Query unread messages count untuk badge dinamis pada menu "Pesan & Komunikasi"
+    const { data: messagesUnreadData } = useQuery<{ unreadCount: number }>({
+        queryKey: ['messagesUnreadCount'],
+        queryFn: async () => {
+            try {
+                const res = await apiClient.get('/messages/unread-count');
+                return res.data || { unreadCount: 0 };
+            } catch {
+                return { unreadCount: 0 };
+            }
+        },
+        refetchInterval: 4000,
+        refetchOnWindowFocus: true,
+    });
+    const unreadMessagesCount = messagesUnreadData?.unreadCount ?? 0;
+
+    // Query unread general notifications count untuk badge pada menu "Pusat Notifikasi"
+    const { data: notificationsUnreadData } = useQuery<{ unreadCount: number }>({
+        queryKey: ['notifications-unread-count'],
+        queryFn: async () => {
+            try {
+                const res = await apiClient.get('/notifications/unread-count');
+                return res.data?.data || { unreadCount: 0 };
+            } catch {
+                return { unreadCount: 0 };
+            }
+        },
+        refetchInterval: 8000,
+        refetchOnWindowFocus: true,
+    });
+    const unreadNotificationsCount = notificationsUnreadData?.unreadCount ?? 0;
 
     // Filter navigasi berdasarkan 3 Role: Admin (Perawatan), Project Manager (Admin Perusahaan), Staff (Pengguna Biasa)
     const filteredNavData = useMemo(() => {
@@ -143,18 +177,28 @@ export default function Sidebar({
                                     !isSidebarOpen && 'space-y-1.5',
                                 )}
                             >
-                                {section.items.map((item) => (
-                                    <NavItem
-                                        key={item.title}
-                                        id={(item as any).id || item.title}
-                                        icon={item.icon}
-                                        label={item.title}
-                                        href={item.url}
-                                        items={item.items}
-                                        collapsed={!isSidebarOpen}
-                                        onItemClick={onItemClick}
-                                    />
-                                ))}
+                                {section.items.map((item) => {
+                                    let badgeCount: number | undefined = undefined;
+                                    if (item.url === '/messages') {
+                                        badgeCount = unreadMessagesCount > 0 ? unreadMessagesCount : undefined;
+                                    } else if (item.url === '/notifications') {
+                                        badgeCount = unreadNotificationsCount > 0 ? unreadNotificationsCount : undefined;
+                                    }
+
+                                    return (
+                                        <NavItem
+                                            key={item.title}
+                                            id={(item as any).id || item.title}
+                                            icon={item.icon}
+                                            label={item.title}
+                                            href={item.url}
+                                            items={item.items}
+                                            collapsed={!isSidebarOpen}
+                                            onItemClick={onItemClick}
+                                            badge={badgeCount}
+                                        />
+                                    );
+                                })}
                             </div>
                         </div>
                     ))}

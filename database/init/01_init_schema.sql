@@ -624,3 +624,24 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 CREATE INDEX IF NOT EXISTS ix_documents_company_id ON documents(company_id);
 CREATE INDEX IF NOT EXISTS ix_documents_category ON documents(category);
+
+-- D. User Direct Messages & Internal Communication
+CREATE TABLE IF NOT EXISTS user_messages (
+    id SERIAL PRIMARY KEY,
+    sender_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    receiver_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    sender_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    receiver_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    subject VARCHAR(250) NOT NULL,
+    content TEXT NOT NULL,
+    attachment_url VARCHAR(500),
+    attachment_file_name VARCHAR(250),
+    attachment_file_size BIGINT,
+    attachment_content_type VARCHAR(100),
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    read_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_messages_sender_id ON user_messages(sender_id);
+CREATE INDEX IF NOT EXISTS ix_user_messages_receiver_id ON user_messages(receiver_id);
+CREATE INDEX IF NOT EXISTS ix_user_messages_created_at ON user_messages(created_at);

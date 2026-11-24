@@ -32,7 +32,12 @@ public record CreateCompanyRequest(
     string? InitialMemberFullName = null,
     string? InitialMemberEmail = null,
     string? InitialMemberJobTitle = null,
-    string? InitialMemberPassword = null
+    string? InitialMemberPassword = null,
+    int? AssociateProjectId = null,
+    string? NewProjectName = null,
+    string? NewProjectDescription = null,
+    decimal? NewProjectBudget = null,
+    DateTimeOffset? NewProjectDeadline = null
 );
 
 public record UpdateCompanyRequest(

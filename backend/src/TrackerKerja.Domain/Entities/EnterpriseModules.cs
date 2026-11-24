@@ -135,6 +135,15 @@ public class Invoice
     public string? CreatedByUserId { get; set; }
 
     public DateTimeOffset? PaidAt { get; set; }
+
+    [MaxLength(50)]
+    public string? PaymentMethod { get; set; }
+
+    [MaxLength(500)]
+    public string? PaymentProofUrl { get; set; }
+
+    public string? PaymentNotes { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 

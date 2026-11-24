@@ -301,6 +301,171 @@ public class NewEnterpriseModulesTests : IDisposable
         updated.PaidAt.Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task RecordPayment_WithDetailsAndProof_ShouldSetStatusPaidAndPaymentDetails()
+    {
+        var inv = new Invoice
+        {
+            InvoiceNumber = "INV-PAY-001",
+            CompanyId = 1,
+            ClientName = "PT Klien Sejahtera",
+            SubTotal = 5000000,
+            TotalAmount = 5550000,
+            Status = InvoiceStatus.Sent,
+            CreatedByUserId = "usr-pm"
+        };
+        _context.Invoices.Add(inv);
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+
+        var fileContent = "Bukti transfer dummy PNG";
+        var fileBytes = Encoding.UTF8.GetBytes(fileContent);
+        var stream = new MemoryStream(fileBytes);
+        var formFile = new FormFile(stream, 0, fileBytes.Length, "paymentProof", "bukti_transfer.png")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "image/png"
+        };
+
+        var payDate = DateTimeOffset.UtcNow.AddHours(-1);
+        var req = new RecordInvoicePaymentRequest
+        {
+            PaymentDate = payDate,
+            PaymentMethod = "BANK TRANSFER",
+            PaymentNotes = "Transfer via Mandiri Rek 12345 a.n PT Klien Sejahtera"
+        };
+
+        var result = await controller.RecordPayment(inv.Id, req, formFile) as OkObjectResult;
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(200);
+
+        var updated = await _context.Invoices.FindAsync(inv.Id);
+        updated.Should().NotBeNull();
+        updated!.Status.Should().Be(InvoiceStatus.Paid);
+        updated.PaidAt.Should().Be(payDate);
+        updated.PaymentMethod.Should().Be("BANK TRANSFER");
+        updated.PaymentNotes.Should().Be("Transfer via Mandiri Rek 12345 a.n PT Klien Sejahtera");
+        updated.PaymentProofUrl.Should().NotBeNullOrEmpty();
+        updated.PaymentProofUrl.Should().StartWith("/uploads/invoices/payments/");
+    }
+
+    [Fact]
+    public async Task CreateCompany_WithNewProjectAndMember_ShouldCreateProjectAndAssignCrossCompanyTasks()
+    {
+        var controller = new CompaniesController(_context, _pmTenantService);
+
+        var req = new CreateCompanyRequest(
+            Name: "PT Sinar Mahakarya Sejahtera",
+            Code: "SMS",
+            Description: "Vendor Konstruksi",
+            Address: "Jakarta Selatan",
+            ContactEmail: "finance@sinarmahakarya.co.id",
+            InitialMemberFullName: "Budi Setiawan",
+            InitialMemberEmail: "budi.setiawan@sinarmahakarya.co.id",
+            InitialMemberJobTitle: "Finance Manager",
+            NewProjectName: "Proyek Implementasi ERP SMI",
+            NewProjectDescription: "Ruang lingkup kolaborasi dan penagihan",
+            NewProjectBudget: 75000000m,
+            NewProjectDeadline: DateTimeOffset.UtcNow.AddMonths(2)
+        );
+
+        var result = await controller.CreateCompany(req) as CreatedAtActionResult;
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(201);
+
+        var company = await _context.Companies.FirstOrDefaultAsync(c => c.Name == "PT Sinar Mahakarya Sejahtera");
+        company.Should().NotBeNull();
+
+        var initialUser = await _context.Users.FirstOrDefaultAsync(u => u.Email == "budi.setiawan@sinarmahakarya.co.id");
+        initialUser.Should().NotBeNull();
+        initialUser!.CompanyId.Should().Be(company!.Id);
+
+        var project = await _context.Projects.FirstOrDefaultAsync(p => p.Name == "Proyek Implementasi ERP SMI");
+        project.Should().NotBeNull();
+        project!.ClientName.Should().Be("PT Sinar Mahakarya Sejahtera");
+        project.ProjectManagerId.Should().Be("usr-pm");
+
+        // Verifikasi bahwa user pembuat (Perusahaan 1) dan user penerima (Perusahaan Baru) berada dalam 1 proyek
+        var projectTasks = await _context.Tasks.Where(t => t.ProjectId == project.Id).ToListAsync();
+        projectTasks.Should().HaveCount(2);
+
+        var creatorTask = projectTasks.FirstOrDefault(t => t.AssignedToUserId == "usr-pm");
+        creatorTask.Should().NotBeNull();
+
+        var recipientTask = projectTasks.FirstOrDefault(t => t.AssignedToUserId == initialUser.Id);
+        recipientTask.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CreateInvoice_ShouldInsertInvoiceTaskIntoCalendarForCreator_AndSyncOnPaid()
+    {
+        var invController = new InvoicesController(_context, _pmTenantService, _env);
+        var calController = new CalendarController(_context, _pmTenantService);
+
+        var issueDate = DateTimeOffset.UtcNow.Date;
+        var dueDate = DateTimeOffset.UtcNow.Date.AddDays(14);
+
+        var req = new CreateInvoiceRequest(
+            InvoiceNumber: "INV-CAL-001",
+            CompanyId: 1,
+            ProjectId: 101,
+            ClientName: "PT Klien Mitra Mandiri",
+            ClientEmail: "billing@klienmitra.co.id",
+            ClientAddress: "Jl. Sudirman Kav 10",
+            IssueDate: issueDate,
+            DueDate: dueDate,
+            TaxRatePercent: 11,
+            DiscountAmount: 0,
+            Notes: "Jatuh tempo 14 hari",
+            Items: new List<CreateInvoiceItemRequest>
+            {
+                new("Layanan Integrasi Billing", 1, 20000000m)
+            }
+        );
+
+        var createRes = await invController.CreateInvoice(req) as OkObjectResult;
+        createRes.Should().NotBeNull();
+
+        var invoice = await _context.Invoices.FirstOrDefaultAsync(i => i.InvoiceNumber == "INV-CAL-001");
+        invoice.Should().NotBeNull();
+
+        // Verifikasi bahwa task jadwal invoice otomatis terbuat untuk user pembuat invoice
+        var calTask = await _context.Tasks.FirstOrDefaultAsync(t => t.Tags != null && t.Tags.Contains($"INV_ID_{invoice!.Id}"));
+        calTask.Should().NotBeNull();
+        calTask!.AssignedToUserId.Should().Be("usr-pm");
+        calTask.StartDate.Should().Be(issueDate);
+        calTask.DueDate.Should().Be(dueDate);
+        calTask.Status.Should().Be(TrackerKerja.Domain.Enums.TaskStatus.Todo);
+
+        // Verifikasi bahwa event muncul di CalendarController untuk user pembuat invoice
+        var calResult = await calController.GetEvents(
+            start: issueDate.AddDays(-1),
+            end: dueDate.AddDays(1),
+            filter: "mine"
+        ) as OkObjectResult;
+
+        calResult.Should().NotBeNull();
+        var calData = calResult!.Value;
+        var eventsList = calData!.GetType().GetProperty("data")!.GetValue(calData) as List<CalendarEventDto>;
+        eventsList.Should().NotBeNull();
+        eventsList!.Any(e => e.Title.Contains("INV-CAL-001")).Should().BeTrue();
+
+        // Verifikasi ketika invoice dibayar (Lunas), status task otomatis berubah menjadi Done (100%)
+        var payReq = new RecordInvoicePaymentRequest
+        {
+            PaymentDate = DateTimeOffset.UtcNow,
+            PaymentMethod = "BANK TRANSFER",
+            PaymentNotes = "Lunas via Mandiri"
+        };
+
+        await invController.RecordPayment(invoice!.Id, payReq, null);
+
+        var updatedCalTask = await _context.Tasks.FindAsync(calTask.Id);
+        updatedCalTask!.Status.Should().Be(TrackerKerja.Domain.Enums.TaskStatus.Done);
+        updatedCalTask.Progress.Should().Be(100);
+    }
+
     // ==========================================
     // 3. DOCUMENT MANAGEMENT SYSTEM (DMS) TESTS
     // ==========================================
