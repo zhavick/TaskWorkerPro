@@ -383,6 +383,9 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Invoice>().HasQueryFilter(inv =>
             IsCurrentUserSuperAdmin || CurrentCompanyId == null || inv.CompanyId == CurrentCompanyId);
 
+        modelBuilder.Entity<InvoicePayment>().HasQueryFilter(p =>
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || p.CompanyId == CurrentCompanyId);
+
         modelBuilder.Entity<CompanyDocument>().HasQueryFilter(d =>
             IsCurrentUserSuperAdmin || IsCurrentUserAdmin || CurrentCompanyId == null || d.CompanyId == CurrentCompanyId || d.Category == "SOP");
 

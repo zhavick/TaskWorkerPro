@@ -576,9 +576,16 @@ CREATE TABLE IF NOT EXISTS invoices (
     notes TEXT,
     created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
     paid_at TIMESTAMPTZ,
+    payment_method VARCHAR(50),
+    payment_proof_url VARCHAR(500),
+    payment_notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
 CREATE INDEX IF NOT EXISTS ix_invoices_company_id ON invoices(company_id);
 CREATE INDEX IF NOT EXISTS ix_invoices_status ON invoices(status);
 

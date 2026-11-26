@@ -81,6 +81,10 @@ public static class DbInitializer
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'invoices') THEN 
                             ALTER TABLE invoices ALTER COLUMN created_by_user_id DROP NOT NULL;
+                            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+                            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+                            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+                            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
                         END IF;
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'issue_tickets') THEN 
@@ -343,10 +347,16 @@ public static class DbInitializer
                         notes TEXT,
                         created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
                         paid_at TIMESTAMPTZ,
+                        payment_method VARCHAR(50),
+                        payment_proof_url VARCHAR(500),
+                        payment_notes TEXT,
                         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
                     );
                     ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
                     CREATE INDEX IF NOT EXISTS ix_invoices_company_id ON invoices(company_id);
                     CREATE INDEX IF NOT EXISTS ix_invoices_status ON invoices(status);
 
@@ -359,6 +369,25 @@ public static class DbInitializer
                         amount NUMERIC(18,2) NOT NULL DEFAULT 0.00
                     );
                     CREATE INDEX IF NOT EXISTS ix_invoice_items_invoice_id ON invoice_items(invoice_id);
+
+                    CREATE TABLE IF NOT EXISTS invoice_payments (
+                        id SERIAL PRIMARY KEY,
+                        invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+                        client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+                        client_name VARCHAR(255) NOT NULL,
+                        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+                        payment_date TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        payment_method VARCHAR(50) NOT NULL,
+                        amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+                        notes VARCHAR(1500),
+                        payment_proof_url VARCHAR(500),
+                        created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_invoice_payments_company_id ON invoice_payments(company_id);
+                    CREATE INDEX IF NOT EXISTS ix_invoice_payments_invoice_id ON invoice_payments(invoice_id);
+                    CREATE INDEX IF NOT EXISTS ix_invoice_payments_client_id ON invoice_payments(client_id);
 
                     CREATE TABLE IF NOT EXISTS master_invoice_items (
                         id SERIAL PRIMARY KEY,

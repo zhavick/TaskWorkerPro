@@ -140,7 +140,7 @@ public static class SqlDumpImportParser
         "dailycheckins", "rewarditems", "rewardclaims", "emailtemplates", "systemsettings",
         "announcements", "projects", "tasks", "sessions", "attendances", "notes", "noteattachments",
         "documents", "companydocuments", "issuetickets", "issueticketcomments",
-        "invoices", "invoiceitems", "masterinvoiceitems", "usermessages", "timesheetperiods",
+        "invoices", "invoiceitems", "invoicepayments", "invoice_payments", "masterinvoiceitems", "masteritemcategories", "master_item_categories", "usermessages", "timesheetperiods",
         "companytimesheetconfigs", "holidays"
     };
 
@@ -1065,6 +1065,50 @@ public static class SqlDumpImportParser
                 UpdatedAt = r.Date("UpdatedAt") ?? now
             });
             Count("MasterInvoiceItems", 1);
+        }
+
+        foreach (var r in Rows("invoicepayments").Concat(Rows("invoice_payments")).Concat(Rows("payments")))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            d.InvoicePayments.Add(new InvoicePaymentSyncDto
+            {
+                Id = id.Value,
+                InvoiceId = r.IntN("InvoiceId"),
+                ClientId = r.IntN("ClientId"),
+                ClientName = r.Str("ClientName") ?? "Pelanggan",
+                CompanyId = r.Int(1, "CompanyId"),
+                PaymentDate = r.Date("PaymentDate") ?? now,
+                PaymentMethod = r.Str("PaymentMethod") ?? "BANK TRANSFER",
+                Amount = r.Dec(0m, "Amount"),
+                Notes = r.Str("Notes"),
+                PaymentProofUrl = r.Str("PaymentProofUrl", "ProofUrl", "PaymentProof"),
+                CreatedByUserId = r.Str("CreatedByUserId"),
+                CreatedAt = r.Date("CreatedAt") ?? now,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("InvoicePayments", 1);
+        }
+
+        foreach (var r in Rows("masteritemcategories").Concat(Rows("master_item_categories")))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            d.MasterItemCategories.Add(new MasterItemCategorySyncDto
+            {
+                Id = id.Value,
+                Name = r.Str("Name") ?? $"Kategori {id.Value}",
+                Code = r.Str("Code") ?? $"CAT{id.Value}",
+                Description = r.Str("Description"),
+                Color = r.Str("Color") ?? "#6366F1",
+                Icon = r.Str("Icon") ?? "tag",
+                OrderIndex = r.Int(0, "OrderIndex"),
+                IsActive = r.Bool(true, "IsActive"),
+                CompanyId = r.IntN("CompanyId"),
+                CreatedAt = r.Date("CreatedAt") ?? now,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("MasterItemCategories", 1);
         }
 
         // User Messages (Pesan / Chat)

@@ -155,6 +155,7 @@ public class SyncService : ISyncService
 
     public async Task<byte[]> ExportPackageZipAsync(bool includeFiles)
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var payload = await PrepareSyncPayloadAsync(includeFiles: false);
         if (includeFiles)
         {
@@ -245,6 +246,7 @@ public class SyncService : ISyncService
 
     public async Task<string> ExportSqlDumpAsync()
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var payload = await PrepareSyncPayloadAsync(includeFiles: false);
         var sqlScript = GenerateSqlScript(payload.Data);
 
@@ -267,6 +269,7 @@ public class SyncService : ISyncService
     {
         try
         {
+            await EnsureEnterpriseTablesAndColumnsExistAsync();
             using var ms = new MemoryStream();
             if (zipStream.CanSeek && zipStream.Position > 0)
             {
@@ -460,6 +463,7 @@ public class SyncService : ISyncService
 
         try
         {
+            await EnsureEnterpriseTablesAndColumnsExistAsync();
             // Jalur utama: dump SQL (SQLite/PostgreSQL/generik) dibaca per-INSERT berdasarkan NAMA kolom lalu
             // digabung lewat pipeline merge yang sama dengan sinkronisasi API (relasi, catatan, lampiran, dsb).
             var parsedDump = SqlDumpImportParser.Parse(sqlContent);
@@ -678,6 +682,7 @@ public class SyncService : ISyncService
 
     public async Task<SyncPayload> PrepareSyncPayloadAsync(bool includeFiles)
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var companies = await _context.Companies.IgnoreQueryFilters()
             .Select(c => new CompanySyncDto
             {
@@ -1560,6 +1565,7 @@ public class SyncService : ISyncService
 
     public async Task<SyncOperationResult> PullFromHostAsync(SyncPullRequest request, string? triggeredByUserId)
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var cleanUrl = request.HostUrl.TrimEnd('/');
         if (request.CleanBeforeSync)
         {
@@ -1690,6 +1696,7 @@ public class SyncService : ISyncService
 
     public async Task<int> ClearTransactionalDataAsync()
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var isPostgres = _context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
         if (isPostgres)
         {
@@ -2084,6 +2091,7 @@ public class SyncService : ISyncService
 
     private async Task<int> MergeDatabaseDataAsync(SyncDatabaseData data)
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var totalMerged = 0;
         var isPostgres = _context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -5300,6 +5308,8 @@ public class SyncService : ISyncService
             "invoices" => "invoices",
             "invoiceitems" => "invoice_items",
             "masterinvoiceitems" => "master_invoice_items",
+            "invoicepayments" => "invoice_payments",
+            "masteritemcategories" => "master_item_categories",
             _ => ToSnakeCase(clean)
         };
     }
@@ -5328,6 +5338,82 @@ public class SyncService : ISyncService
         return sb.ToString();
     }
 
+    private async Task EnsureEnterpriseTablesAndColumnsExistAsync()
+    {
+        var isPostgres = _context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        if (!isPostgres) return;
+
+        try
+        {
+            var sql = @"
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'invoices') THEN
+        BEGIN
+            ALTER TABLE invoices ALTER COLUMN created_by_user_id DROP NOT NULL;
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+        BEGIN
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+        BEGIN
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+        BEGIN
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+        BEGIN
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+    END IF;
+
+    CREATE TABLE IF NOT EXISTS invoice_payments (
+        id SERIAL PRIMARY KEY,
+        invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+        client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+        client_name VARCHAR(255) NOT NULL,
+        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        payment_date TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        payment_method VARCHAR(50) NOT NULL,
+        amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+        notes VARCHAR(1500),
+        payment_proof_url VARCHAR(500),
+        created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS ix_invoice_payments_company_id ON invoice_payments(company_id);
+    CREATE INDEX IF NOT EXISTS ix_invoice_payments_invoice_id ON invoice_payments(invoice_id);
+    CREATE INDEX IF NOT EXISTS ix_invoice_payments_client_id ON invoice_payments(client_id);
+
+    CREATE TABLE IF NOT EXISTS master_item_categories (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(150) NOT NULL,
+        code VARCHAR(50) NOT NULL DEFAULT '',
+        description TEXT,
+        color VARCHAR(50) NOT NULL DEFAULT '#6366F1',
+        icon VARCHAR(50) NOT NULL DEFAULT 'tag',
+        order_index INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
+END $$;
+";
+            await _context.Database.ExecuteSqlRawAsync(sql);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "EnsureEnterpriseTablesAndColumnsExistAsync encountered an error: {Message}", ex.Message);
+        }
+    }
+
     private async Task UpdatePostgresSequencesAsync()
     {
         var tables = new[]
@@ -5337,7 +5423,7 @@ public class SyncService : ISyncService
             "reward_items", "reward_claims", "email_templates", "system_settings",
             "announcements", "projects", "tasks", "sessions", "attendances",
             "notes", "note_attachments", "documents", "issue_tickets", "issue_ticket_comments",
-            "invoices", "invoice_items", "master_invoice_items", "user_messages", "timesheet_periods",
+            "invoices", "invoice_items", "master_invoice_items", "invoice_payments", "master_item_categories", "user_messages", "timesheet_periods",
             "company_timesheet_configs", "holidays", "sync_histories", "audit_logs"
         };
 
