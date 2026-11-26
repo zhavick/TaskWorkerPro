@@ -10,5 +10,6 @@ public interface IExcelExportService
         int? companyId,
         string currentUserId,
         bool isAdmin,
+        bool isProjectManager = false,
         CancellationToken cancellationToken = default);
 }

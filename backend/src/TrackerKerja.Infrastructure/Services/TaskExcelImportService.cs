@@ -425,12 +425,12 @@ public class TaskExcelImportService : ITaskExcelImportService
             int statusCol = FindCol(headers, "status", "keadaan", "progress status", "kondisi");
             int progressCol = FindCol(headers, "progres", "progress", "%", "persentase", "bobot", "persen");
             int startDateCol = FindCol(headers, "tanggal mulai", "start_date", "start date", "mulai", "tgl mulai", "start");
-            int dueDateCol = FindCol(headers, "due_date", "target selesai", "due date", "selesai", "target", "deadline", "tgl selesai", "due");
+            int dueDateCol = FindCol(headers, "due_date", "target selesai", "due date", "selesai", "target", "deadline", "tgl selesai", "due", "tenggat waktu", "tenggat");
             int completedDateCol = FindCol(headers, "completed_date", "completed date", "tanggal selesai", "tgl selesai");
             int picEmailCol = FindCol(headers, "email pic", "developer_emails", "pic email", "email user", "user email", "email");
             int picNameCol = FindCol(headers, "email / nama pic", "nama pic", "pic", "penanggung jawab", "petugas", "pelaksana", "developer", "assigned to", "assignee", "nama staf", "nama personil", "person", "nama pengguna", "nama user");
-            int obstacleCol = FindCol(headers, "kendala", "obstacle", "masalah", "hambatan", "issue");
-            int solutionCol = FindCol(headers, "solusi", "solution", "tindakan", "penyelesaian");
+            int obstacleCol = FindCol(headers, "kendala", "obstacle", "masalah", "hambatan", "issue", "kendala & solusi", "kendala dan solusi", "kendala/solusi");
+            int solutionCol = FindCol(headers, "solusi", "solution", "tindakan", "penyelesaian", "kendala & solusi", "kendala dan solusi", "kendala/solusi");
             int moduleCol = FindCol(headers, "module_name", "modul", "module");
             int jenisTaskCol = FindCol(headers, "jenis_task", "jenis task");
             int bugTypeCol = FindCol(headers, "bug_type", "bug type");
@@ -486,6 +486,17 @@ public class TaskExcelImportService : ITaskExcelImportService
                 var milestone = milestoneCol > 0 ? ws.Cell(r, milestoneCol).GetString().Trim() : null;
                 var obstacle = obstacleCol > 0 ? ws.Cell(r, obstacleCol).GetString().Trim() : null;
                 var solution = solutionCol > 0 ? ws.Cell(r, solutionCol).GetString().Trim() : null;
+
+                if (obstacleCol > 0 && obstacleCol == solutionCol && !string.IsNullOrWhiteSpace(obstacle))
+                {
+                    var matchObstacle = Regex.Match(obstacle, @"\[Kendala:\s*([^\]]+)\]", RegexOptions.IgnoreCase);
+                    var matchSolution = Regex.Match(obstacle, @"\[Solusi:\s*([^\]]+)\]", RegexOptions.IgnoreCase);
+                    if (matchObstacle.Success)
+                    {
+                        solution = matchSolution.Success ? matchSolution.Groups[1].Value.Trim() : null;
+                        obstacle = matchObstacle.Groups[1].Value.Trim();
+                    }
+                }
 
                 // Tentukan nama/email PIC:
                 string? picText = null;

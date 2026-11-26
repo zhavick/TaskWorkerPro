@@ -31,6 +31,7 @@
    - 3.9 [Kartu Catatan & Dokumentasi Terkait pada Halaman Detail/Edit Tugas (/tasks/[id])](#39-kartu-catatan--dokumentasi-terkait-pada-halaman-detailedit-tugas-tasksid)
    - 3.10 [Penyatuan Formulir Edit Tugas & Pengisian Jam Kerja Manual (Satu Tombol Simpan)](#310-penyatuan-formulir-edit-tugas--pengisian-jam-kerja-manual-satu-tombol-simpan)
    - 3.11 [Hak Akses Edit Tugas untuk Project Manager (Sesama Perusahaan)](#311-hak-akses-edit-tugas-untuk-project-manager-sesama-perusahaan)
+   - 3.12 [Export Data Tugas ke Excel & Format Impor Ulang (RBAC Multi-Tenant)](#312-export-data-tugas-ke-excel--format-impor-ulang-rbac-multi-tenant)
 4. [Modul Project (Manajemen Proyek, Finansial & Alokasi Massal Tugas)](#4-modul-project-manajemen-proyek-finansial--alokasi-massal-tugas)
    - 4.1 [Membuat & Mengelola Proyek (Client, PM, Budget & Actual Cost)](#41-membuat--mengelola-proyek-client-pm-budget--actual-cost)
    - 4.2 [Analitik Finansial, Indikator Burn Rate & Linimasa Proyek](#42-analitik-finansial-indikator-burn-rate--linimasa-proyek)
@@ -394,6 +395,31 @@ Pengguna dengan peran **Project Manager (PM)** diberikan wewenang tata kelola tu
 - **Pengeditan Tugas Lintas Anggota Co-Worker**: Project Manager dapat membuka, mengubah rincian, memperbarui status, progress, target deadline, serta menyesuaikan alokasi PIC pada seluruh tugas yang dimiliki oleh rekan kerja satu perusahaannya (`CompanyId`).
 - **Pencatatan Timesheet dan Timer**: PM dapat membantu mencatatkan sesi kerja atau penyesuaian jam kerja tugas untuk anggota perusahaannya.
 - **Batasan Keamanan**: Hak akses ini secara ketat terisolasi pada lingkup perusahaan aktif yang sama. PM tidak dapat melihat atau mengedit tugas dari perusahaan/tenant lain.
+
+### 3.12 Export Data Tugas ke Excel & Format Impor Ulang (RBAC Multi-Tenant)
+Fitur ekspor spreadsheet Excel pada halaman Tugas (`/tasks`) dilengkapi kontrol akses multi-tenant dan format data yang siap diimpor kembali ke sistem:
+1. **Cara Melakukan Ekspor Data Tugas**:
+   - Buka menu **Daftar Tugas** (`/tasks`).
+   - Klik tombol **Export Excel** di sudut kanan atas tabel tugas.
+   - Pilih format berkas yang diinginkan:
+     - **Format Standar (9 Kolom)**: Lembar kerja `"Daftar Tugas"` dengan kolom `No, Proyek, Judul Tugas, Prioritas, Status, Progres (%), PIC, Tenggat Waktu, Kendala & Solusi`.
+     - **Format ARMS Enterprise (23 Kolom)**: Lembar kerja `"Template"` dan referensi validasi `"Lookup"` dengan kode tugas (`TK-xxxx`), modul, milestone SDLC, kendala, solusi terpisah, dan catatan.
+   - Tentukan rentang waktu ekspor (default: **Semua Waktu** agar seluruh tugas historis terbawa).
+   - Tentukan cakupan tugas (**Semua Tim** atau **Tugas Saya Sendiri**).
+2. **Aturan Hak Akses Berbasis Peran (RBAC)**:
+   - **Administrator / SuperAdmin**:
+     - Memiliki **Full Access** ke seluruh tugas dan proyek lintas perusahaan (*cross-company*).
+     - Tidak dibatasi oleh perusahaan aktif login admin, memastikan tidak ada baris kosong (*empty rows*) saat mengekspor tugas.
+     - Disediakan dropdown **Filter Perusahaan** untuk mengekspor data seluruh perusahaan sekaligus ("Semua Perusahaan") atau memilih satu perusahaan spesifik.
+   - **Project Manager (PM)**:
+     - Dibatasi secara ketat (*Strict Scoping*) hanya untuk proyek dan perusahaan miliknya sendiri (`ProjectManagerId == currentUserId` atau proyek di bawah perusahaannya yang ia tangani).
+     - Sistem secara otomatis menolak permintaan ekspor data dari perusahaan lain dengan kode `403 Forbidden`.
+   - **Staff / Member**:
+     - Dibatasi hanya untuk mengekspor tugas yang ditugaskan kepada dirinya sendiri dalam ruang lingkup perusahaannya.
+3. **Kompatibilitas Penuh untuk Impor Ulang (Re-Import Ready)**:
+   - Berkas spreadsheet yang diekspor dapat langsung diedit di aplikasi spreadsheet (Microsoft Excel / Google Sheets / LibreOffice) dan diunggah kembali melalui menu **Import Task** (`/Import`).
+   - Sistem Diff Engine secara otomatis mengenali tugas lama melalui kode tugas atau kombinasi proyek + judul, membandingkan perubahannya, dan melakukan *in-place update* tanpa duplikasi.
+   - Kolom gabungan `Kendala & Solusi` pada format standar berformat `[Kendala: ...] [Solusi: ...]` secara otomatis dipisahkan kembali oleh parser impor ke dalam atribut kendala dan solusi yang sesuai.
 
 ---
 

@@ -428,6 +428,9 @@ Layanan backend `TaskExcelImportService.cs` (`ITaskExcelImportService`) menyedia
 - **Deteksi Perubahan Lapangan (Field-by-Field Diff)**:
   - Membandingkan nilai lama di database vs nilai baru di Excel untuk 11 properti utama.
   - Jika terdapat perbedaan nilai, field dicatat ke dalam `Differences` dan `HasDifferences = true`.
+- **Ekstraksi Fleksibel Format Standar (Re-Import Compatibility)**:
+  - Kolom tenggat waktu mengenali berbagai alias header: `"tenggat waktu"`, `"tenggat"`, `"due date"`, `"duedate"`.
+  - Kolom gabungan `"kendala & solusi"` secara cerdas diekstraksi menggunakan ekspresi reguler `\[Kendala:\s*(?<k>.*?)\]` dan `\[Solusi:\s*(?<s>.*?)\]` sehingga berkas hasil ekspor standar 9-kolom dapat langsung diimpor ulang tanpa modifikasi.
 - **Eksekusi In-Place Update (`ExecuteImportAsync`)**:
   - Jika `row.IsUpdate` dan `row.ExistingTaskId.HasValue`, sistem memperbarui rekaman lama di tabel `WorkTasks` secara in-place tanpa mengubah kunci primer (`Id`), relasi sesi kerja (`WorkSessions`), lampiran berkas, maupun hak milik tenant (`CompanyId`).
 
@@ -438,6 +441,23 @@ Layanan backend `TaskExcelImportService.cs` (`ITaskExcelImportService`) menyedia
   - Tombol pintas navigasi eksternal membuka `/notes?taskId={taskId}`.
 - **Dukungan Kueri URL pada Halaman Catatan (`frontend/src/app/(with-layouts)/notes/page.tsx`)**:
   - Membaca `useSearchParams().get("taskId")`. Jika ada, kueri catatan menginjeksi filter `taskId` dan menampilkan banner filter aktif dengan opsi reset.
+
+##### 5. `ClosedXmlExportService` & `TasksController.ExportTasks` (RBAC Multi-Tenant & Re-Import Format)
+Layanan ekspor spreadsheet `ClosedXmlExportService.cs` (`IExcelExportService`) dan endpoint API `GET /api/tasks/export` mengimplementasikan kontrol akses berbasis peran (RBAC) multi-tenant yang ketat dan format data yang siap impor ulang:
+- **Matriks Otorisasi & Scoping Data**:
+  | Peran Pengguna | Cakupan Perusahaan (`CompanyId`) | Cakupan Proyek & Tugas |
+  |---|---|---|
+  | **Administrator / SuperAdmin** | **Full Access** lintas perusahaan. `targetCompanyId` ditentukan dari `filter.CompanyId` (default `null` = semua perusahaan). | Mengakses seluruh tugas dan proyek dari semua perusahaan tanpa batasan baris kosong. |
+  | **Project Manager** | **Strict Scoping** pada perusahaan miliknya sendiri (`pmCompanyId`). Jika meminta company lain, menghasilkan `403 Forbidden`. | Dibatasi hanya pada proyek yang dikelola (`p.ProjectManagerId == currentUserId` atau proyek di bawah perusahaannya yang ia tangani). |
+  | **Staff / Member** | Dibatasi pada perusahaannya sendiri. | Dibatasi hanya pada tugas yang ditugaskan kepada dirinya sendiri (`AssignedToUserId == currentUserId`). |
+- **Arsitektur Pemetaan Data Terpadu (`TaskSpreadsheetRow`)**:
+  - Menggunakan shared record internal dan pemetaan tunggal `MapTaskToSpreadsheetRow(task)` untuk menjamin konsistensi field di seluruh format ekspor.
+  - **Sheet "Daftar Tugas" (Format Standar 9-Kolom)**: Kolom `No, Proyek, Judul Tugas, Prioritas, Status, Progres (%), PIC, Tenggat Waktu, Kendala & Solusi`. Kolom kendala & solusi otomatis diformat `[Kendala: ...] [Solusi: ...]`.
+  - **Sheet "Template" & "Lookup" (Format ARMS 23-Kolom)**: Menghasilkan kode tugas sistem bersih (`TK-0001`), referensi dropdown dinamis pada lembar "Lookup" (daftar modul, prioritas, status, PIC, milestone waterfall).
+- **Frontend Dialog Ekspor (`export-excel-dialog.tsx`)**:
+  - Selector dropdown perusahaan khusus Administrator untuk menyaring berdasarkan perusahaan spesifik atau seluruh perusahaan ("Semua Perusahaan").
+  - Spanduk pemberitahuan pembatasan akses (*Project Manager Scoping Badge*).
+  - Default preset rentang waktu `"Semua Waktu"` (`datePreset = "all"`) guna mencegah terpotongnya data historis.
 
 ---
 

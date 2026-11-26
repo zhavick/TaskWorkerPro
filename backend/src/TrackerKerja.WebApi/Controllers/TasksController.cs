@@ -1253,14 +1253,50 @@ public class TasksController : ControllerBase
     [HttpGet("export")]
     public async Task<IActionResult> ExportTasks([FromQuery] TaskExportFilterDto filter, CancellationToken cancellationToken)
     {
-        var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
-        var isAdmin = User.IsInRole("Administrator") || User.IsInRole("SuperAdmin");
+        var currentUserId = _tenantService.UserId ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+        var isSuperAdmin = _tenantService.IsSuperAdmin;
+        var isAdmin = _tenantService.IsAdmin || isSuperAdmin || User.IsInRole("Administrator") || User.IsInRole("SuperAdmin");
+        var isPm = !isAdmin && (_tenantService.IsProjectManager || User.IsInRole("Project Manager") || User.IsInRole("ProjectManager") || User.IsInRole("PM"));
+
+        int? targetCompanyId;
+        if (isAdmin)
+        {
+            // Administrator memiliki full akses keseluruhan perusahaan dan proyek.
+            // Filter per perusahaan hanya jika administrator secara eksplisit memilihnya.
+            targetCompanyId = filter.CompanyId;
+        }
+        else
+        {
+            // Project Manager dan staf hanya dapat mengekspor data untuk perusahaannya sendiri
+            targetCompanyId = _tenantService.CompanyId;
+            if (!targetCompanyId.HasValue && !string.IsNullOrEmpty(currentUserId))
+            {
+                var dbUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == currentUserId, cancellationToken);
+                targetCompanyId = dbUser?.CompanyId;
+            }
+
+            if (filter.CompanyId.HasValue && targetCompanyId.HasValue && filter.CompanyId.Value != targetCompanyId.Value)
+            {
+                return StatusCode(403, new { success = false, message = "Anda hanya dapat mengekspor data tugas untuk perusahaan Anda sendiri." });
+            }
+
+            if (isPm && filter.ProjectId.HasValue)
+            {
+                var proj = await _context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == filter.ProjectId.Value, cancellationToken);
+                if (proj == null || (targetCompanyId.HasValue && proj.CompanyId != targetCompanyId.Value) ||
+                    (!string.IsNullOrEmpty(proj.ProjectManagerId) && proj.ProjectManagerId != currentUserId))
+                {
+                    return StatusCode(403, new { success = false, message = "Project Manager hanya dapat mengekspor data tugas khusus untuk proyek dan perusahaannya sendiri." });
+                }
+            }
+        }
 
         var bytes = await _excelExportService.GenerateTasksExcelAsync(
             filter,
-            _tenantService.CompanyId,
+            targetCompanyId,
             currentUserId,
             isAdmin,
+            isPm,
             cancellationToken);
 
         string fileName;

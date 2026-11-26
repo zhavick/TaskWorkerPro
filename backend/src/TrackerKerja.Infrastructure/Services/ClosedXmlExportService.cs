@@ -208,6 +208,7 @@ public class ClosedXmlExportService : IExcelExportService
         int? companyId,
         string currentUserId,
         bool isAdmin,
+        bool isProjectManager = false,
         CancellationToken cancellationToken = default)
     {
         var query = _context.Tasks
@@ -219,28 +220,59 @@ public class ClosedXmlExportService : IExcelExportService
             .AsNoTracking()
             .AsQueryable();
 
-        if (companyId.HasValue)
+        // 1. Company & Project RBAC Scoping
+        if (isAdmin)
         {
-            query = query.Where(t => t.CompanyId == companyId.Value);
+            // Administrator memiliki full akses keseluruhan perusahaan berdasarkan task dan proyek.
+            // Filter per perusahaan hanya jika dispesifikasikan (lewat filter.CompanyId atau companyId).
+            var targetCompanyId = filter.CompanyId ?? companyId;
+            if (targetCompanyId.HasValue)
+            {
+                query = query.Where(t => t.CompanyId == targetCompanyId.Value || (t.Project != null && t.Project.CompanyId == targetCompanyId.Value));
+            }
+        }
+        else if (isProjectManager)
+        {
+            // Project Manager hanya dapat melakukan export khusus untuk proyek dan perusahaannya sendiri
+            if (companyId.HasValue)
+            {
+                query = query.Where(t => t.CompanyId == companyId.Value || (t.Project != null && t.Project.CompanyId == companyId.Value));
+            }
+
+            // Batasi hanya untuk proyek yang dia kelola / p.ProjectManagerId == currentUserId atau proyek di perusahaannya jika tidak ada PM lain
+            query = query.Where(t => t.ProjectId.HasValue &&
+                (t.Project!.ProjectManagerId == currentUserId || (companyId.HasValue && t.Project.CompanyId == companyId.Value && (t.Project.ProjectManagerId == null || t.Project.ProjectManagerId == currentUserId))));
+        }
+        else
+        {
+            // Staf/Developer: dibatasi hanya tugas yang ditugaskan ke dirinya dan perusahaannya
+            if (companyId.HasValue)
+            {
+                query = query.Where(t => t.CompanyId == companyId.Value || (t.Project != null && t.Project.CompanyId == companyId.Value));
+            }
+            query = query.Where(t => t.AssignedToUserId == currentUserId);
         }
 
-        // RBAC Scoping: non-admin or explicit "mine" filter is strictly scoped
-        if (!isAdmin || filter.Scope?.ToLowerInvariant() == "mine")
+        // 2. Personal / User Scope (jika user memilih cakupan "mine")
+        if (filter.Scope?.ToLowerInvariant() == "mine")
         {
             query = query.Where(t => t.AssignedToUserId == currentUserId);
         }
 
+        // 3. Project Filter
         if (filter.ProjectId.HasValue)
         {
             query = query.Where(t => t.ProjectId == filter.ProjectId.Value);
         }
 
+        // 4. Status Filter
         if (filter.Status.HasValue)
         {
             var targetStatus = (Domain.Enums.TaskStatus)filter.Status.Value;
             query = query.Where(t => t.Status == targetStatus);
         }
 
+        // 5. Date Filter
         if (filter.StartDate.HasValue && filter.EndDate.HasValue &&
             filter.StartDate.Value.Date == filter.EndDate.Value.Date)
         {
@@ -285,6 +317,186 @@ public class ClosedXmlExportService : IExcelExportService
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();
+    }
+
+    private record TaskSpreadsheetRow(
+        string ProjectName,
+        string RequirementCode,
+        string Title,
+        string Status,
+        string Priority,
+        string JenisTask,
+        string ModuleName,
+        string BugType,
+        int Progress,
+        string StartDateStr,
+        string DueDateStr,
+        string CompletedDateStr,
+        string DevEmails,
+        string BaEmails,
+        string InfraEmails,
+        string MdEmails,
+        string TesterEmails,
+        string TwEmails,
+        string QaEmails,
+        string SaEmails,
+        string Kendala,
+        string Solusi,
+        string TaskCode,
+        string Milestone
+    );
+
+    private static TaskSpreadsheetRow MapTaskToSpreadsheetRow(WorkTask t, Dictionary<string, string>? projectReqMap = null)
+    {
+        var projectName = t.Project?.Name ?? "General";
+        string reqCode = "";
+        if (projectReqMap != null && projectReqMap.TryGetValue(projectName, out var code) && !string.IsNullOrWhiteSpace(code))
+        {
+            reqCode = code;
+        }
+        else if (!string.IsNullOrWhiteSpace(t.Tags) && Regex.IsMatch(t.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase))
+        {
+            reqCode = Regex.Match(t.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase).Value;
+        }
+        else if (t.ProjectId.HasValue)
+        {
+            reqCode = $"REQ-{t.ProjectId.Value:D4}";
+        }
+        else
+        {
+            reqCode = "REQ-0001";
+        }
+
+        // Status: TODO, IN_PROGRESS, IN_REVIEW, DONE
+        string status = t.Status switch
+        {
+            Domain.Enums.TaskStatus.Done => "DONE",
+            Domain.Enums.TaskStatus.InProgress => "IN_PROGRESS",
+            Domain.Enums.TaskStatus.Review => "IN_REVIEW",
+            _ => "TODO"
+        };
+
+        // Priority: LOW, MEDIUM, HIGH, CRITICAL
+        string priority = t.Priority switch
+        {
+            TaskPriority.Low => "LOW",
+            TaskPriority.Medium => "MEDIUM",
+            TaskPriority.High => "HIGH",
+            _ => "CRITICAL"
+        };
+
+        // Jenis Task: NEW_APPLICATION, ENHANCEMENT, BUG, MAINTENANCE, MIGRATION
+        string jenisTask = "ENHANCEMENT";
+        var catName = (t.Category?.Name ?? "").ToLowerInvariant();
+        var titleLower = t.Title.ToLowerInvariant();
+        var tagsLower = (t.Tags ?? "").ToLowerInvariant();
+
+        if (catName.Contains("new") || catName.Contains("baru") || tagsLower.Contains("new_application"))
+        {
+            jenisTask = "NEW_APPLICATION";
+        }
+        else if (catName.Contains("bug") || titleLower.Contains("bug") || titleLower.Contains("fix") || tagsLower.Contains("bug"))
+        {
+            jenisTask = "BUG";
+        }
+        else if (catName.Contains("maint") || catName.Contains("sla") || tagsLower.Contains("maintenance"))
+        {
+            jenisTask = "MAINTENANCE";
+        }
+        else if (catName.Contains("migrat") || tagsLower.Contains("migration"))
+        {
+            jenisTask = "MIGRATION";
+        }
+
+        // Module Name
+        string moduleName = !string.IsNullOrWhiteSpace(t.Milestone)
+            ? t.Milestone
+            : (!string.IsNullOrWhiteSpace(t.Category?.Name) ? t.Category.Name : projectName);
+
+        // Bug Type
+        string bugType = "";
+        if (jenisTask == "BUG")
+        {
+            bugType = "FUNCTIONAL_BUG";
+            if (tagsLower.Contains("ui_bug") || titleLower.Contains("ui")) bugType = "UI_BUG";
+            else if (tagsLower.Contains("integration_bug") || titleLower.Contains("api")) bugType = "INTEGRATION_BUG";
+            else if (tagsLower.Contains("data_bug") || titleLower.Contains("data")) bugType = "DATA_BUG";
+            else if (tagsLower.Contains("performance_bug") || titleLower.Contains("perf")) bugType = "PERFORMANCE_BUG";
+            else if (tagsLower.Contains("security_bug") || titleLower.Contains("security")) bugType = "SECURITY_BUG";
+        }
+
+        int progress = status == "DONE" ? 100 : Math.Clamp(t.Progress, 0, 100);
+
+        var startDateStr = (t.StartDate ?? t.CreatedAt).ToString("yyyy-MM-dd");
+        var dueDateStr = (t.DueDate ?? t.StartDate ?? t.CreatedAt).ToString("yyyy-MM-dd");
+        var completedDateStr = (status == "DONE" || progress == 100)
+            ? (t.DueDate ?? t.UpdatedAt).ToString("yyyy-MM-dd")
+            : "";
+
+        string devEmails = "";
+        string baEmails = "";
+        string infraEmails = "";
+        string mdEmails = "";
+        string testerEmails = "";
+        string twEmails = "";
+        string qaEmails = "";
+        string saEmails = "";
+
+        var assignedEmail = t.AssignedToUser?.Email?.Trim();
+        var jobTitle = (t.AssignedToUser?.JobTitle ?? "").ToLowerInvariant();
+
+        if (!string.IsNullOrEmpty(assignedEmail))
+        {
+            if (jobTitle.Contains("business analyst") || jobTitle.Contains("ba")) baEmails = assignedEmail;
+            else if (jobTitle.Contains("system analyst") || jobTitle.Contains("sa")) saEmails = assignedEmail;
+            else if (jobTitle.Contains("technical writer") || jobTitle.Contains("documentation") || jobTitle.Contains("tw")) twEmails = assignedEmail;
+            else if (jobTitle.Contains("quality") || jobTitle.Contains("qa")) qaEmails = assignedEmail;
+            else if (jobTitle.Contains("tester") || jobTitle.Contains("testing")) testerEmails = assignedEmail;
+            else if (jobTitle.Contains("infra") || jobTitle.Contains("devops") || jobTitle.Contains("cloud") || jobTitle.Contains("network")) infraEmails = assignedEmail;
+            else if (jobTitle.Contains("database") || jobTitle.Contains("master data") || jobTitle.Contains("dba")) mdEmails = assignedEmail;
+            else devEmails = assignedEmail;
+        }
+
+        if (titleLower.Contains("(ba)") && string.IsNullOrEmpty(baEmails) && !string.IsNullOrEmpty(assignedEmail)) baEmails = assignedEmail;
+        if (titleLower.Contains("(tw)") && string.IsNullOrEmpty(twEmails) && !string.IsNullOrEmpty(assignedEmail)) twEmails = assignedEmail;
+        if (titleLower.Contains("(qa)") && string.IsNullOrEmpty(qaEmails) && !string.IsNullOrEmpty(assignedEmail)) qaEmails = assignedEmail;
+
+        string taskCode = $"TK-{t.Id:D4}";
+        if (!string.IsNullOrWhiteSpace(t.Tags))
+        {
+            var match = Regex.Match(t.Tags, @"code:([^\s,;]+)", RegexOptions.IgnoreCase);
+            if (match.Success)
+            {
+                taskCode = match.Groups[1].Value.Trim();
+            }
+        }
+
+        return new TaskSpreadsheetRow(
+            projectName,
+            reqCode,
+            t.Title,
+            status,
+            priority,
+            jenisTask,
+            moduleName,
+            bugType,
+            progress,
+            startDateStr,
+            dueDateStr,
+            completedDateStr,
+            devEmails,
+            baEmails,
+            infraEmails,
+            mdEmails,
+            testerEmails,
+            twEmails,
+            qaEmails,
+            saEmails,
+            t.Obstacle ?? "",
+            t.Solution ?? "",
+            taskCode,
+            t.Milestone ?? ""
+        );
     }
 
     private static void BuildStandardWorkbook(XLWorkbook workbook, List<Domain.Entities.WorkTask> tasks, TaskExportFilterDto filter)
@@ -493,172 +705,31 @@ public class ClosedXmlExportService : IExcelExportService
         int targetRow = 2;
         foreach (var t in tasks)
         {
-            var projectName = t.Project?.Name ?? "General";
-            string reqCode = "";
-            if (projectReqMap.TryGetValue(projectName, out var code) && !string.IsNullOrWhiteSpace(code))
-            {
-                reqCode = code;
-            }
-            else if (!string.IsNullOrWhiteSpace(t.Tags) && Regex.IsMatch(t.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase))
-            {
-                reqCode = Regex.Match(t.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase).Value;
-            }
+            var data = MapTaskToSpreadsheetRow(t, projectReqMap);
 
-            // Status: TODO, IN_PROGRESS, IN_REVIEW, DONE
-            string status = t.Status switch
-            {
-                Domain.Enums.TaskStatus.Done => "DONE",
-                Domain.Enums.TaskStatus.InProgress => "IN_PROGRESS",
-                Domain.Enums.TaskStatus.Review => "IN_REVIEW",
-                _ => "TODO"
-            };
-
-            // Priority: LOW, MEDIUM, HIGH, CRITICAL
-            string priority = t.Priority switch
-            {
-                TaskPriority.Low => "LOW",
-                TaskPriority.Medium => "MEDIUM",
-                TaskPriority.High => "HIGH",
-                _ => "CRITICAL"
-            };
-
-            // Jenis Task: NEW_APPLICATION, ENHANCEMENT, BUG, MAINTENANCE, MIGRATION
-            string jenisTask = "ENHANCEMENT";
-            var catName = (t.Category?.Name ?? "").ToLowerInvariant();
-            var titleLower = t.Title.ToLowerInvariant();
-            var tagsLower = (t.Tags ?? "").ToLowerInvariant();
-
-            if (catName.Contains("new") || catName.Contains("baru") || tagsLower.Contains("new_application"))
-            {
-                jenisTask = "NEW_APPLICATION";
-            }
-            else if (catName.Contains("bug") || titleLower.Contains("bug") || titleLower.Contains("fix") || tagsLower.Contains("bug"))
-            {
-                jenisTask = "BUG";
-            }
-            else if (catName.Contains("maint") || catName.Contains("sla") || tagsLower.Contains("maintenance"))
-            {
-                jenisTask = "MAINTENANCE";
-            }
-            else if (catName.Contains("migrat") || tagsLower.Contains("migration"))
-            {
-                jenisTask = "MIGRATION";
-            }
-
-            // Module Name
-            string moduleName = !string.IsNullOrWhiteSpace(t.Milestone)
-                ? t.Milestone
-                : (!string.IsNullOrWhiteSpace(t.Category?.Name) ? t.Category.Name : projectName);
-
-            // Bug Type: UI_BUG, FUNCTIONAL_BUG, INTEGRATION_BUG, DATA_BUG, PERFORMANCE_BUG, SECURITY_BUG, OTHER
-            string bugType = "";
-            if (jenisTask == "BUG")
-            {
-                bugType = "FUNCTIONAL_BUG";
-                if (tagsLower.Contains("ui_bug") || titleLower.Contains("ui")) bugType = "UI_BUG";
-                else if (tagsLower.Contains("integration_bug") || titleLower.Contains("api")) bugType = "INTEGRATION_BUG";
-                else if (tagsLower.Contains("data_bug") || titleLower.Contains("data")) bugType = "DATA_BUG";
-                else if (tagsLower.Contains("performance_bug") || titleLower.Contains("perf")) bugType = "PERFORMANCE_BUG";
-                else if (tagsLower.Contains("security_bug") || titleLower.Contains("security")) bugType = "SECURITY_BUG";
-            }
-
-            // Progress (0 - 100)
-            int progress = status == "DONE" ? 100 : Math.Clamp(t.Progress, 0, 100);
-
-            // Dates (yyyy-MM-dd)
-            var startDateStr = (t.StartDate ?? t.CreatedAt).ToString("yyyy-MM-dd");
-            var dueDateStr = (t.DueDate ?? t.StartDate ?? t.CreatedAt).ToString("yyyy-MM-dd");
-            var completedDateStr = (status == "DONE" || progress == 100)
-                ? (t.DueDate ?? t.UpdatedAt).ToString("yyyy-MM-dd")
-                : "";
-
-            // Personnel emails mapping across roles
-            string devEmails = "";
-            string baEmails = "";
-            string infraEmails = "";
-            string mdEmails = "";
-            string testerEmails = "";
-            string twEmails = "";
-            string qaEmails = "";
-            string saEmails = "";
-
-            var assignedEmail = t.AssignedToUser?.Email?.Trim();
-            var jobTitle = (t.AssignedToUser?.JobTitle ?? "").ToLowerInvariant();
-
-            if (!string.IsNullOrEmpty(assignedEmail))
-            {
-                if (jobTitle.Contains("business analyst") || jobTitle.Contains("ba"))
-                {
-                    baEmails = assignedEmail;
-                }
-                else if (jobTitle.Contains("system analyst") || jobTitle.Contains("sa"))
-                {
-                    saEmails = assignedEmail;
-                }
-                else if (jobTitle.Contains("technical writer") || jobTitle.Contains("documentation") || jobTitle.Contains("tw"))
-                {
-                    twEmails = assignedEmail;
-                }
-                else if (jobTitle.Contains("quality") || jobTitle.Contains("qa"))
-                {
-                    qaEmails = assignedEmail;
-                }
-                else if (jobTitle.Contains("tester") || jobTitle.Contains("testing"))
-                {
-                    testerEmails = assignedEmail;
-                }
-                else if (jobTitle.Contains("infra") || jobTitle.Contains("devops") || jobTitle.Contains("cloud") || jobTitle.Contains("network"))
-                {
-                    infraEmails = assignedEmail;
-                }
-                else if (jobTitle.Contains("database") || jobTitle.Contains("master data") || jobTitle.Contains("dba"))
-                {
-                    mdEmails = assignedEmail;
-                }
-                else
-                {
-                    devEmails = assignedEmail;
-                }
-            }
-
-            // Secondary role hints from Title (e.g. (BA), (TW), (QA))
-            if (titleLower.Contains("(ba)") && string.IsNullOrEmpty(baEmails) && !string.IsNullOrEmpty(assignedEmail))
-            {
-                baEmails = assignedEmail;
-            }
-            if (titleLower.Contains("(tw)") && string.IsNullOrEmpty(twEmails) && !string.IsNullOrEmpty(assignedEmail))
-            {
-                twEmails = assignedEmail;
-            }
-            if (titleLower.Contains("(qa)") && string.IsNullOrEmpty(qaEmails) && !string.IsNullOrEmpty(assignedEmail))
-            {
-                qaEmails = assignedEmail;
-            }
-
-            // Fill row cells (Col 1 to 23)
-            wsTemplate.Cell(targetRow, 1).SetValue(projectName);
-            wsTemplate.Cell(targetRow, 2).SetValue(reqCode);
-            wsTemplate.Cell(targetRow, 3).SetValue(t.Title);
-            wsTemplate.Cell(targetRow, 4).SetValue(status);
-            wsTemplate.Cell(targetRow, 5).SetValue(priority);
-            wsTemplate.Cell(targetRow, 6).SetValue(jenisTask);
-            wsTemplate.Cell(targetRow, 7).SetValue(moduleName);
-            wsTemplate.Cell(targetRow, 8).SetValue(bugType);
-            wsTemplate.Cell(targetRow, 9).SetValue(progress);
-            wsTemplate.Cell(targetRow, 10).SetValue(startDateStr);
-            wsTemplate.Cell(targetRow, 11).SetValue(dueDateStr);
-            wsTemplate.Cell(targetRow, 12).SetValue(completedDateStr);
-            wsTemplate.Cell(targetRow, 13).SetValue(devEmails);
-            wsTemplate.Cell(targetRow, 14).SetValue(baEmails);
-            wsTemplate.Cell(targetRow, 15).SetValue(infraEmails);
-            wsTemplate.Cell(targetRow, 16).SetValue(mdEmails);
-            wsTemplate.Cell(targetRow, 17).SetValue(testerEmails);
-            wsTemplate.Cell(targetRow, 18).SetValue(twEmails);
-            wsTemplate.Cell(targetRow, 19).SetValue(qaEmails);
-            wsTemplate.Cell(targetRow, 20).SetValue(saEmails);
-            wsTemplate.Cell(targetRow, 21).SetValue(t.Obstacle ?? "");
-            wsTemplate.Cell(targetRow, 22).SetValue(t.Solution ?? "");
-            wsTemplate.Cell(targetRow, 23).SetValue(!string.IsNullOrWhiteSpace(t.Tags) && t.Tags.Contains("code:") ? t.Tags : $"TK-{t.Id:D4}");
+            wsTemplate.Cell(targetRow, 1).SetValue(data.ProjectName);
+            wsTemplate.Cell(targetRow, 2).SetValue(data.RequirementCode);
+            wsTemplate.Cell(targetRow, 3).SetValue(data.Title);
+            wsTemplate.Cell(targetRow, 4).SetValue(data.Status);
+            wsTemplate.Cell(targetRow, 5).SetValue(data.Priority);
+            wsTemplate.Cell(targetRow, 6).SetValue(data.JenisTask);
+            wsTemplate.Cell(targetRow, 7).SetValue(data.ModuleName);
+            wsTemplate.Cell(targetRow, 8).SetValue(data.BugType);
+            wsTemplate.Cell(targetRow, 9).SetValue(data.Progress);
+            wsTemplate.Cell(targetRow, 10).SetValue(data.StartDateStr);
+            wsTemplate.Cell(targetRow, 11).SetValue(data.DueDateStr);
+            wsTemplate.Cell(targetRow, 12).SetValue(data.CompletedDateStr);
+            wsTemplate.Cell(targetRow, 13).SetValue(data.DevEmails);
+            wsTemplate.Cell(targetRow, 14).SetValue(data.BaEmails);
+            wsTemplate.Cell(targetRow, 15).SetValue(data.InfraEmails);
+            wsTemplate.Cell(targetRow, 16).SetValue(data.MdEmails);
+            wsTemplate.Cell(targetRow, 17).SetValue(data.TesterEmails);
+            wsTemplate.Cell(targetRow, 18).SetValue(data.TwEmails);
+            wsTemplate.Cell(targetRow, 19).SetValue(data.QaEmails);
+            wsTemplate.Cell(targetRow, 20).SetValue(data.SaEmails);
+            wsTemplate.Cell(targetRow, 21).SetValue(data.Kendala);
+            wsTemplate.Cell(targetRow, 22).SetValue(data.Solusi);
+            wsTemplate.Cell(targetRow, 23).SetValue(data.TaskCode);
 
             wsTemplate.Row(targetRow).Style.Font.FontName = "Calibri";
             wsTemplate.Row(targetRow).Style.Font.FontSize = 11;

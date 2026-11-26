@@ -610,8 +610,19 @@ erDiagram
 - Format penamaan file fisik unik `{yyyyMMdd_HHmmss}_{GUID8}_{CleanFileName}.ext`.
 
 ### 5.10 Modul Import & Export Excel (Filter Periode, Format Standar, Format ARMS & Diff Engine)
-- **Format Standar (9 Kolom)**: Fitur wizard preview interaktif dan penugasan PIC massal (*Bulk Assign*).
-- **Format ARMS Enterprise (21 Kolom)**: Ekspor dan impor tugas berstandar enterprise dengan pemetaan SDLC Waterfall Milestone.
+- **Format Standar (9 Kolom)**: Fitur wizard preview interaktif, penugasan PIC massal (*Bulk Assign*), dan lembar kerja operasional `"Daftar Tugas"` dengan kolom terpadu `Kendala & Solusi`.
+- **Format ARMS Enterprise (21/23 Kolom)**: Ekspor dan impor tugas berstandar enterprise dengan lembar kerja `"Template"` dan referensi validasi `"Lookup"`, mencakup kode tugas, milestone waterfall SDLC, kendala, solusi, dan catatan.
+- **Hak Akses & Scoping Ekspor Tugas Berbasis Peran (RBAC Multi-Tenant)**:
+  - **Administrator / SuperAdmin**: Memiliki kendali penuh (*Full Access*) ke seluruh data tugas dan proyek lintas perusahaan (*Cross-Company & Cross-Project*).
+    - Default ekspor tidak dibatasi ke perusahaan aktif login admin (`CompanyId = null`), mencegah masalah baris kosong (*empty rows*) saat tugas berada di entitas perusahaan lain.
+    - Dilengkapi dropdown pemilih perusahaan (*Company Selector*) untuk mengekspor data seluruh perusahaan sekaligus ("Semua Perusahaan") atau mengerucutkan pada perusahaan tertentu.
+  - **Project Manager**: Hak akses dibatasi secara ketat (*Strict Scoping*) khusus untuk proyek dan perusahaan miliknya sendiri (`ProjectManagerId == currentUserId` atau proyek di bawah perusahaannya yang ia tangani). Akses ekspor data perusahaan lain akan ditolak sistem dengan respon `403 Forbidden`.
+  - **Staff / Member**: Dibatasi hanya untuk mengekspor tugas yang ditugaskan kepada akunnya sendiri (*My Tasks Only*) dalam ruang lingkup perusahaannya.
+- **Kompatibilitas Format Ekspor untuk Impor Ulang Langsung (Re-Import Ready)**:
+  - Berkas spreadsheet hasil ekspor (baik format Standar 9-kolom maupun format ARMS 23-kolom) dapat langsung diunggah kembali ke sistem melalui fitur *Import Task* tanpa perlu modifikasi manual.
+  - Parser impor (`TaskExcelImportService`) secara cerdas mengekstrak format gabungan `[Kendala: ...] [Solusi: ...]` dari kolom `Kendala & Solusi` pada format Standar serta mendukung alias nama kolom tenggat waktu fleksibel (*Tenggat Waktu, Tenggat, Due Date*).
+- **Preset Waktu Ekspor Menyeluruh (All-Time Default)**:
+  - Modal ekspor menyediakan pilihan preset waktu yang fleksibel (*Semua Waktu, Harian, Mingguan, Bulanan, Rentang Kustom*), dengan nilai default `"Semua Waktu"` agar seluruh data tugas historis tidak terpotong secara tidak sengaja.
 - **Re-upload Task Excel dengan Diff Engine & In-Place Update (Anti-Duplikasi)**:
   - Kemampuan mengunggah kembali berkas spreadsheet yang sama maupun berkas revisi berulang kali tanpa menciptakan duplikasi tugas di basis data.
   - **Pencocokan Identitas Multi-Kunci**: Identifikasi tugas via kode tugas sistem (`TK-xxxx`), tag indeks `code:xxxx`, kode tugas asli spreadsheet, atau kombinasi proyek dan normalisasi judul.

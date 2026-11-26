@@ -137,7 +137,8 @@ public record TaskExportFilterDto
     public DateTimeOffset? EndDate { get; init; }
     public int? ProjectId { get; init; }
     public int? Status { get; init; }
-    public string Scope { get; init; } = "mine"; // "mine" | "all"
+    public string Scope { get; init; } = "all"; // "mine" | "all"
+    public int? CompanyId { get; init; }
 }
 
 public record BulkUpdateTaskStatusRequest(
