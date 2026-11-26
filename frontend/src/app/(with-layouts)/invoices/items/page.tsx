@@ -127,6 +127,31 @@ export default function MasterInvoiceItemsPage() {
     enabled: isAdmin,
   });
 
+  // 3. Fetch Master Item Categories (from Master Data Configuration)
+  const { data: masterCategories = [] } = useQuery<any[]>({
+    queryKey: ["masterItemCategoriesList"],
+    queryFn: async () => {
+      const res = await apiClient.get("/master/item-categories?onlyActive=true");
+      return res.data?.data || [];
+    },
+    enabled: enableInvoicing,
+  });
+
+  // Dynamic available categories from Master Data + fallbacks + existing items
+  const availableCategories = useMemo(() => {
+    const catSet = new Set<string>();
+    masterCategories.forEach((c: any) => {
+      if (c.name && c.name.trim()) catSet.add(c.name.trim());
+    });
+    if (catSet.size === 0) {
+      CATEGORY_PRESETS.forEach((c) => catSet.add(c));
+    }
+    items.forEach((it) => {
+      if (it.category && it.category.trim()) catSet.add(it.category.trim());
+    });
+    return Array.from(catSet);
+  }, [masterCategories, items]);
+
   // Computed Filtered Items for Client-Side Status Filter
   const filteredItems = useMemo(() => {
     return items.filter((it) => {
@@ -160,7 +185,7 @@ export default function MasterInvoiceItemsPage() {
     setFormCompanyId(defaultComp);
     setFormCode("");
     setFormName("");
-    setFormCategory("Jasa Pengembangan");
+    setFormCategory(availableCategories[0] || "Jasa Pengembangan");
     setFormUnit("Fitur");
     setFormUnitPrice(5000000);
     setFormDescription("");
@@ -394,7 +419,7 @@ export default function MasterInvoiceItemsPage() {
               className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 shadow-2xs dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
             >
               <option value="all">Semua Kategori</option>
-              {CATEGORY_PRESETS.map((cat) => (
+              {availableCategories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -517,10 +542,32 @@ export default function MasterInvoiceItemsPage() {
 
                     {/* Category */}
                     <td className="px-5 py-4">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                        <Tag className="h-3 w-3" />
-                        {it.category}
-                      </span>
+                      {(() => {
+                        const matched = masterCategories.find(
+                          (mc: any) => mc.name?.toLowerCase() === it.category?.toLowerCase()
+                        );
+                        if (matched?.color) {
+                          return (
+                            <span
+                              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold shadow-2xs"
+                              style={{
+                                backgroundColor: `${matched.color}15`,
+                                color: matched.color,
+                                borderColor: `${matched.color}35`,
+                              }}
+                            >
+                              <Tag className="h-3 w-3" />
+                              {it.category}
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                            <Tag className="h-3 w-3" />
+                            {it.category}
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     {/* Unit */}
@@ -655,12 +702,23 @@ export default function MasterInvoiceItemsPage() {
                   className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
                   required
                 >
-                  {CATEGORY_PRESETS.map((cat) => (
+                  {availableCategories.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
                     </option>
                   ))}
                 </select>
+                <div className="mt-1 flex items-center justify-between text-[10px] text-gray-400">
+                  <span>Tersinkronisasi dengan Master Data</span>
+                  {isAdmin && (
+                    <Link
+                      href="/configuration"
+                      className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+                    >
+                      Kelola di Master Data &rarr;
+                    </Link>
+                  )}
+                </div>
               </div>
 
               {/* Satuan Unit */}

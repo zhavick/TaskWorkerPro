@@ -1450,8 +1450,12 @@ var totalPointsRedeemed = await _context.RewardClaims
 | **API** | `PUT /api/invoices/{id}` | `InvoicesController` | `Task<IActionResult> Update(id, [FromBody] dto)` | Memperbarui invoice |
 | **API** | `PUT /api/invoices/{id}/status` | `InvoicesController` | `Task<IActionResult> UpdateStatus(id, [FromBody] dto)` | Pembaruan status cepat (Draft, Sent, Paid, etc.) |
 | **API** | `DELETE /api/invoices/{id}` | `InvoicesController` | `Task<IActionResult> Delete(id)` | Menghapus invoice |
-| **API** | `GET /api/master-invoice-items` | `MasterInvoiceItemsController` | `Task<IActionResult> GetAll()` | Mengambil katalog master item tagihan/jasa |
-| **API** | `POST /api/master-invoice-items` | `MasterInvoiceItemsController` | `Task<IActionResult> Create([FromBody] dto)` | Menambah item jasa baru ke katalog |
+| **API** | `GET /api/invoices/items` | `InvoicesController` | `Task<IActionResult> GetInvoiceItems(...)` | Mengambil katalog master item tagihan/jasa |
+| **API** | `POST /api/invoices/items` | `InvoicesController` | `Task<IActionResult> CreateInvoiceItem([FromBody] dto)` | Menambah item jasa baru ke katalog |
+| **API** | `GET /api/master/item-categories` | `MasterDataController` | `Task<IActionResult> GetItemCategories(...)` | Mengambil daftar master kategori item jasa & produk |
+| **API** | `POST /api/master/item-categories` | `MasterDataController` | `Task<IActionResult> CreateItemCategory([FromBody] dto)` | Menambah master kategori item jasa baru |
+| **API** | `PUT /api/master/item-categories/{id}` | `MasterDataController` | `Task<IActionResult> UpdateItemCategory(id, [FromBody] dto)` | Mengubah master kategori & sinkronisasi nama item |
+| **API** | `DELETE /api/master/item-categories/{id}` | `MasterDataController` | `Task<IActionResult> DeleteItemCategory(id)` | Menghapus master kategori jika belum digunakan item |
 | **API** | `POST /api/companies/quick-create` | `CompaniesController` | `Task<IActionResult> QuickCreate([FromBody] dto)` | Registrasi instan perusahaan langsung dari modal invoice |
 
 #### B. Pembaruan Status Invoice Real-Time & Cache Refresh

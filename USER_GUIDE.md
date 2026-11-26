@@ -1172,9 +1172,14 @@ Khusus pengguna **Administrator**:
   5. Perusahaan baru langsung otomatis terpilih di formulir invoice tanpa mereset data isian yang sudah Anda ketik.
   6. Perusahaan yang baru dibuat dapat ditambahkan anggota tim, proyek, dan kontak PIC lebih lanjut di menu Perusahaan.
 
-### 23.3 Katalog Master Item Tagihan & Jasa (MasterInvoiceItems)
+### 23.3 Katalog Master Item Tagihan & Jasa (MasterInvoiceItems) & Kategori Terpusat
 - Pengguna dapat mengelola daftar standar jasa penagihan (misal: *Pengembangan Modul API*, *Jasa Desain UI/UX*, *Maintenance Server Bulanan*).
 - Menentukan satuan kerja (Jam, Hari, Bulan, Paket) dan tarif standar per unit sehingga pengisian invoice menjadi lebih cepat dan terstandarisasi.
+- **Kategori Item Jasa sebagai Master Data Terkonfigurasi**:
+  1. Kategori pada formulir penambahan item katalog kini sepenuhnya terhubung dengan Master Data aplikasi.
+  2. Administrator dapat mengelola daftar kategori ini melalui menu **Konfigurasi Sistem > Master Data & SDLC > Subtab Kategori Item & Jasa**.
+  3. Setiap kategori dapat diatur nama, kode singkatan, warna identitas, ikon visual, urutan tampil, cakupan (Global atau khusus Perusahaan), dan status aktif.
+  4. Perubahan nama kategori pada Master Data akan otomatis menyinkronkan item katalog terkait, dan kategori yang masih digunakan dilindungi dari penghapusan tidak sengaja.
 
 ### 23.4 Pratinjau & Cetak Dokumen PDF Standar A4
 - Klik tombol **📄 Pratinjau PDF / Cetak** pada baris invoice yang diinginkan.

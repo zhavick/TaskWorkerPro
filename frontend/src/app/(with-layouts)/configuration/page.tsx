@@ -48,6 +48,7 @@ import {
   ExternalLink,
   Shuffle,
   Building2,
+  Box,
   Search,
   FileSpreadsheet,
   Calendar,
@@ -75,6 +76,7 @@ import {
 import { TimesheetTemplateManager } from "@/components/configuration/timesheet-template-manager";
 import { MasterHolidaysManager } from "@/components/configuration/master-holidays-manager";
 import { MasterClientsManager } from "@/components/configuration/master-clients-manager";
+import { MasterItemCategoriesManager } from "@/components/configuration/master-item-categories-manager";
 import { CompanyModuleMatrixManager } from "@/components/configuration/company-module-matrix-manager";
 import { CompanyStorageLimitManager } from "@/components/configuration/company-storage-limit-manager";
 import { GamificationSettingsManager } from "@/components/configuration/gamification-settings-manager";
@@ -165,7 +167,7 @@ export default function ConfigurationPage() {
 
   // Subtab for Master Data
   const [masterSubTab, setMasterSubTab] = useState<
-    "companies" | "clients" | "priorities" | "statuses" | "milestones" | "categories" | "timesheet" | "holidays"
+    "companies" | "clients" | "priorities" | "statuses" | "milestones" | "categories" | "itemCategories" | "timesheet" | "holidays"
   >("companies");
 
   // ==========================================
@@ -329,6 +331,15 @@ export default function ConfigurationPage() {
     queryKey: ["masterClients", "all"],
     queryFn: async () => {
       const res = await apiClient.get("/master/clients");
+      return res.data?.data || [];
+    },
+    enabled: activeTab === "master",
+  });
+
+  const { data: masterItemCategories = [] } = useQuery<any[]>({
+    queryKey: ["masterItemCategories", "all"],
+    queryFn: async () => {
+      const res = await apiClient.get("/master/item-categories");
       return res.data?.data || [];
     },
     enabled: activeTab === "master",
@@ -2245,6 +2256,32 @@ export default function ConfigurationPage() {
 
             <button
               type="button"
+              onClick={() => setMasterSubTab("itemCategories")}
+              className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition ${
+                masterSubTab === "itemCategories"
+                  ? "border-indigo-600 bg-indigo-50/70 shadow-xs dark:border-indigo-500 dark:bg-indigo-950/30"
+                  : "border-gray-200 bg-white hover:border-gray-300 dark:border-gray-800 dark:bg-gray-900"
+              }`}
+            >
+              <div
+                className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                  masterSubTab === "itemCategories"
+                    ? "bg-indigo-600 text-white"
+                    : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                }`}
+              >
+                <Box className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-xs font-bold text-gray-900 dark:text-white">
+                  Kategori Item & Jasa
+                </h3>
+                <p className="text-[11px] text-gray-500">{masterItemCategories.length} Kategori Katalog</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setMasterSubTab("timesheet")}
               className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition ${
                 masterSubTab === "timesheet"
@@ -2885,6 +2922,13 @@ export default function ConfigurationPage() {
           {/* ======================================================== */}
           {masterSubTab === "clients" && (
             <MasterClientsManager />
+          )}
+
+          {/* ======================================================== */}
+          {/* SUBTAB 0C: MASTER DATA KATEGORI ITEM JASA & PRODUK */}
+          {/* ======================================================== */}
+          {masterSubTab === "itemCategories" && (
+            <MasterItemCategoriesManager />
           )}
 
           {/* ======================================================== */}

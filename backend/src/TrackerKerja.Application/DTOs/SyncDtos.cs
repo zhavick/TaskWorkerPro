@@ -503,6 +503,21 @@ public record MasterInvoiceItemSyncDto
     public DateTimeOffset UpdatedAt { get; init; }
 }
 
+public record MasterItemCategorySyncDto
+{
+    public int Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string Code { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public string Color { get; init; } = "#6366F1";
+    public string Icon { get; init; } = "tag";
+    public int OrderIndex { get; init; }
+    public bool IsActive { get; init; } = true;
+    public int? CompanyId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
+}
+
 public record TimesheetPeriodSyncDto
 {
     public int Id { get; init; }
@@ -597,6 +612,7 @@ public record SyncDatabaseData
     public List<InvoiceItemSyncDto> InvoiceItems { get; init; } = new();
     public List<InvoicePaymentSyncDto> InvoicePayments { get; init; } = new();
     public List<MasterInvoiceItemSyncDto> MasterInvoiceItems { get; init; } = new();
+    public List<MasterItemCategorySyncDto> MasterItemCategories { get; init; } = new();
     public List<TimesheetPeriodSyncDto> TimesheetPeriods { get; init; } = new();
     public List<CompanyTimesheetConfigSyncDto> CompanyTimesheetConfigs { get; init; } = new();
     public List<HolidaySyncDto> Holidays { get; init; } = new();

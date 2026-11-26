@@ -57,6 +57,7 @@ public class AppDbContext : DbContext
     public DbSet<InvoicePayment> InvoicePayments => Set<InvoicePayment>();
     public DbSet<CompanyDocument> Documents => Set<CompanyDocument>();
     public DbSet<MasterInvoiceItem> MasterInvoiceItems => Set<MasterInvoiceItem>();
+    public DbSet<MasterItemCategory> MasterItemCategories => Set<MasterItemCategory>();
     public DbSet<UserMessage> Messages => Set<UserMessage>();
 
     public int? CurrentCompanyId => _tenantService?.CompanyId;
@@ -388,6 +389,10 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<MasterInvoiceItem>().ToTable("master_invoice_items");
         modelBuilder.Entity<MasterInvoiceItem>().HasQueryFilter(it =>
             IsCurrentUserSuperAdmin || CurrentCompanyId == null || it.CompanyId == CurrentCompanyId);
+
+        modelBuilder.Entity<MasterItemCategory>().ToTable("master_item_categories");
+        modelBuilder.Entity<MasterItemCategory>().HasQueryFilter(c =>
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || c.CompanyId == null || c.CompanyId == CurrentCompanyId);
 
         modelBuilder.Entity<UserMessage>().ToTable("user_messages");
         modelBuilder.Entity<UserMessage>()

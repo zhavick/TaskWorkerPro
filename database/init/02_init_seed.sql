@@ -111,6 +111,18 @@ INSERT INTO categories (id, name, color, description) VALUES
 (5, 'Documentation', '#8B5CF6', 'Dokumentasi teknis, user manual, dan SOP')
 ON CONFLICT (id) DO NOTHING;
 
+-- 7b. Master Data Kategori Item Jasa & Produk
+INSERT INTO master_item_categories (id, name, code, color, icon, order_index, description, is_active, company_id) VALUES
+(1, 'Jasa Pengembangan', 'DEV', '#3B82F6', 'code', 1, 'Pengembangan aplikasi, website, modul sistem, dan integrasi API.', true, NULL),
+(2, 'Desain & Kreatif', 'DESIGN', '#EC4899', 'palette', 2, 'Desain UI/UX, prototipe figma, ilustrasi grafis, dan aset media visual.', true, NULL),
+(3, 'Quality Assurance', 'QA', '#10B981', 'check-circle', 3, 'Pengujian fungsional, performa, otomatisasi QA, dan security audit.', true, NULL),
+(4, 'Pemeliharaan & SLA', 'MAINT', '#F59E0B', 'wrench', 4, 'Dukungan operasional berkelanjutan, pemeliharaan bugfix, dan SLA server berkala.', true, NULL),
+(5, 'Produk & Lisensi', 'PROD', '#8B5CF6', 'box', 5, 'Lisensi software, paket produk jadi, dan langganan sistem.', true, NULL),
+(6, 'Konsultasi IT', 'CONSULT', '#06B6D4', 'lightbulb', 6, 'Konsultasi arsitektur sistem, audit teknologi, dan advis teknis.', true, NULL),
+(7, 'Cloud & Infrastruktur', 'CLOUD', '#6366F1', 'cloud', 7, 'Penyewaan server hosting, cloud VPS, domain, dan infrastruktur devops.', true, NULL),
+(8, 'Lainnya', 'OTHER', '#64748B', 'tag', 8, 'Kategori umum operasional atau jasa lain-lain.', true, NULL)
+ON CONFLICT (id) DO NOTHING;
+
 -- 8. Pengaturan Sistem Global 4-Tab (Default Settings)
 INSERT INTO system_settings (key, value, description) VALUES
 ('App:PublicBaseUrl', 'http://localhost:3000', 'URL publik aplikasi frontend Next.js'),
@@ -190,6 +202,7 @@ SELECT setval('master_priorities_id_seq', (SELECT COALESCE(MAX(id), 1) FROM mast
 SELECT setval('master_statuses_id_seq', (SELECT COALESCE(MAX(id), 1) FROM master_statuses));
 SELECT setval('master_milestones_id_seq', (SELECT COALESCE(MAX(id), 1) FROM master_milestones));
 SELECT setval('categories_id_seq', (SELECT COALESCE(MAX(id), 1) FROM categories));
+SELECT setval('master_item_categories_id_seq', (SELECT COALESCE(MAX(id), 1) FROM master_item_categories));
 SELECT setval('email_templates_id_seq', (SELECT COALESCE(MAX(id), 1) FROM email_templates));
 SELECT setval('master_badges_id_seq', (SELECT COALESCE(MAX(id), 1) FROM master_badges));
 SELECT setval('reward_items_id_seq', (SELECT COALESCE(MAX(id), 1) FROM reward_items));

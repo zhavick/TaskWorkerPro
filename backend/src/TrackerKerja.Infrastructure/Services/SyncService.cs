@@ -1214,6 +1214,22 @@ public class SyncService : ISyncService
                 UpdatedAt = mi.UpdatedAt
             }).ToListAsync();
 
+        var masterItemCategories = await _context.MasterItemCategories.IgnoreQueryFilters()
+            .Select(c => new MasterItemCategorySyncDto
+            {
+                Id = c.Id,
+                Name = c.Name,
+                Code = c.Code,
+                Description = c.Description,
+                Color = c.Color,
+                Icon = c.Icon,
+                OrderIndex = c.OrderIndex,
+                IsActive = c.IsActive,
+                CompanyId = c.CompanyId,
+                CreatedAt = c.CreatedAt,
+                UpdatedAt = c.UpdatedAt
+            }).ToListAsync();
+
         var timesheetPeriods = await _context.TimesheetPeriods.IgnoreQueryFilters()
             .Select(tp => new TimesheetPeriodSyncDto
             {
@@ -1296,6 +1312,7 @@ public class SyncService : ISyncService
             InvoiceItems = invoiceItems,
             InvoicePayments = invoicePayments,
             MasterInvoiceItems = masterInvoiceItems,
+            MasterItemCategories = masterItemCategories,
             TimesheetPeriods = timesheetPeriods,
             CompanyTimesheetConfigs = companyTimesheetConfigs,
             Holidays = holidays
@@ -1308,7 +1325,7 @@ public class SyncService : ISyncService
                           projects.Count + tasks.Count + sessions.Count + attendances.Count +
                           notes.Count + attachments.Count + documents.Count + messages.Count +
                           issueTickets.Count + issueTicketComments.Count + invoices.Count + invoiceItems.Count +
-                          masterInvoiceItems.Count + timesheetPeriods.Count + companyTimesheetConfigs.Count + holidays.Count;
+                          masterInvoiceItems.Count + masterItemCategories.Count + timesheetPeriods.Count + companyTimesheetConfigs.Count + holidays.Count;
 
         string? filesZipBase64 = null;
         if (includeFiles)
@@ -4085,6 +4102,57 @@ public class SyncService : ISyncService
                         IsActive = mi.IsActive,
                         CreatedAt = mi.CreatedAt != default ? mi.CreatedAt : DateTimeOffset.UtcNow,
                         UpdatedAt = mi.UpdatedAt != default ? mi.UpdatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        // 16a-2. Merge MasterItemCategories (Kategori Item Jasa & Produk)
+        if (data.MasterItemCategories != null && data.MasterItemCategories.Count > 0)
+        {
+            foreach (var cat in data.MasterItemCategories)
+            {
+                int? resolvedCompId = null;
+                if (cat.CompanyId.HasValue)
+                {
+                    resolvedCompId = companyIdLookup.TryGetValue(cat.CompanyId.Value, out var cid) ? cid : cat.CompanyId.Value;
+                    if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompId.Value))
+                    {
+                        resolvedCompId = defaultCompanyId;
+                    }
+                }
+
+                var existing = await _context.MasterItemCategories.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == cat.Id || (!string.IsNullOrEmpty(cat.Name) && x.Name.ToLower() == cat.Name.ToLower() && x.CompanyId == resolvedCompId));
+                if (existing != null)
+                {
+                    existing.Name = cat.Name;
+                    existing.Code = cat.Code;
+                    existing.Description = cat.Description;
+                    existing.Color = cat.Color;
+                    existing.Icon = cat.Icon;
+                    existing.OrderIndex = cat.OrderIndex;
+                    existing.IsActive = cat.IsActive;
+                    existing.CompanyId = resolvedCompId;
+                    existing.UpdatedAt = cat.UpdatedAt != default ? cat.UpdatedAt : DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    _context.MasterItemCategories.Add(new MasterItemCategory
+                    {
+                        Id = cat.Id,
+                        Name = cat.Name,
+                        Code = cat.Code,
+                        Description = cat.Description,
+                        Color = cat.Color,
+                        Icon = cat.Icon,
+                        OrderIndex = cat.OrderIndex,
+                        IsActive = cat.IsActive,
+                        CompanyId = resolvedCompId,
+                        CreatedAt = cat.CreatedAt != default ? cat.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = cat.UpdatedAt != default ? cat.UpdatedAt : DateTimeOffset.UtcNow
                     });
                 }
                 totalMerged++;

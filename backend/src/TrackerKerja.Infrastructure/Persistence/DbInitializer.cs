@@ -181,6 +181,22 @@ public static class DbInitializer
                     );
                     CREATE INDEX IF NOT EXISTS ix_user_notifications_user_id ON user_notifications(user_id);
                     CREATE INDEX IF NOT EXISTS ix_user_notifications_created_at ON user_notifications(created_at DESC);
+
+                    CREATE TABLE IF NOT EXISTS master_item_categories (
+                        id SERIAL PRIMARY KEY,
+                        name VARCHAR(150) NOT NULL,
+                        code VARCHAR(50) NOT NULL DEFAULT '',
+                        description TEXT,
+                        color VARCHAR(50) NOT NULL DEFAULT '#6366F1',
+                        icon VARCHAR(50) NOT NULL DEFAULT 'tag',
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
+                    CREATE INDEX IF NOT EXISTS ix_master_item_categories_name ON master_item_categories(name);
                 ");
             }
             catch
@@ -1012,6 +1028,29 @@ public static class DbInitializer
                 }
 
                 context.Clients.AddRange(defaultClients);
+                await context.SaveChangesAsync();
+            }
+        }
+        catch { }
+
+        // 8c. Pastikan Master Kategori Item Jasa & Produk
+        try
+        {
+            if (!await context.MasterItemCategories.IgnoreQueryFilters().AnyAsync())
+            {
+                var defaultItemCategories = new List<MasterItemCategory>
+                {
+                    new MasterItemCategory { Name = "Jasa Pengembangan", Code = "DEV", Color = "#3B82F6", Icon = "code", Description = "Pengembangan aplikasi, website, modul sistem, dan integrasi API.", OrderIndex = 1, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Desain & Kreatif", Code = "DESIGN", Color = "#EC4899", Icon = "palette", Description = "Desain UI/UX, prototipe figma, ilustrasi grafis, dan aset media visual.", OrderIndex = 2, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Quality Assurance", Code = "QA", Color = "#10B981", Icon = "check-circle", Description = "Pengujian fungsional, performa, otomatisasi QA, dan security audit.", OrderIndex = 3, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Pemeliharaan & SLA", Code = "MAINT", Color = "#F59E0B", Icon = "wrench", Description = "Dukungan operasional berkelanjutan, pemeliharaan bugfix, dan SLA server berkala.", OrderIndex = 4, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Produk & Lisensi", Code = "PROD", Color = "#8B5CF6", Icon = "box", Description = "Lisensi software, paket produk jadi, dan langganan sistem.", OrderIndex = 5, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Konsultasi IT", Code = "CONSULT", Color = "#06B6D4", Icon = "lightbulb", Description = "Konsultasi arsitektur sistem, audit teknologi, dan advis teknis.", OrderIndex = 6, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Cloud & Infrastruktur", Code = "CLOUD", Color = "#6366F1", Icon = "cloud", Description = "Penyewaan server hosting, cloud VPS, domain, dan infrastruktur devops.", OrderIndex = 7, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Lainnya", Code = "OTHER", Color = "#64748B", Icon = "tag", Description = "Kategori umum operasional atau jasa lain-lain.", OrderIndex = 8, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow }
+                };
+
+                context.MasterItemCategories.AddRange(defaultItemCategories);
                 await context.SaveChangesAsync();
             }
         }

@@ -1028,8 +1028,14 @@ Modul penagihan profesional terintegrasi untuk kebutuhan administrasi keuangan p
   - Jika nama perusahaan yang akan ditagihkan belum terdaftar dalam master data, operator dapat mengeklik tombol tersebut untuk memunculkan modal pembuatan perusahaan baru secara instan di tempat (*in-place modal*).
   - Data perusahaan baru langsung tersimpan ke basis data dan otomatis terpilih pada invoice yang sedang dibuat tanpa kehilangan data formulir yang sudah diisi.
   - Perusahaan yang baru dibentuk dapat dikelola lebih lanjut layaknya entitas penuh di dalam aplikasi (menambahkan anggota tim, proyek, dan kontak PIC).
-- **5.26.3 Master Katalog Item Tagihan & Jasa (`MasterInvoiceItems`)**:
+- **5.26.3 Master Katalog Item Tagihan & Jasa (`MasterInvoiceItems`) & Kategori Terpusat (`MasterItemCategories`)**:
   - Pengelolaan katalog standar jasa dan produk penagihan: Kode Item, Nama Item/Jasa, Deskripsi, Satuan (Jam, Hari, Bulan, Paket), dan Harga Satuan Standar.
+  - **Kategori Item Jasa sebagai Master Data (`MasterItemCategories`)**:
+    - Kategori item jasa dan produk yang sebelumnya bertipe teks statis kini telah diintegrasikan menjadi entitas Master Data tersendiri.
+    - Dikonfigurasikan langsung melalui menu **Konfigurasi Sistem > Master Data & SDLC > Subtab Kategori Item & Jasa**.
+    - Dilengkapi atribut Nama Kategori, Kode Singkat, Palet Warna Hex, Ikon Grafis, Urutan Tampilan (*OrderIndex*), Cakupan Kepemilikan (Global untuk semua perusahaan atau spesifik perusahaan tertentu), dan Status Aktif.
+    - Pada halaman Katalog Item Jasa (`/invoices/items`), opsi dropdown kategori terhubung secara dinamis dengan data master ini, dan setiap baris item menampilkan badge warna serta ikon sesuai konfigurasi master.
+    - Proteksi integritas relasi: Kategori yang masih terikat dengan item katalog aktif tidak dapat dihapus sembarangan dan sistem memberikan saran penonaktifan (*soft-deactivation*).
   - Operator dapat memilih item dari katalog atau mengetik rincian kustom dengan kalkulasi subtotal, diskon, PPN (Pajak), dan total otomatis.
 - **5.26.4 Dokumen Cetak & Ekspor PDF Standar A4 Profesional**:
   - Halaman khusus `/invoices/[id]/pdf` serta dialog modal pratinjau PDF interaktif.
