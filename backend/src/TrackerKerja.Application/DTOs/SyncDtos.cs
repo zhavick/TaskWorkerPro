@@ -17,6 +17,9 @@ public record SyncPingResponse
     public int TotalSessions { get; init; }
     public int TotalAttendances { get; init; }
     public int TotalBadges { get; init; }
+    public int TotalInvoices { get; init; }
+    public int TotalDocuments { get; init; }
+    public int TotalMessages { get; init; }
     public long TotalUploadsSizeBytes { get; init; }
     public bool Ready { get; init; } = true;
     public long ResponseLatencyMs { get; init; }
@@ -36,6 +39,7 @@ public record SyncPullRequest
     public string ApiKey { get; init; } = string.Empty;
     public bool IncludeFiles { get; init; } = true;
     public bool AllowUntrustedSsl { get; init; } = false;
+    public bool CleanBeforeSync { get; init; } = false;
 }
 
 public record SyncManifest
@@ -432,6 +436,9 @@ public record InvoiceSyncDto
     public string? Notes { get; init; }
     public string? CreatedByUserId { get; init; }
     public DateTimeOffset? PaidAt { get; init; }
+    public string? PaymentMethod { get; init; }
+    public string? PaymentProofUrl { get; init; }
+    public string? PaymentNotes { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; init; }
 }
@@ -444,6 +451,41 @@ public record InvoiceItemSyncDto
     public decimal Quantity { get; init; } = 1.00m;
     public decimal UnitPrice { get; init; }
     public decimal Amount { get; init; }
+}
+
+public record InvoicePaymentSyncDto
+{
+    public int Id { get; init; }
+    public int? InvoiceId { get; init; }
+    public int? ClientId { get; init; }
+    public string ClientName { get; init; } = string.Empty;
+    public int CompanyId { get; init; }
+    public DateTimeOffset PaymentDate { get; init; }
+    public string PaymentMethod { get; init; } = "CASH";
+    public decimal Amount { get; init; }
+    public string? Notes { get; init; }
+    public string? PaymentProofUrl { get; init; }
+    public string? CreatedByUserId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
+}
+
+public record UserMessageSyncDto
+{
+    public int Id { get; init; }
+    public string SenderId { get; init; } = string.Empty;
+    public string ReceiverId { get; init; } = string.Empty;
+    public int? SenderCompanyId { get; init; }
+    public int? ReceiverCompanyId { get; init; }
+    public string Subject { get; init; } = string.Empty;
+    public string Content { get; init; } = string.Empty;
+    public string? AttachmentUrl { get; init; }
+    public string? AttachmentFileName { get; init; }
+    public long? AttachmentFileSize { get; init; }
+    public string? AttachmentContentType { get; init; }
+    public bool IsRead { get; init; }
+    public DateTimeOffset? ReadAt { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
 }
 
 public record MasterInvoiceItemSyncDto
@@ -548,10 +590,12 @@ public record SyncDatabaseData
     public List<WorkNoteSyncDto> Notes { get; init; } = new();
     public List<NoteAttachmentSyncDto> NoteAttachments { get; init; } = new();
     public List<CompanyDocumentSyncDto> Documents { get; init; } = new();
+    public List<UserMessageSyncDto> Messages { get; init; } = new();
     public List<IssueTicketSyncDto> IssueTickets { get; init; } = new();
     public List<IssueTicketCommentSyncDto> IssueTicketComments { get; init; } = new();
     public List<InvoiceSyncDto> Invoices { get; init; } = new();
     public List<InvoiceItemSyncDto> InvoiceItems { get; init; } = new();
+    public List<InvoicePaymentSyncDto> InvoicePayments { get; init; } = new();
     public List<MasterInvoiceItemSyncDto> MasterInvoiceItems { get; init; } = new();
     public List<TimesheetPeriodSyncDto> TimesheetPeriods { get; init; } = new();
     public List<CompanyTimesheetConfigSyncDto> CompanyTimesheetConfigs { get; init; } = new();

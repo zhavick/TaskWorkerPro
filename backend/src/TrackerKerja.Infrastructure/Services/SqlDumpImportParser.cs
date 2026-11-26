@@ -140,7 +140,7 @@ public static class SqlDumpImportParser
         "dailycheckins", "rewarditems", "rewardclaims", "emailtemplates", "systemsettings",
         "announcements", "projects", "tasks", "sessions", "attendances", "notes", "noteattachments",
         "documents", "companydocuments", "issuetickets", "issueticketcomments",
-        "invoices", "invoiceitems", "masterinvoiceitems", "timesheetperiods",
+        "invoices", "invoiceitems", "masterinvoiceitems", "usermessages", "timesheetperiods",
         "companytimesheetconfigs", "holidays"
     };
 
@@ -1017,6 +1017,9 @@ public static class SqlDumpImportParser
                 Notes = r.Str("Notes"),
                 CreatedByUserId = r.Str("CreatedByUserId"),
                 PaidAt = r.Date("PaidAt"),
+                PaymentMethod = r.Str("PaymentMethod", "PaymentVia"),
+                PaymentProofUrl = r.Str("PaymentProofUrl", "ProofUrl", "PaymentProof"),
+                PaymentNotes = r.Str("PaymentNotes", "PaymentNote"),
                 CreatedAt = r.Date("CreatedAt") ?? now,
                 UpdatedAt = r.Date("UpdatedAt") ?? now
             });
@@ -1062,6 +1065,35 @@ public static class SqlDumpImportParser
                 UpdatedAt = r.Date("UpdatedAt") ?? now
             });
             Count("MasterInvoiceItems", 1);
+        }
+
+        // User Messages (Pesan / Chat)
+        foreach (var r in Rows("usermessages").Concat(Rows("user_messages")).Concat(Rows("messages")))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            var senderId = r.Str("SenderId");
+            var receiverId = r.Str("ReceiverId");
+            if (string.IsNullOrEmpty(senderId) || string.IsNullOrEmpty(receiverId)) continue;
+
+            d.Messages.Add(new UserMessageSyncDto
+            {
+                Id = id.Value,
+                SenderId = senderId,
+                ReceiverId = receiverId,
+                SenderCompanyId = r.IntN("SenderCompanyId"),
+                ReceiverCompanyId = r.IntN("ReceiverCompanyId"),
+                Subject = r.Str("Subject") ?? "(Tanpa Subjek)",
+                Content = r.Str("Content") ?? string.Empty,
+                AttachmentUrl = r.Str("AttachmentUrl"),
+                AttachmentFileName = r.Str("AttachmentFileName"),
+                AttachmentFileSize = r.LongN("AttachmentFileSize"),
+                AttachmentContentType = r.Str("AttachmentContentType"),
+                IsRead = r.Bool(false, "IsRead"),
+                ReadAt = r.Date("ReadAt"),
+                CreatedAt = r.Date("CreatedAt") ?? now
+            });
+            Count("UserMessages", 1);
         }
 
         // Timesheet Periods, Configs, Holidays

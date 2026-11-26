@@ -12,10 +12,15 @@ INSERT INTO asp_net_roles (id, name, normalized_name, concurrency_stamp) VALUES
 ('r-member', 'Member', 'MEMBER', gen_random_uuid()::text)
 ON CONFLICT (id) DO NOTHING;
 
--- 2. Perusahaan Default (HQ Tenant)
-INSERT INTO companies (id, name, code, description, address, contact_email) VALUES
-(1, 'Wahana Central Holding', 'WCH', 'Headquarter Enterprise Organization', 'Jakarta, Indonesia', 'admin@trackerkerja.local')
-ON CONFLICT (id) DO NOTHING;
+-- 2. Perusahaan Default MaktabIT (HQ Tenant)
+INSERT INTO companies (id, name, code, description, address, contact_email, enable_invoicing, enable_ticketing, enable_dms) VALUES
+(4, 'MaktabIT Technology', 'MAKTABIT', 'Technology & IT Solutions Provider', 'Jl. Kampung Melayu Kecil II No. 2 Rt 01/10, Bukit Duri, Tebet', 'zhavick@gmail.com', true, true, true)
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    code = EXCLUDED.code,
+    description = EXCLUDED.description,
+    address = EXCLUDED.address,
+    contact_email = EXCLUDED.contact_email;
 
 -- 3. Akun Administrator Bawaan (Password: AdminSecurePassword2026!)
 -- Hash PBKDF2 Identity kompatibel atau temporary seeder
@@ -37,10 +42,10 @@ INSERT INTO asp_net_users (
     'Super Administrator',
     'Lead Systems Architect',
     '#6366F1',
-    1,
+    4,
     true,
     CURRENT_TIMESTAMP
-) ON CONFLICT (id) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_approved = true;
+) ON CONFLICT (id) DO UPDATE SET password_hash = EXCLUDED.password_hash, company_id = 4, is_approved = true;
 
 -- 3b. Akun Administrator Tambahan (admin@trackerkerja.com, Password: AdminSecure@2026!!)
 INSERT INTO asp_net_users (
@@ -61,10 +66,10 @@ INSERT INTO asp_net_users (
     'Administrator TrackerKerja',
     'System Administrator',
     '#4F46E5',
-    1,
+    4,
     true,
     CURRENT_TIMESTAMP
-) ON CONFLICT (id) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_approved = true;
+) ON CONFLICT (id) DO UPDATE SET password_hash = EXCLUDED.password_hash, company_id = 4, is_approved = true;
 
 -- Assign Admin Role
 INSERT INTO asp_net_user_roles (user_id, role_id) VALUES
@@ -167,10 +172,10 @@ ON CONFLICT (id) DO NOTHING;
 
 -- 11b. Master Data Clients Awal
 INSERT INTO clients (id, name, code, email, phone, contact_person, address, tax_id, notes, is_active, company_id, source_company_id) VALUES
-(1, 'PT Tugu Pratama Indonesia Tbk (Tugu Insurance)', 'TUGU', 'finance@tugu.com', '021-52961777', 'Divisi IT & Finance Settlement', 'Wisma Tugu I, Jl. H.R. Rasuna Said Kav. C8-9, Kuningan, Jakarta Selatan', '01.308.524.6-093.000', 'Klien utama proyek TCES & TICS Settlement', true, 1, NULL),
-(2, 'PT Sinar Mandiri Korporindo', 'SMK', 'finance@sinarmandiri.co.id', '021-29881100', 'Budi Hartono (VP Finance)', 'Menara Sudirman Lt. 18, Jl. Jend. Sudirman Kav. 60, Jakarta Selatan', '02.419.882.1-077.000', 'Klien korporat implementasi ERP & modul penagihan', true, 1, NULL),
-(3, 'Wahana Central Holding', 'CL-WCH', 'admin@trackerkerja.local', '021-5550100', 'Corporate Secretariat', 'Jakarta, Indonesia', NULL, 'Diambil dari Master Perusahaan', true, 1, 1)
-ON CONFLICT (id) DO NOTHING;
+(1, 'PT Tugu Pratama Indonesia Tbk (Tugu Insurance)', 'TUGU', 'finance@tugu.com', '021-52961777', 'Divisi IT & Finance Settlement', 'Wisma Tugu I, Jl. H.R. Rasuna Said Kav. C8-9, Kuningan, Jakarta Selatan', '01.308.524.6-093.000', 'Klien utama proyek TCES & TICS Settlement', true, 4, NULL),
+(2, 'PT Sinar Mandiri Korporindo', 'SMK', 'finance@sinarmandiri.co.id', '021-29881100', 'Budi Hartono (VP Finance)', 'Menara Sudirman Lt. 18, Jl. Jend. Sudirman Kav. 60, Jakarta Selatan', '02.419.882.1-077.000', 'Klien korporat implementasi ERP & modul penagihan', true, 4, NULL),
+(3, 'MaktabIT Technology', 'CL-MAKTABIT', 'zhavick@gmail.com', '021-5550100', 'Corporate Secretariat', 'Jl. Kampung Melayu Kecil II No. 2 Rt 01/10, Bukit Duri, Tebet', NULL, 'Diambil dari Master Perusahaan', true, 4, 4)
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, code = EXCLUDED.code, company_id = EXCLUDED.company_id, source_company_id = EXCLUDED.source_company_id;
 
 -- 12. Sinkronisasi Sequence SERIAL setelah insert ID eksplisit
 SELECT setval('companies_id_seq', (SELECT COALESCE(MAX(id), 1) FROM companies));

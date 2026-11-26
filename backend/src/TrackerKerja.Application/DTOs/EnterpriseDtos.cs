@@ -129,6 +129,45 @@ public class RecordInvoicePaymentRequest
     public string? PaymentNotes { get; set; }
 }
 
+public class CreateInvoicePaymentRecordRequest
+{
+    public DateTimeOffset? PaymentDate { get; set; }
+    public int? ClientId { get; set; }
+    public string ClientName { get; set; } = string.Empty;
+    public int? InvoiceId { get; set; }
+    public string PaymentMethod { get; set; } = "CASH"; // CASH, BANK TRANSFER, CREDIT, OTHERS
+    public decimal Amount { get; set; }
+    public string? Notes { get; set; }
+    public int? CompanyId { get; set; }
+}
+
+public record PaymentRecordDto(
+    int Id,
+    int? InvoiceId,
+    string? InvoiceNumber,
+    int? ClientId,
+    string ClientName,
+    int CompanyId,
+    string? CompanyName,
+    DateTimeOffset PaymentDate,
+    string PaymentMethod,
+    decimal Amount,
+    string? Notes,
+    string? PaymentProofUrl,
+    string? CreatedByUserId,
+    string? CreatedByUserName,
+    DateTimeOffset CreatedAt
+);
+
+public record PaymentSummaryDto(
+    decimal TotalAmount,
+    int TotalTransactions,
+    decimal TotalCash,
+    decimal TotalBankTransfer,
+    decimal TotalCredit,
+    decimal TotalOthers
+);
+
 public record CreateInvoiceItemRequest(
     string Description,
     decimal Quantity,

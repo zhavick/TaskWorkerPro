@@ -54,15 +54,15 @@ public class DbInitializerAutoSeedSeedTests
             Assert.NotEqual(DayOfWeek.Saturday, att.Date.DayOfWeek);
             Assert.NotEqual(DayOfWeek.Sunday, att.Date.DayOfWeek);
 
-            // ClockIn must be between 07:30 and 08:30 (time of day)
+            // ClockIn must be between 07:30 and 08:30 (time of day WIB)
             Assert.NotNull(att.ClockIn);
-            var inTime = att.ClockIn.Value.TimeOfDay;
+            var inTime = att.ClockIn.Value.ToOffset(TimeSpan.FromHours(7)).TimeOfDay;
             Assert.True(inTime >= new TimeSpan(7, 30, 0) && inTime <= new TimeSpan(8, 30, 59),
                 $"ClockIn {inTime} outside 07:30 - 08:30");
 
-            // ClockOut must be between 17:00 and 17:55 (time of day)
+            // ClockOut must be between 17:00 and 17:55 (time of day WIB)
             Assert.NotNull(att.ClockOut);
-            var outTime = att.ClockOut.Value.TimeOfDay;
+            var outTime = att.ClockOut.Value.ToOffset(TimeSpan.FromHours(7)).TimeOfDay;
             Assert.True(outTime >= new TimeSpan(17, 0, 0) && outTime <= new TimeSpan(17, 55, 59),
                 $"ClockOut {outTime} outside 17:00 - 17:55");
 

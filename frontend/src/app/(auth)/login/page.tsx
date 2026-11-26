@@ -49,6 +49,10 @@ function LoginForm() {
   const [isCompanyDropdownOpen, setIsCompanyDropdownOpen] = useState(false);
   const [loadingCompanies, setLoadingCompanies] = useState(false);
 
+  // Custom login illustration state (Lottie or Image)
+  const [illustrationUrl, setIllustrationUrl] = useState<string>("");
+  const [illustrationType, setIllustrationType] = useState<string>("default");
+
   // Banner status from query params
   const [sessionBanner, setSessionBanner] = useState<{
     type: "info" | "warning" | "error" | "success";
@@ -106,6 +110,27 @@ function LoginForm() {
       }
     };
     fetchCompanies();
+
+    // 3. Fetch system settings for custom login illustration (Lottie or Image)
+    const fetchIllustrationSettings = async () => {
+      try {
+        const res = await apiClient.get("/settings");
+        const list = res.data?.data;
+        if (Array.isArray(list)) {
+          const urlSetting = list.find((s: any) => s.key === "LoginIllustrationUrl");
+          const typeSetting = list.find((s: any) => s.key === "LoginIllustrationType");
+          if (urlSetting?.value) {
+            setIllustrationUrl(urlSetting.value);
+          }
+          if (typeSetting?.value) {
+            setIllustrationType(typeSetting.value);
+          }
+        }
+      } catch (err) {
+        // Fallback silently to default
+      }
+    };
+    fetchIllustrationSettings();
   }, [searchParams]);
 
   const filteredCompanies = companies.filter((c) =>
@@ -176,10 +201,14 @@ function LoginForm() {
             Platform all-in-one untuk pelacakan multi-timer, manajemen kanban interaktif, presensi kerja mandiri, dan gamifikasi reward.
           </p>
 
-          {/* Interactive Lottie Animation */}
+          {/* Interactive Lottie Animation or Custom Image Media */}
           <div className="relative my-6 flex justify-center">
-            <div className="relative h-64 w-64 overflow-hidden rounded-3xl border border-indigo-100/60 bg-gradient-to-tr from-white/90 via-indigo-50/40 to-purple-50/30 p-2 shadow-xl shadow-indigo-500/10 backdrop-blur-xs dark:border-indigo-900/40 dark:bg-gray-900/80 dark:shadow-none">
-              <LottiePlayer className="h-full w-full" />
+            <div className="relative h-64 w-64 overflow-hidden rounded-3xl border border-indigo-100/60 bg-gradient-to-tr from-white/90 via-indigo-50/40 to-purple-50/30 p-2 shadow-xl shadow-indigo-500/10 backdrop-blur-xs dark:border-indigo-900/40 dark:bg-gray-900/80 dark:shadow-none flex items-center justify-center">
+              <LottiePlayer
+                className="h-full w-full"
+                mediaUrl={illustrationUrl}
+                mediaType={illustrationType}
+              />
             </div>
           </div>
 

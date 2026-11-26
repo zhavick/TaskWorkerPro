@@ -116,6 +116,7 @@ export const NAV_DATA = [
         icon: <Receipt className="h-5 w-5" />,
         items: [
           { title: "Daftar Tagihan", url: "/invoices" },
+          { title: "Pembayaran / Payment", url: "/invoices/payments" },
           { title: "Rincian Item Jasa & Produk", url: "/invoices/items" },
         ],
       },

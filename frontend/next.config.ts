@@ -5,6 +5,13 @@ const backendUrl = process.env.BACKEND_URL || "http://localhost:5010";
 const nextConfig: NextConfig = {
   output: "standalone",
   allowedDevOrigins: ["192.168.0.117"],
+  experimental: {
+    proxyClientMaxBodySize: "500mb",
+    proxyTimeout: 300_000,
+    serverActions: {
+      bodySizeLimit: "500mb",
+    },
+  },
   async redirects() {
     return [
       {

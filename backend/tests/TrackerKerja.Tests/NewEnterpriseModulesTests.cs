@@ -351,6 +351,125 @@ public class NewEnterpriseModulesTests : IDisposable
     }
 
     [Fact]
+    public async Task CreatePayment_WithModuleForm_ShouldRecordPaymentAndMarkInvoicePaid()
+    {
+        var inv = new Invoice
+        {
+            InvoiceNumber = "INV-MOD-001",
+            CompanyId = 1,
+            ClientName = "PT Pelanggan Maju",
+            SubTotal = 15000000,
+            TotalAmount = 16650000,
+            Status = InvoiceStatus.Sent,
+            CreatedByUserId = "usr-pm"
+        };
+        _context.Invoices.Add(inv);
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+
+        var payDate = DateTimeOffset.UtcNow;
+        var req = new CreateInvoicePaymentRecordRequest
+        {
+            PaymentDate = payDate,
+            ClientName = "PT Pelanggan Maju",
+            InvoiceId = inv.Id,
+            PaymentMethod = "BANK TRANSFER",
+            Amount = 16650000m,
+            Notes = "Pembayaran lunas via Mandiri Corporate",
+            CompanyId = 1
+        };
+
+        var result = await controller.CreatePayment(req) as OkObjectResult;
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(200);
+
+        // Check payment record in DB
+        var payment = await _context.InvoicePayments.FirstOrDefaultAsync(p => p.InvoiceId == inv.Id);
+        payment.Should().NotBeNull();
+        payment!.Amount.Should().Be(16650000m);
+        payment.PaymentMethod.Should().Be("BANK TRANSFER");
+        payment.ClientName.Should().Be("PT Pelanggan Maju");
+        payment.Notes.Should().Be("Pembayaran lunas via Mandiri Corporate");
+
+        // Check invoice marked as Paid
+        var updatedInv = await _context.Invoices.FindAsync(inv.Id);
+        updatedInv.Should().NotBeNull();
+        updatedInv!.Status.Should().Be(InvoiceStatus.Paid);
+        updatedInv.PaidAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task GetPayments_ShouldReturnPaymentRecordsAndSummary()
+    {
+        _context.InvoicePayments.AddRange(
+            new InvoicePayment { ClientName = "Client Alpha", CompanyId = 1, PaymentMethod = "CASH", Amount = 1000000, PaymentDate = DateTimeOffset.UtcNow },
+            new InvoicePayment { ClientName = "Client Beta", CompanyId = 1, PaymentMethod = "BANK TRANSFER", Amount = 5000000, PaymentDate = DateTimeOffset.UtcNow },
+            new InvoicePayment { ClientName = "Client Gamma", CompanyId = 1, PaymentMethod = "CREDIT", Amount = 2000000, PaymentDate = DateTimeOffset.UtcNow },
+            new InvoicePayment { ClientName = "Client Delta", CompanyId = 1, PaymentMethod = "OTHERS", Amount = 500000, PaymentDate = DateTimeOffset.UtcNow }
+        );
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+        var result = await controller.GetPayments() as OkObjectResult;
+
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(200);
+
+        var dataProp = result.Value!.GetType().GetProperty("data")!.GetValue(result.Value) as System.Collections.IEnumerable;
+        dataProp.Should().NotBeNull();
+
+        var summaryProp = result.Value!.GetType().GetProperty("summary")!.GetValue(result.Value) as PaymentSummaryDto;
+        summaryProp.Should().NotBeNull();
+        summaryProp!.TotalAmount.Should().Be(8500000m);
+        summaryProp.TotalTransactions.Should().Be(4);
+        summaryProp.TotalCash.Should().Be(1000000m);
+        summaryProp.TotalBankTransfer.Should().Be(5000000m);
+        summaryProp.TotalCredit.Should().Be(2000000m);
+        summaryProp.TotalOthers.Should().Be(500000m);
+    }
+
+    [Fact]
+    public async Task DeletePayment_ShouldRemovePaymentAndRevertInvoiceStatus()
+    {
+        var inv = new Invoice
+        {
+            InvoiceNumber = "INV-REV-001",
+            CompanyId = 1,
+            ClientName = "PT Revert Testing",
+            SubTotal = 3000000,
+            TotalAmount = 3330000,
+            Status = InvoiceStatus.Paid,
+            CreatedByUserId = "usr-pm"
+        };
+        _context.Invoices.Add(inv);
+        await _context.SaveChangesAsync();
+
+        var payment = new InvoicePayment
+        {
+            InvoiceId = inv.Id,
+            ClientName = "PT Revert Testing",
+            CompanyId = 1,
+            PaymentMethod = "CASH",
+            Amount = 3330000,
+            PaymentDate = DateTimeOffset.UtcNow
+        };
+        _context.InvoicePayments.Add(payment);
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+        var delResult = await controller.DeletePayment(payment.Id) as OkObjectResult;
+        delResult.Should().NotBeNull();
+
+        var inDb = await _context.InvoicePayments.FindAsync(payment.Id);
+        inDb.Should().BeNull();
+
+        var revertedInv = await _context.Invoices.FindAsync(inv.Id);
+        revertedInv.Should().NotBeNull();
+        revertedInv!.Status.Should().Be(InvoiceStatus.Sent);
+    }
+
+    [Fact]
     public async Task CreateCompany_WithNewProjectAndMember_ShouldCreateProjectAndAssignCrossCompanyTasks()
     {
         var controller = new CompaniesController(_context, _pmTenantService);

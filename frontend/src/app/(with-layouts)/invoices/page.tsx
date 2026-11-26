@@ -32,6 +32,7 @@ import {
   ExternalLink,
   X,
   FolderKanban,
+  Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/tailgrids/core/button";
@@ -183,7 +184,7 @@ export default function InvoicesPage() {
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentTargetInvoice, setPaymentTargetInvoice] = useState<any | null>(null);
   const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().split("T")[0]);
-  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "BANK TRANSFER" | "CREDIT">("BANK TRANSFER");
+  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "BANK TRANSFER" | "CREDIT" | "OTHERS">("BANK TRANSFER");
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
   const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
   const [paymentNotes, setPaymentNotes] = useState<string>("");
@@ -1108,6 +1109,16 @@ export default function InvoicesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link href="/invoices/payments">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-2 font-semibold text-gray-700 hover:text-emerald-600 dark:border-gray-700 dark:text-gray-200"
+            >
+              <Wallet className="h-4 w-4 text-emerald-600" />
+              Modul Pembayaran
+            </Button>
+          </Link>
           <Link href="/invoices/items">
             <Button
               variant="outline"
@@ -2530,6 +2541,7 @@ export default function InvoicesPage() {
                 <option value="CASH">CASH</option>
                 <option value="BANK TRANSFER">BANK TRANSFER</option>
                 <option value="CREDIT">CREDIT</option>
+                <option value="OTHERS">OTHERS</option>
               </select>
               <p className="text-[11px] text-gray-400 mt-1">Pilih metode instrumen pembayaran yang digunakan klien.</p>
             </div>

@@ -710,6 +710,39 @@ export function TimesheetTemplateManager() {
             </table>
           </div>
         </div>
+
+        {/* Card Action Footer */}
+        <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-gray-100 pt-4 dark:border-gray-800">
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Perubahan pengaturan template akan diterapkan pada berkas ekspor Excel periode cut-off.
+          </p>
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => resetDefaultMutation.mutate()}
+              disabled={resetDefaultMutation.isPending}
+              className="gap-1.5 text-xs text-gray-600 hover:bg-gray-50 dark:text-gray-300"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Reset ke Standar ELISTEC
+            </Button>
+            <Button
+              type="button"
+              onClick={() => saveConfigMutation.mutate()}
+              disabled={saveConfigMutation.isPending}
+              className="gap-1.5 bg-indigo-600 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+            >
+              {saveConfigMutation.isPending ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              Simpan Konfigurasi
+            </Button>
+          </div>
+        </div>
       </div>
 
       {/* Modal Tambah/Edit Periode */}

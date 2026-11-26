@@ -469,22 +469,127 @@ public static class DbInitializer
             catch { }
         }
 
-        // 1. Pastikan Perusahaan Default (HQ Tenant)
-        var company = await context.Companies.FirstOrDefaultAsync(c => c.Code == "WCH");
+        // 1. Pastikan Perusahaan Default MaktabIT (HQ Tenant)
+        var company = await context.Companies.FirstOrDefaultAsync(c => c.Code == "MAKTABIT" || c.Name.Contains("MaktabIT"));
         if (company == null)
         {
             company = new Company
             {
-                Name = "Wahana Central Holding",
-                Code = "WCH",
-                Description = "Headquarter Enterprise Organization",
-                Address = "Jakarta, Indonesia",
-                ContactEmail = "admin@trackerkerja.local",
+                Id = 4,
+                Name = "MaktabIT Technology",
+                Code = "MAKTABIT",
+                Description = "Technology & IT Solutions Provider",
+                Address = "Jl. Kampung Melayu Kecil II No. 2 Rt 01/10, Bukit Duri, Tebet",
+                ContactEmail = "zhavick@gmail.com",
+                EnableInvoicing = true,
+                EnableTicketing = true,
+                EnableDms = true,
                 CreatedAt = DateTimeOffset.UtcNow
             };
             context.Companies.Add(company);
             await context.SaveChangesAsync();
         }
+        else
+        {
+            company.EnableInvoicing = true;
+            company.EnableTicketing = true;
+            company.EnableDms = true;
+            await context.SaveChangesAsync();
+        }
+
+        // 1b. Bersihkan Perusahaan Wahana Central Holding & Hapus User Duplikat Mock
+        try
+        {
+            var duplicateMockUserIds = new[]
+            {
+                "usr-syafix", "usr-haviz", "usr-danang", "usr-athallah",
+                "usr-iqbal", "usr-glenn", "usr-heni", "usr-syifa", "usr-pending"
+            };
+
+            // Hapus referensi data relasional untuk mock duplicate users
+            var mockUserRoles = await context.UserRoles.Where(ur => duplicateMockUserIds.Contains(ur.UserId)).ToListAsync();
+            if (mockUserRoles.Count > 0) context.UserRoles.RemoveRange(mockUserRoles);
+
+            var mockBadges = await context.UserBadges.Where(ub => duplicateMockUserIds.Contains(ub.UserId)).ToListAsync();
+            if (mockBadges.Count > 0) context.UserBadges.RemoveRange(mockBadges);
+
+            var mockCheckIns = await context.DailyCheckIns.Where(dc => duplicateMockUserIds.Contains(dc.UserId)).ToListAsync();
+            if (mockCheckIns.Count > 0) context.DailyCheckIns.RemoveRange(mockCheckIns);
+
+            var mockClaims = await context.RewardClaims.Where(rc => duplicateMockUserIds.Contains(rc.UserId)).ToListAsync();
+            if (mockClaims.Count > 0) context.RewardClaims.RemoveRange(mockClaims);
+
+            var mockSessions = await context.Sessions.Where(s => duplicateMockUserIds.Contains(s.UserId)).ToListAsync();
+            if (mockSessions.Count > 0) context.Sessions.RemoveRange(mockSessions);
+
+            var mockAttendances = await context.Attendances.Where(a => duplicateMockUserIds.Contains(a.UserId)).ToListAsync();
+            if (mockAttendances.Count > 0) context.Attendances.RemoveRange(mockAttendances);
+
+            var mockMessages = await context.Messages.Where(m => duplicateMockUserIds.Contains(m.SenderId) || duplicateMockUserIds.Contains(m.ReceiverId)).ToListAsync();
+            if (mockMessages.Count > 0) context.Messages.RemoveRange(mockMessages);
+
+            var mockTokens = await context.UserRefreshTokens.Where(rt => duplicateMockUserIds.Contains(rt.UserId)).ToListAsync();
+            if (mockTokens.Count > 0) context.UserRefreshTokens.RemoveRange(mockTokens);
+
+            var mockNotifs = await context.UserNotifications.Where(un => duplicateMockUserIds.Contains(un.UserId)).ToListAsync();
+            if (mockNotifs.Count > 0) context.UserNotifications.RemoveRange(mockNotifs);
+
+            // Reassign or clear tasks / projects assigned to mock users
+            var realSyafix = await context.Users.FirstOrDefaultAsync(u => u.Email == "syafix.said@elistec.com" && !duplicateMockUserIds.Contains(u.Id));
+            var fallbackAssigneeId = realSyafix?.Id ?? "usr-superadmin";
+
+            var tasksToReassign = await context.Tasks.Where(t => t.AssignedToUserId != null && duplicateMockUserIds.Contains(t.AssignedToUserId)).ToListAsync();
+            foreach (var t in tasksToReassign) t.AssignedToUserId = fallbackAssigneeId;
+
+            var tasksCreatedBy = await context.Tasks.Where(t => t.CreatedByUserId != null && duplicateMockUserIds.Contains(t.CreatedByUserId)).ToListAsync();
+            foreach (var t in tasksCreatedBy) t.CreatedByUserId = "usr-superadmin";
+
+            var projectsPm = await context.Projects.Where(p => p.ProjectManagerId != null && duplicateMockUserIds.Contains(p.ProjectManagerId)).ToListAsync();
+            foreach (var p in projectsPm) p.ProjectManagerId = "61a409f1-d790-465d-9b58-52d94c01e899"; // Zhavick
+
+            var mockUsers = await context.Users.Where(u => duplicateMockUserIds.Contains(u.Id)).ToListAsync();
+            if (mockUsers.Count > 0) context.Users.RemoveRange(mockUsers);
+
+            await context.SaveChangesAsync();
+
+            // Bersihkan Perusahaan Wahana Central Holding
+            var wahanaCompany = await context.Companies.FirstOrDefaultAsync(c => c.Code == "WCH" || c.Name.Contains("Wahana Central Holding"));
+            if (wahanaCompany != null)
+            {
+                var wahanaProjects = await context.Projects.Where(p => p.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var p in wahanaProjects) p.CompanyId = company.Id;
+
+                var wahanaTasks = await context.Tasks.Where(t => t.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var t in wahanaTasks) t.CompanyId = company.Id;
+
+                var wahanaInvoices = await context.Invoices.Where(i => i.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var i in wahanaInvoices) i.CompanyId = company.Id;
+
+                var wahanaDocuments = await context.Documents.Where(d => d.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var d in wahanaDocuments) d.CompanyId = company.Id;
+
+                var wahanaClients = await context.Clients.Where(cl => cl.CompanyId == wahanaCompany.Id || cl.SourceCompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var cl in wahanaClients)
+                {
+                    if (cl.Name.Contains("Wahana Central Holding", StringComparison.OrdinalIgnoreCase))
+                    {
+                        context.Clients.Remove(cl);
+                    }
+                    else
+                    {
+                        if (cl.CompanyId == wahanaCompany.Id) cl.CompanyId = company.Id;
+                        if (cl.SourceCompanyId == wahanaCompany.Id) cl.SourceCompanyId = company.Id;
+                    }
+                }
+
+                var wahanaUsers = await context.Users.Where(u => u.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var u in wahanaUsers) u.CompanyId = company.Id;
+
+                context.Companies.Remove(wahanaCompany);
+                await context.SaveChangesAsync();
+            }
+        }
+        catch { }
 
         // 2b. Pastikan Akun Administrator Standar (admin@trackerkerja.com / AdminSecure@2026!!)
         var comAdminEmail = "admin@trackerkerja.com";
@@ -511,9 +616,13 @@ public static class DbInitializer
             context.Users.Add(comAdminUser);
             await context.SaveChangesAsync();
         }
-        else if (string.IsNullOrEmpty(comAdminUser.PasswordHash) || !comAdminUser.PasswordHash.Contains(':') || !PasswordHasher.VerifyPassword("AdminSecure@2026!!", comAdminUser.PasswordHash))
+        else
         {
-            comAdminUser.PasswordHash = PasswordHasher.HashPassword("AdminSecure@2026!!");
+            comAdminUser.CompanyId = company.Id;
+            if (string.IsNullOrEmpty(comAdminUser.PasswordHash) || !comAdminUser.PasswordHash.Contains(':') || !PasswordHasher.VerifyPassword("AdminSecure@2026!!", comAdminUser.PasswordHash))
+            {
+                comAdminUser.PasswordHash = PasswordHasher.HashPassword("AdminSecure@2026!!");
+            }
             comAdminUser.IsApproved = true;
             await context.SaveChangesAsync();
         }
@@ -577,12 +686,15 @@ public static class DbInitializer
                 context.Users.Add(adminUser);
                 await context.SaveChangesAsync();
             }
-            else if (string.IsNullOrEmpty(adminUser.PasswordHash) || !adminUser.PasswordHash.Contains(':') || !adminUser.IsApproved)
+            else
             {
-                adminUser.PasswordHash = PasswordHasher.HashPassword(admPass);
-                adminUser.IsApproved = true;
-                adminUser.ApprovedAt ??= DateTimeOffset.UtcNow;
-                adminUser.CompanyId ??= company.Id;
+                adminUser.CompanyId = company.Id;
+                if (string.IsNullOrEmpty(adminUser.PasswordHash) || !adminUser.PasswordHash.Contains(':') || !adminUser.IsApproved)
+                {
+                    adminUser.PasswordHash = PasswordHasher.HashPassword(admPass);
+                    adminUser.IsApproved = true;
+                    adminUser.ApprovedAt ??= DateTimeOffset.UtcNow;
+                }
                 await context.SaveChangesAsync();
             }
 
@@ -935,9 +1047,12 @@ public static class DbInitializer
 
         try
         {
+            var targetCompany = await context.Companies.FirstOrDefaultAsync(c => c.Code == "ELISTEC" || c.Code == "MAKTABIT");
+            var targetCompanyId = targetCompany?.Id ?? 1;
+
             var service = excelImportService ?? new TaskExcelImportService(context);
             using var fileStream = File.OpenRead(foundPath);
-            var preview = await service.PreviewImportAsync(fileStream, Path.GetFileName(foundPath), companyId: 1);
+            var preview = await service.PreviewImportAsync(fileStream, Path.GetFileName(foundPath), companyId: targetCompanyId);
 
             var commitReq = new TaskImportCommitRequest(
                 DefaultProjectId: null,
@@ -951,7 +1066,7 @@ public static class DbInitializer
                 AutoApproveNewUsers: true
             );
 
-            await service.CommitImportAsync(commitReq, companyId: 1);
+            await service.CommitImportAsync(commitReq, companyId: targetCompanyId);
         }
         catch
         {
@@ -965,7 +1080,7 @@ public static class DbInitializer
 
         // Ambil seluruh user anggota tim di perusahaan (kecuali user pending)
         var users = await context.Users
-            .Where(u => u.Id != "usr-pending" && (u.CompanyId == 1 || u.CompanyId == null))
+            .Where(u => u.Id != "usr-pending" && u.IsApproved)
             .ToListAsync();
 
         if (!users.Any()) return;

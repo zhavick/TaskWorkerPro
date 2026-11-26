@@ -1664,6 +1664,186 @@ public class SyncServiceTests : IDisposable
         Assert.Contains(parsed.Data.InvoiceItems, ii => ii.Id == 811 && ii.Amount == 15000000m);
     }
 
+    [Fact]
+    public async Task ProcessReceivedPayloadAsync_ShouldSyncInvoicesDocumentsAndUserMessages()
+    {
+        // Arrange
+        var company = new Company { Id = 901, Name = "PT Sinergi Abadi", Code = "SNG" };
+        var senderUser = new AppUser { Id = "usr-sender-901", UserName = "budi", FullName = "Budi Hartono", CompanyId = 901 };
+        var receiverUser = new AppUser { Id = "usr-receiver-901", UserName = "siti", FullName = "Siti Rahma", CompanyId = 901 };
+        _context.Companies.Add(company);
+        _context.Users.AddRange(senderUser, receiverUser);
+        await _context.SaveChangesAsync();
+
+        var payload = new SyncPayload
+        {
+            Manifest = new SyncManifest
+            {
+                SourceInstance = "Master-Node",
+                EntityCount = 4
+            },
+            Data = new SyncDatabaseData
+            {
+                Invoices = new List<InvoiceSyncDto>
+                {
+                    new()
+                    {
+                        Id = 9101,
+                        InvoiceNumber = "INV-2026-001",
+                        CompanyId = 901,
+                        ClientName = "PT Klien Sejahtera",
+                        TotalAmount = 25000000m,
+                        Status = InvoiceStatus.Paid,
+                        PaidAt = DateTimeOffset.UtcNow,
+                        PaymentMethod = "BANK TRANSFER",
+                        PaymentProofUrl = "/uploads/invoices/payments/pay_9101_bukti.png",
+                        PaymentNotes = "Pembayaran lunas via BCA",
+                        CreatedByUserId = "usr-sender-901"
+                    }
+                },
+                InvoiceItems = new List<InvoiceItemSyncDto>
+                {
+                    new()
+                    {
+                        Id = 9201,
+                        InvoiceId = 9101,
+                        Description = "Pengembangan Modul Enterprise",
+                        Quantity = 1,
+                        UnitPrice = 25000000m,
+                        Amount = 25000000m
+                    }
+                },
+                Documents = new List<CompanyDocumentSyncDto>
+                {
+                    new()
+                    {
+                        Id = 9301,
+                        Title = "SOP Keamanan Sistem",
+                        FileName = "sop_keamanan_2026.pdf",
+                        FileStoragePath = "/uploads/documents/901/sop_keamanan_2026.pdf",
+                        FileSize = 1048576,
+                        ContentType = "application/pdf",
+                        Category = "SOP",
+                        CompanyId = 901,
+                        UploadedByUserId = "usr-sender-901"
+                    }
+                },
+                Messages = new List<UserMessageSyncDto>
+                {
+                    new()
+                    {
+                        Id = 9401,
+                        SenderId = "usr-sender-901",
+                        ReceiverId = "usr-receiver-901",
+                        SenderCompanyId = 901,
+                        ReceiverCompanyId = 901,
+                        Subject = "Koordinasi Dokumen & Invoice",
+                        Content = "Mohon dicek berkas SOP dan Invoice terlampir.",
+                        AttachmentUrl = "/uploads/profiles/usr-sender-901/catatan_proyek.docx",
+                        AttachmentFileName = "catatan_proyek.docx",
+                        AttachmentFileSize = 204800,
+                        AttachmentContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        IsRead = false
+                    }
+                }
+            }
+        };
+
+        // Act
+        var result = await _syncService.ProcessReceivedPayloadAsync(payload, "test-user");
+
+        // Assert
+        Assert.True(result.Success);
+
+        // Verifikasi Invoice & Bukti Pembayaran
+        var savedInvoice = await _context.Invoices.IgnoreQueryFilters().FirstOrDefaultAsync(i => i.Id == 9101);
+        Assert.NotNull(savedInvoice);
+        Assert.Equal("INV-2026-001", savedInvoice.InvoiceNumber);
+        Assert.Equal(InvoiceStatus.Paid, savedInvoice.Status);
+        Assert.Equal("BANK TRANSFER", savedInvoice.PaymentMethod);
+        Assert.Equal("/uploads/invoices/payments/pay_9101_bukti.png", savedInvoice.PaymentProofUrl);
+        Assert.Equal("Pembayaran lunas via BCA", savedInvoice.PaymentNotes);
+
+        // Verifikasi Invoice Item
+        var savedItem = await _context.InvoiceItems.IgnoreQueryFilters().FirstOrDefaultAsync(ii => ii.Id == 9201);
+        Assert.NotNull(savedItem);
+        Assert.Equal(9101, savedItem.InvoiceId);
+        Assert.Equal("Pengembangan Modul Enterprise", savedItem.Description);
+
+        // Verifikasi Dokumen Repository
+        var savedDoc = await _context.Documents.IgnoreQueryFilters().FirstOrDefaultAsync(d => d.Id == 9301);
+        Assert.NotNull(savedDoc);
+        Assert.Equal("SOP Keamanan Sistem", savedDoc.Title);
+        Assert.Equal("sop_keamanan_2026.pdf", savedDoc.FileName);
+
+        // Verifikasi Pesan / Chat Antar-User
+        var savedMsg = await _context.Messages.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == 9401);
+        Assert.NotNull(savedMsg);
+        Assert.Equal("usr-sender-901", savedMsg.SenderId);
+        Assert.Equal("usr-receiver-901", savedMsg.ReceiverId);
+        Assert.Equal("Koordinasi Dokumen & Invoice", savedMsg.Subject);
+        Assert.Equal("/uploads/profiles/usr-sender-901/catatan_proyek.docx", savedMsg.AttachmentUrl);
+        Assert.Equal("catatan_proyek.docx", savedMsg.AttachmentFileName);
+    }
+
+    [Fact]
+    public void SqlDumpImportParser_ShouldRecognizeInvoicesPaymentProofDocumentsAndUserMessages()
+    {
+        // Arrange
+        var sql = @"
+            INSERT INTO invoices (id, invoice_number, company_id, client_name, total_amount, status, payment_method, payment_proof_url, payment_notes)
+            VALUES (9501, 'INV-9501', 1, 'PT Mitra Utama', 12000000, 2, 'CASH', '/uploads/invoices/payments/kwitansi.png', 'Lunas tunai di kasir');
+
+            INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, amount)
+            VALUES (9502, 9501, 'Maintenance Server', 2, 6000000, 12000000);
+
+            INSERT INTO documents (id, title, file_name, file_storage_path, file_size, content_type, category, company_id)
+            VALUES (9503, 'Panduan Pengguna', 'panduan.pdf', '/uploads/documents/1/panduan.pdf', 512000, 'application/pdf', 'Panduan', 1);
+
+            INSERT INTO user_messages (id, sender_id, receiver_id, sender_company_id, receiver_company_id, subject, content, attachment_url, attachment_file_name, is_read)
+            VALUES (9504, 'usr-a', 'usr-b', 1, 1, 'Update Progres', 'Laporan mingguan sudah siap.', '/uploads/profiles/usr-a/mingguan.xlsx', 'mingguan.xlsx', 0);
+        ";
+
+        // Act
+        var parsed = SqlDumpImportParser.Parse(sql);
+
+        // Assert
+        Assert.NotNull(parsed);
+        
+        var invoice = Assert.Single(parsed.Data.Invoices, i => i.Id == 9501);
+        Assert.Equal("INV-9501", invoice.InvoiceNumber);
+        Assert.Equal("CASH", invoice.PaymentMethod);
+        Assert.Equal("/uploads/invoices/payments/kwitansi.png", invoice.PaymentProofUrl);
+        Assert.Equal("Lunas tunai di kasir", invoice.PaymentNotes);
+
+        var item = Assert.Single(parsed.Data.InvoiceItems, ii => ii.Id == 9502);
+        Assert.Equal(9501, item.InvoiceId);
+        Assert.Equal("Maintenance Server", item.Description);
+
+        var doc = Assert.Single(parsed.Data.Documents, d => d.Id == 9503);
+        Assert.Equal("Panduan Pengguna", doc.Title);
+        Assert.Equal("panduan.pdf", doc.FileName);
+
+        var msg = Assert.Single(parsed.Data.Messages, m => m.Id == 9504);
+        Assert.Equal("usr-a", msg.SenderId);
+        Assert.Equal("usr-b", msg.ReceiverId);
+        Assert.Equal("Update Progres", msg.Subject);
+        Assert.Equal("/uploads/profiles/usr-a/mingguan.xlsx", msg.AttachmentUrl);
+        Assert.Equal("mingguan.xlsx", msg.AttachmentFileName);
+    }
+
+    [Fact]
+    public async Task ImportPackageZipAsync_RealUserZipFile_ShouldDiagnoseAndPass()
+    {
+        var zipPath = @"C:\Users\WAHANA 24\Downloads\trackerkerja_sync_package_1795656545523.zip";
+        if (!File.Exists(zipPath)) return;
+
+        using var fs = File.OpenRead(zipPath);
+        var result = await _syncService.ImportPackageZipAsync(fs, "usr-superadmin");
+
+        Assert.True(result.Success, $"Import failed: {result.Message}");
+    }
+
     private class FakeTenantService : ICurrentTenantService
     {
         public FakeTenantService(int? companyId, string? companyCode, string? userId, bool isAdmin)

@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
+import { cn } from "@/utils/cn";
 import {
   Trophy,
   Coins,
@@ -144,6 +145,45 @@ export function GamificationSettingsManager() {
     pointReferenceBase > 0 ? pointReferenceRupiah / pointReferenceBase : 10;
   const simulatedRupiah = Math.round(simulatorPoints * currentRatePerPoint);
 
+  // Compute dirty state
+  const isDirty = useMemo(() => {
+    if (!configData) return false;
+    return (
+      pointReferenceBase !== (configData.pointReferenceBase || 10) ||
+      pointReferenceRupiah !== (configData.pointReferenceRupiah || 100) ||
+      monthlyClaimBudget !== (configData.monthlyClaimBudget || 5000000) ||
+      minClaimPoints !== (configData.minClaimPoints ?? 10) ||
+      maxClaimPointsPerTx !== (configData.maxClaimPointsPerTx ?? 1000) ||
+      dailyCheckInPoints !== (configData.dailyCheckInPoints ?? 10) ||
+      monthlyMilestonePoints !== (configData.monthlyMilestonePoints ?? 500) ||
+      enableRewardClaims !== (configData.enableRewardClaims ?? true)
+    );
+  }, [
+    configData,
+    pointReferenceBase,
+    pointReferenceRupiah,
+    monthlyClaimBudget,
+    minClaimPoints,
+    maxClaimPointsPerTx,
+    dailyCheckInPoints,
+    monthlyMilestonePoints,
+    enableRewardClaims,
+  ]);
+
+  const handleResetGamification = () => {
+    if (configData) {
+      setPointReferenceBase(configData.pointReferenceBase || 10);
+      setPointReferenceRupiah(configData.pointReferenceRupiah || 100);
+      setMonthlyClaimBudget(configData.monthlyClaimBudget || 5000000);
+      setMinClaimPoints(configData.minClaimPoints ?? 10);
+      setMaxClaimPointsPerTx(configData.maxClaimPointsPerTx ?? 1000);
+      setDailyCheckInPoints(configData.dailyCheckInPoints ?? 10);
+      setMonthlyMilestonePoints(configData.monthlyMilestonePoints ?? 500);
+      setEnableRewardClaims(configData.enableRewardClaims ?? true);
+      toast.info("Pengaturan gamifikasi dikembalikan ke nilai semula.");
+    }
+  };
+
   // Save mutation
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -245,19 +285,36 @@ export function GamificationSettingsManager() {
               </Button>
             </Link>
 
-            <Button
-              onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending || isLoadingConfig}
-              size="sm"
-              className="gap-1.5 bg-indigo-600 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 hover:bg-indigo-700"
-            >
-              {saveMutation.isPending ? (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Save className="h-3.5 w-3.5" />
-              )}
-              Simpan Pengaturan Gamifikasi
-            </Button>
+            {!isDirty ? (
+              <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Pengaturan Gamifikasi Tersimpan</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetGamification}
+                  className="text-xs text-gray-600 dark:text-gray-300"
+                >
+                  Batal
+                </Button>
+                <Button
+                  onClick={() => saveMutation.mutate()}
+                  disabled={saveMutation.isPending || isLoadingConfig}
+                  size="sm"
+                  className="gap-1.5 bg-indigo-600 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 hover:bg-indigo-700"
+                >
+                  {saveMutation.isPending ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  Simpan Pengaturan Gamifikasi
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -665,6 +722,54 @@ export function GamificationSettingsManager() {
               </p>
             </div>
           </div>
+
+          {/* Card Action Footer */}
+          <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-gray-100 pt-4 dark:border-gray-800">
+            <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2">
+              {isDirty ? (
+                <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-semibold">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                  Terdapat perubahan parameter gamifikasi yang belum disimpan
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                  <Check className="h-3.5 w-3.5" />
+                  Semua kebijakan & rasio poin telah tersimpan
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              {isDirty && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetGamification}
+                  className="text-xs text-gray-600 dark:text-gray-300"
+                >
+                  Batalkan
+                </Button>
+              )}
+              <Button
+                type="button"
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending || isLoadingConfig || !isDirty}
+                className={cn(
+                  "gap-1.5 text-xs font-semibold text-white transition shadow-xs",
+                  isDirty
+                    ? "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/20"
+                    : "bg-gray-400 dark:bg-gray-700 cursor-not-allowed opacity-60"
+                )}
+              >
+                {saveMutation.isPending ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Simpan Pengaturan Gamifikasi
+              </Button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -765,6 +870,44 @@ export function GamificationSettingsManager() {
           )}
         </div>
       </div>
+
+      {/* Floating Save Action Bar for Gamification Settings */}
+      {isDirty && (
+        <div className="fixed bottom-6 inset-x-0 mx-auto w-full max-w-xl px-4 z-40 animate-in fade-in slide-in-from-bottom-5 duration-200">
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-indigo-200 bg-white/95 px-5 py-3 shadow-xl backdrop-blur-md dark:border-indigo-900/60 dark:bg-gray-900/95">
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-gray-800 dark:text-gray-200">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
+              </span>
+              <span>Parameter gamifikasi telah diubah</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleResetGamification}
+                className="text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                Batalkan
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending}
+                className="gap-1.5 bg-indigo-600 text-xs font-bold text-white shadow-md shadow-indigo-500/30 hover:bg-indigo-700"
+              >
+                {saveMutation.isPending ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Simpan Gamifikasi
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

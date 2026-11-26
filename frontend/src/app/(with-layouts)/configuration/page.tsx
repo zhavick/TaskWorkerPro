@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
 import { cn } from "@/utils/cn";
@@ -53,6 +53,7 @@ import {
   Calendar,
   Trophy,
   MessageSquare,
+  Image as ImageIcon,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
@@ -77,6 +78,7 @@ import { MasterClientsManager } from "@/components/configuration/master-clients-
 import { CompanyModuleMatrixManager } from "@/components/configuration/company-module-matrix-manager";
 import { CompanyStorageLimitManager } from "@/components/configuration/company-storage-limit-manager";
 import { GamificationSettingsManager } from "@/components/configuration/gamification-settings-manager";
+import LottiePlayer from "@/components/common/lottie-player";
 
 const COLOR_PRESETS = [
   "#6366F1", // Indigo
@@ -119,11 +121,13 @@ export default function ConfigurationPage() {
   });
 
   // Setting values mapping
-  const [settings, setSettings] = useState<Record<string, string>>({
+  const initialSettingsDefaults: Record<string, string> = {
     AppName: "TrackerKerja Modern",
     CompanyDisplayName: "Wahana Central Holding",
     DefaultCurrency: "IDR",
     MaxChatAttachmentSizeMb: "25",
+    LoginIllustrationUrl: "",
+    LoginIllustrationType: "default",
     MaxFailedLoginAttempts: "3",
     LockoutDurationMinutes: "30",
     InactivityTimeoutMinutes: "60",
@@ -131,7 +135,9 @@ export default function ConfigurationPage() {
     SmtpPort: "587",
     SmtpUser: "tracker_admin",
     SmtpPass: "••••••••",
-  });
+  };
+  const [settings, setSettings] = useState<Record<string, string>>(initialSettingsDefaults);
+  const [originalSettings, setOriginalSettings] = useState<Record<string, string>>(initialSettingsDefaults);
 
   const [testEmail, setTestEmail] = useState("");
 
@@ -142,6 +148,7 @@ export default function ConfigurationPage() {
   const [syncApiKey, setSyncApiKey] = useState("");
   const [includeFiles, setIncludeFiles] = useState(true);
   const [allowUntrustedSsl, setAllowUntrustedSsl] = useState(false);
+  const [cleanBeforeSync, setCleanBeforeSync] = useState(false);
   const [pingResult, setPingResult] = useState<{
     ready: boolean;
     latencyMs: number;
@@ -411,6 +418,7 @@ export default function ConfigurationPage() {
         map[item.key] = item.value;
       });
       setSettings(map);
+      setOriginalSettings(map);
 
       // Auto-populate sync credentials from server settings if local state is still empty
       if (!syncApiKey) {
@@ -425,6 +433,24 @@ export default function ConfigurationPage() {
     }
   }, [serverSettings]);
 
+  // Compute unsaved changes (dirty state) for settings
+  const changedSettingsKeys = useMemo(() => {
+    const keys: string[] = [];
+    Object.keys(settings).forEach((k) => {
+      if (settings[k] !== originalSettings[k]) {
+        keys.push(k);
+      }
+    });
+    return keys;
+  }, [settings, originalSettings]);
+
+  const isSettingsDirty = changedSettingsKeys.length > 0;
+
+  const handleResetSettings = () => {
+    setSettings({ ...originalSettings });
+    toast.info("Perubahan konfigurasi dibatalkan dan dikembalikan ke nilai awal.");
+  };
+
   // ==========================================
   // MUTATIONS - SETTINGS
   // ==========================================
@@ -435,6 +461,7 @@ export default function ConfigurationPage() {
     },
     onSuccess: () => {
       toast.success("Konfigurasi sistem berhasil disimpan!");
+      setOriginalSettings({ ...settings });
       queryClient.invalidateQueries({ queryKey: ["systemSettings"] });
     },
     onError: (err: any) =>
@@ -545,7 +572,13 @@ export default function ConfigurationPage() {
       setSyncResultData(null);
       setSyncModalOpen(true);
 
-      const res = await apiClient.post("/sync/pull", { hostUrl, apiKey: syncApiKey, includeFiles, allowUntrustedSsl });
+      const res = await apiClient.post("/sync/pull", { 
+        hostUrl, 
+        apiKey: syncApiKey, 
+        includeFiles, 
+        allowUntrustedSsl,
+        cleanBeforeSync,
+      }, { timeout: 300_000 });
       return res.data;
     },
     onSuccess: (data: any) => {
@@ -565,6 +598,20 @@ export default function ConfigurationPage() {
       const errMsg = err.response?.data?.message || err.message || "Gagal melakukan pull dari host induk";
       setSyncModalError(errMsg);
       toast.error(errMsg);
+    },
+  });
+
+  const clearDataMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiClient.post("/sync/clear-data");
+      return res.data;
+    },
+    onSuccess: (data: any) => {
+      toast.success(data?.message || "Data operasional berhasil dikosongkan.");
+      queryClient.invalidateQueries();
+    },
+    onError: (err: any) => {
+      toast.error(err.response?.data?.message || err.message || "Gagal mengosongkan data operasional.");
     },
   });
 
@@ -690,6 +737,9 @@ export default function ConfigurationPage() {
       formData.append("file", file);
       const res = await apiClient.post("/sync/import-package", formData, {
         headers: { "Content-Type": "multipart/form-data" },
+        timeout: 300_000,
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
       });
       return res.data;
     },
@@ -1013,6 +1063,67 @@ export default function ConfigurationPage() {
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
+  // Login Illustration Upload and Reset Handlers
+  const [isUploadingIllustration, setIsUploadingIllustration] = useState(false);
+
+  const handleIllustrationFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      setIsUploadingIllustration(true);
+      const res = await apiClient.post("/settings/upload-login-illustration", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      const data = res.data?.data;
+      if (data?.url) {
+        setSettings((prev) => ({
+          ...prev,
+          LoginIllustrationUrl: data.url,
+          LoginIllustrationType: data.type || "auto",
+        }));
+        setOriginalSettings((prev) => ({
+          ...prev,
+          LoginIllustrationUrl: data.url,
+          LoginIllustrationType: data.type || "auto",
+        }));
+        queryClient.invalidateQueries({ queryKey: ["systemSettings"] });
+        toast.success(res.data?.message || "Berkas ilustrasi login berhasil diunggah!");
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Gagal mengunggah berkas ilustrasi login.");
+    } finally {
+      setIsUploadingIllustration(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleResetIllustration = async () => {
+    try {
+      setIsUploadingIllustration(true);
+      await apiClient.post("/settings/reset-login-illustration");
+      setSettings((prev) => ({
+        ...prev,
+        LoginIllustrationUrl: "",
+        LoginIllustrationType: "default",
+      }));
+      setOriginalSettings((prev) => ({
+        ...prev,
+        LoginIllustrationUrl: "",
+        LoginIllustrationType: "default",
+      }));
+      queryClient.invalidateQueries({ queryKey: ["systemSettings"] });
+      toast.success("Ilustrasi halaman login dikembalikan ke standar bawaan.");
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Gagal mereset ilustrasi login.");
+    } finally {
+      setIsUploadingIllustration(false);
+    }
+  };
+
   // Open Edit Modals Helpers
   const handleOpenEditCompany = (item: any) => {
     setCompanyFormMode("edit");
@@ -1171,21 +1282,38 @@ export default function ConfigurationPage() {
           </p>
         </div>
 
-        {!isPurgeOnly &&
-          activeTab !== "master" &&
-          activeTab !== "sync" &&
-          activeTab !== "maintenance" &&
-          activeTab !== "matrix" &&
-          activeTab !== "storage" &&
-          activeTab !== "gamification" && (
-          <Button
-            onClick={() => saveMutation.mutate()}
-            disabled={saveMutation.isPending}
-            className="gap-2 bg-indigo-600 font-semibold text-white shadow-md shadow-indigo-500/20 hover:bg-indigo-700"
-          >
-            <Save className="h-4 w-4" />
-            Simpan Seluruh Pengaturan
-          </Button>
+        {!isPurgeOnly && (activeTab === "general" || activeTab === "security" || activeTab === "smtp") && (
+          <div className="flex items-center gap-2">
+            {!isSettingsDirty ? (
+              <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 shadow-2xs">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Semua Pengaturan Tersimpan</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetSettings}
+                  className="text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                >
+                  Batal
+                </Button>
+                <Button
+                  onClick={() => saveMutation.mutate()}
+                  disabled={saveMutation.isPending}
+                  className="gap-2 bg-indigo-600 font-semibold text-white shadow-md shadow-indigo-500/25 hover:bg-indigo-700 text-xs"
+                >
+                  {saveMutation.isPending ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  Simpan Pengaturan ({changedSettingsKeys.length} Diubah)
+                </Button>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -1449,6 +1577,210 @@ export default function ConfigurationPage() {
               </div>
             </div>
           </div>
+
+          {/* ======================================================== */}
+          {/* Kustomisasi Media Ilustrasi Halaman Login (Lottie / Image) */}
+          {/* ======================================================== */}
+          <div className="mt-8 pt-6 border-t border-gray-100 dark:border-gray-800">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                Kustomisasi Ilustrasi & Animasi Halaman Login
+              </h3>
+            </div>
+            <p className="mb-5 text-xs text-gray-500 dark:text-gray-400">
+              Administrator dapat menyesuaikan media visual hero pada halaman masuk (login). Anda dapat mengunggah berkas animasi Lottie (.json) berkualitas tinggi atau menggunakan gambar standar (.png, .jpg, .svg, .webp) jika berkas animasi tidak tersedia.
+            </p>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Live Preview Box */}
+              <div className="lg:col-span-5 flex flex-col items-center">
+                <div className="relative w-full max-w-xs overflow-hidden rounded-3xl border border-indigo-200/80 bg-gradient-to-tr from-white via-indigo-50/50 to-purple-50/40 p-4 shadow-lg shadow-indigo-500/10 backdrop-blur-xs dark:border-indigo-900/60 dark:bg-gray-900/90 flex flex-col items-center">
+                  <div className="flex items-center justify-between w-full mb-3 px-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                      Pratinjau Langsung
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                        settings.LoginIllustrationUrl?.toLowerCase().endsWith(".json") ||
+                          settings.LoginIllustrationType === "lottie"
+                          ? "bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300"
+                          : settings.LoginIllustrationUrl
+                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          : "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                      )}
+                    >
+                      {settings.LoginIllustrationUrl?.toLowerCase().endsWith(".json") ||
+                      settings.LoginIllustrationType === "lottie"
+                        ? "Lottie JSON"
+                        : settings.LoginIllustrationUrl
+                        ? "Gambar Biasa"
+                        : "Standar Bawaan"}
+                    </span>
+                  </div>
+
+                  {/* Preview Container */}
+                  <div className="h-56 w-56 flex items-center justify-center overflow-hidden rounded-2xl bg-white/70 dark:bg-gray-800/60 p-2 border border-gray-100 dark:border-gray-800 shadow-inner">
+                    <LottiePlayer
+                      key={settings.LoginIllustrationUrl || "default"}
+                      className="h-full w-full"
+                      mediaUrl={settings.LoginIllustrationUrl}
+                      mediaType={settings.LoginIllustrationType}
+                    />
+                  </div>
+
+                  <div className="mt-3 text-center">
+                    <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 block">
+                      Tampilan Hero Login
+                    </span>
+                    <span className="text-[10px] text-gray-400 dark:text-gray-500 block truncate max-w-[260px]">
+                      {settings.LoginIllustrationUrl || "Menggunakan animasi login-productivity bawaan"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column: Upload & Configuration Controls */}
+              <div className="lg:col-span-7 space-y-4">
+                {/* Upload Card / Dropzone */}
+                <div className="rounded-2xl border-2 border-dashed border-indigo-200/90 bg-indigo-50/40 p-5 dark:border-indigo-900/50 dark:bg-indigo-950/20 text-center space-y-3">
+                  <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-md shadow-indigo-600/25">
+                    <Upload className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-bold text-gray-900 dark:text-white">
+                      Unggah Berkas Lottie Animasi (.json) atau Gambar
+                    </h4>
+                    <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                      Pilih berkas dari perangkat Anda untuk mengubah tampilan hero pada halaman masuk.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-700 transition">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{isUploadingIllustration ? "Mengunggah..." : "Pilih Berkas..."}</span>
+                      <input
+                        type="file"
+                        accept=".json,image/*,.png,.jpg,.jpeg,.webp,.svg,.gif"
+                        disabled={isUploadingIllustration}
+                        onChange={handleIllustrationFileUpload}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {settings.LoginIllustrationUrl && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleResetIllustration}
+                        disabled={isUploadingIllustration}
+                        className="gap-1.5 text-xs text-gray-700 dark:text-gray-300 border-gray-300 dark:border-gray-700"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        Reset ke Standar Bawaan
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-center gap-4 text-[10px] text-gray-400 dark:text-gray-500 pt-1">
+                    <span>✓ Lottie .JSON</span>
+                    <span>✓ PNG / JPG / WEBP</span>
+                    <span>✓ SVG Vector</span>
+                    <span>✓ Maksimal 15 MB</span>
+                  </div>
+                </div>
+
+                {/* Direct Path / Manual URL Input */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-gray-700 dark:text-gray-300">
+                      Jalur Berkas (Path / URL)
+                    </label>
+                    <Input
+                      value={settings.LoginIllustrationUrl || ""}
+                      onChange={(e) => handleFieldChange("LoginIllustrationUrl", e.target.value)}
+                      placeholder="/uploads/branding/... atau kosongkan untuk standar"
+                      className="text-xs"
+                    />
+                    <span className="mt-1 text-[10px] text-gray-400 block">
+                      Kosongkan untuk memakai animasi Lottie bawaan sistem.
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-gray-700 dark:text-gray-300">
+                      Tipe Tampilan Media
+                    </label>
+                    <select
+                      value={settings.LoginIllustrationType || "auto"}
+                      onChange={(e) => handleFieldChange("LoginIllustrationType", e.target.value)}
+                      className="w-full rounded-xl border border-gray-200 bg-white p-2.5 text-xs text-gray-900 shadow-2xs dark:border-gray-800 dark:bg-gray-800 dark:text-white"
+                    >
+                      <option value="auto">Otomatis (Deteksi Ekstensi Berkas)</option>
+                      <option value="lottie">Paksa Animasi Lottie (.json)</option>
+                      <option value="image">Paksa Gambar Biasa (.png/.jpg/.svg)</option>
+                    </select>
+                    <span className="mt-1 text-[10px] text-gray-400 block">
+                      Otomatis mendeteksi ekstensi .json sebagai Lottie dan lainnya sebagai gambar.
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Card Action Footer */}
+          <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-gray-100 pt-5 dark:border-gray-800">
+            <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2">
+              {isSettingsDirty ? (
+                <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                  Terdapat {changedSettingsKeys.length} perubahan yang belum disimpan
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Pengaturan umum telah tersimpan dan aktif
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              {isSettingsDirty && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetSettings}
+                  className="text-xs text-gray-600 dark:text-gray-300"
+                >
+                  Batalkan
+                </Button>
+              )}
+              <Button
+                type="button"
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending || !isSettingsDirty}
+                className={cn(
+                  "gap-2 text-xs font-semibold text-white transition shadow-xs",
+                  isSettingsDirty
+                    ? "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/20"
+                    : "bg-gray-400 dark:bg-gray-700 cursor-not-allowed opacity-60"
+                )}
+              >
+                {saveMutation.isPending ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Simpan Pengaturan Umum
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1501,6 +1833,54 @@ export default function ConfigurationPage() {
               <span className="mt-1 text-[11px] text-gray-400">
                 Pengguna akan di-logout otomatis jika tidak ada interaksi selama periode ini.
               </span>
+            </div>
+          </div>
+
+          {/* Card Action Footer */}
+          <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-gray-100 pt-5 dark:border-gray-800">
+            <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2">
+              {isSettingsDirty ? (
+                <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                  Terdapat {changedSettingsKeys.length} perubahan keamanan belum disimpan
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Kebijakan keamanan sistem tersimpan
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              {isSettingsDirty && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetSettings}
+                  className="text-xs text-gray-600 dark:text-gray-300"
+                >
+                  Batalkan
+                </Button>
+              )}
+              <Button
+                type="button"
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending || !isSettingsDirty}
+                className={cn(
+                  "gap-2 text-xs font-semibold text-white transition shadow-xs",
+                  isSettingsDirty
+                    ? "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/20"
+                    : "bg-gray-400 dark:bg-gray-700 cursor-not-allowed opacity-60"
+                )}
+              >
+                {saveMutation.isPending ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Simpan Kebijakan Keamanan
+              </Button>
             </div>
           </div>
         </div>
@@ -1559,6 +1939,54 @@ export default function ConfigurationPage() {
                   onChange={(e) => handleFieldChange("SmtpPass", e.target.value)}
                   placeholder="••••••••••••"
                 />
+              </div>
+            </div>
+
+            {/* Card Action Footer */}
+            <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-gray-100 pt-5 dark:border-gray-800">
+              <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2">
+                {isSettingsDirty ? (
+                  <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
+                    <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                    Kredensial SMTP diubah tapi belum disimpan
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Konfigurasi server SMTP tersimpan
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                {isSettingsDirty && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleResetSettings}
+                    className="text-xs text-gray-600 dark:text-gray-300"
+                  >
+                    Batalkan
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  onClick={() => saveMutation.mutate()}
+                  disabled={saveMutation.isPending || !isSettingsDirty}
+                  className={cn(
+                    "gap-2 text-xs font-semibold text-white transition shadow-xs",
+                    isSettingsDirty
+                      ? "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/20"
+                      : "bg-gray-400 dark:bg-gray-700 cursor-not-allowed opacity-60"
+                  )}
+                >
+                  {saveMutation.isPending ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  Simpan Konfigurasi SMTP
+                </Button>
               </div>
             </div>
           </div>
@@ -2647,6 +3075,22 @@ export default function ConfigurationPage() {
                         Izinkan sertifikat SSL self-signed / internal (Bypass SSL error)
                       </label>
                     </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        id="syncCleanBeforeSync"
+                        checked={cleanBeforeSync}
+                        onChange={(e) => setCleanBeforeSync(e.target.checked)}
+                        className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                      />
+                      <label
+                        htmlFor="syncCleanBeforeSync"
+                        className="text-xs font-medium text-gray-700 dark:text-gray-300"
+                      >
+                        Kosongkan data lama sebelum sinkronisasi (Clean & Fresh Import)
+                      </label>
+                    </div>
                   </div>
 
                   {/* Ping Result Banner */}
@@ -2705,6 +3149,21 @@ export default function ConfigurationPage() {
                 >
                   <ArrowDownLeft className={`h-3.5 w-3.5 ${pullMutation.isPending ? "animate-bounce" : ""}`} />
                   {pullMutation.isPending ? "Menarik & Mengimpor Data..." : "Tarik / Impor Seluruh Data Host"}
+                </Button>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (window.confirm("Apakah Anda yakin ingin mengosongkan seluruh data operasional database? Tindakan ini tidak dapat dibatalkan.")) {
+                      clearDataMutation.mutate();
+                    }
+                  }}
+                  disabled={clearDataMutation.isPending}
+                  className="gap-1.5 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {clearDataMutation.isPending ? "Mengosongkan..." : "Kosongkan Data"}
                 </Button>
               </div>
             </div>
@@ -4362,6 +4821,43 @@ export default function ConfigurationPage() {
           else if (syncModalType === "export-sql") exportSqlMutation.mutate();
         }}
       />
+      {/* Floating Save Action Bar for General Settings */}
+      {isSettingsDirty && (activeTab === "general" || activeTab === "security" || activeTab === "smtp") && (
+        <div className="fixed bottom-6 inset-x-0 mx-auto w-full max-w-xl px-4 z-40 animate-in fade-in slide-in-from-bottom-5 duration-200">
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-indigo-200 bg-white/95 px-5 py-3 shadow-xl backdrop-blur-md dark:border-indigo-900/60 dark:bg-gray-900/95">
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-gray-800 dark:text-gray-200">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
+              </span>
+              <span>Terdapat {changedSettingsKeys.length} perubahan belum disimpan</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleResetSettings}
+                className="text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                Batalkan
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending}
+                className="gap-1.5 bg-indigo-600 text-xs font-bold text-white shadow-md shadow-indigo-500/30 hover:bg-indigo-700"
+              >
+                {saveMutation.isPending ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Simpan Perubahan
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       </div>
     </AdminGuard>
   );

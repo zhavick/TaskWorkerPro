@@ -123,6 +123,19 @@ public class SyncController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("clear-data")]
+    [Authorize]
+    public async Task<IActionResult> ClearData()
+    {
+        if (!IsAdmin())
+        {
+            return Forbid();
+        }
+
+        var clearedCount = await _syncService.ClearTransactionalDataAsync();
+        return Ok(new { success = true, message = $"Data operasional berhasil dikosongkan ({clearedCount} tabel dibersihkan)." });
+    }
+
     [HttpPost("receive")]
     [AllowAnonymous]
     [DisableRequestSizeLimit]

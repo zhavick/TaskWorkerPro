@@ -1,5 +1,9 @@
 using System.Security.Claims;
+using System.IO;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TrackerKerja.Application.DTOs;
@@ -15,10 +19,12 @@ namespace TrackerKerja.WebApi.Controllers;
 public class SettingsController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly IWebHostEnvironment? _environment;
 
-    public SettingsController(AppDbContext context)
+    public SettingsController(AppDbContext context, IWebHostEnvironment? environment = null)
     {
         _context = context;
+        _environment = environment;
     }
 
     [HttpGet]
@@ -41,6 +47,26 @@ public class SettingsController : ControllerBase
                 "MaxChatAttachmentSizeMb",
                 "25",
                 "Batas maksimal ukuran berkas unggahan lampiran obrolan/percakapan (MB)",
+                DateTimeOffset.UtcNow
+            ));
+        }
+
+        if (settings.All(s => s.Key != "LoginIllustrationUrl"))
+        {
+            settings.Add(new SystemSettingDto(
+                "LoginIllustrationUrl",
+                "",
+                "URL berkas ilustrasi media halaman login (berkas Lottie .json atau gambar)",
+                DateTimeOffset.UtcNow
+            ));
+        }
+
+        if (settings.All(s => s.Key != "LoginIllustrationType"))
+        {
+            settings.Add(new SystemSettingDto(
+                "LoginIllustrationType",
+                "default",
+                "Tipe media ilustrasi halaman login: default, lottie, atau image",
                 DateTimeOffset.UtcNow
             ));
         }
@@ -80,6 +106,189 @@ public class SettingsController : ControllerBase
     public IActionResult TestSmtp()
     {
         return Ok(new { success = true, message = "Koneksi SMTP berhasil diverifikasi." });
+    }
+
+    [HttpPost("upload-login-illustration")]
+    [Authorize(Roles = "Administrator,SuperAdmin,Admin")]
+    public async Task<IActionResult> UploadLoginIllustration(IFormFile? file)
+    {
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest(new { success = false, message = "Berkas tidak boleh kosong." });
+        }
+
+        const long maxSizeBytes = 15 * 1024 * 1024;
+        if (file.Length > maxSizeBytes)
+        {
+            return BadRequest(new { success = false, message = "Ukuran berkas melebihi batas maksimal 15 MB." });
+        }
+
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        var allowedExtensions = new[] { ".json", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif" };
+        if (!allowedExtensions.Contains(ext))
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = "Format berkas tidak didukung. Harap unggah berkas animasi Lottie (.json) atau gambar biasa (.png, .jpg, .jpeg, .webp, .svg, .gif)."
+            });
+        }
+
+        var isLottie = ext == ".json";
+        var mediaType = isLottie ? "lottie" : "image";
+
+        // Validate JSON if .json extension
+        if (isLottie)
+        {
+            try
+            {
+                using var stream = file.OpenReadStream();
+                using var jsonDoc = JsonDocument.Parse(stream);
+            }
+            catch (Exception)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "Berkas .json yang diunggah tidak memiliki struktur JSON Lottie yang valid."
+                });
+            }
+        }
+
+        var fileName = $"login_illustration_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}{ext}";
+        var contentRoot = _environment?.ContentRootPath ?? Directory.GetCurrentDirectory();
+
+        // 1. Primary uploads/branding
+        var brandingDir = Path.Combine(contentRoot, "uploads", "branding");
+        if (!Directory.Exists(brandingDir))
+            Directory.CreateDirectory(brandingDir);
+
+        var filePath = Path.Combine(brandingDir, fileName);
+        using (var destStream = new FileStream(filePath, FileMode.Create))
+        {
+            await file.CopyToAsync(destStream);
+        }
+
+        // 2. Secondary copy to wwwroot/uploads/branding
+        try
+        {
+            var wwwrootDir = Path.Combine(_environment?.WebRootPath ?? Path.Combine(contentRoot, "wwwroot"), "uploads", "branding");
+            if (!Directory.Exists(wwwrootDir))
+                Directory.CreateDirectory(wwwrootDir);
+            System.IO.File.Copy(filePath, Path.Combine(wwwrootDir, fileName), true);
+        }
+        catch { }
+
+        // 3. Mirror copy to frontend/public/uploads/branding
+        try
+        {
+            var candidatePaths = new[]
+            {
+                @"c:\TEMP\VSCODE\TrackerKerjaModern\frontend\public\uploads\branding",
+                Path.GetFullPath(Path.Combine(contentRoot, "..", "..", "..", "frontend", "public", "uploads", "branding")),
+                Path.GetFullPath(Path.Combine(contentRoot, "..", "..", "frontend", "public", "uploads", "branding")),
+                Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "frontend", "public", "uploads", "branding"))
+            };
+
+            foreach (var feDir in candidatePaths)
+            {
+                var parent = Path.GetDirectoryName(feDir);
+                if (Directory.Exists(parent))
+                {
+                    if (!Directory.Exists(feDir))
+                        Directory.CreateDirectory(feDir);
+                    System.IO.File.Copy(filePath, Path.Combine(feDir, fileName), true);
+                    break;
+                }
+            }
+        }
+        catch { }
+
+        var relativeUrl = $"/uploads/branding/{fileName}";
+
+        // Persist to SystemSettings
+        var urlSetting = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "LoginIllustrationUrl");
+        if (urlSetting != null)
+        {
+            urlSetting.Value = relativeUrl;
+            urlSetting.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+        else
+        {
+            _context.SystemSettings.Add(new SystemSetting
+            {
+                Key = "LoginIllustrationUrl",
+                Value = relativeUrl,
+                Description = "URL berkas ilustrasi media halaman login",
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
+        }
+
+        var typeSetting = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "LoginIllustrationType");
+        if (typeSetting != null)
+        {
+            typeSetting.Value = mediaType;
+            typeSetting.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+        else
+        {
+            _context.SystemSettings.Add(new SystemSetting
+            {
+                Key = "LoginIllustrationType",
+                Value = mediaType,
+                Description = "Tipe ilustrasi media halaman login (lottie atau image)",
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
+        }
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            success = true,
+            message = isLottie
+                ? "Berkas animasi Lottie berhasil diunggah dan disimpan sebagai ilustrasi login."
+                : "Berkas gambar ilustrasi berhasil diunggah dan disimpan sebagai ilustrasi login.",
+            data = new
+            {
+                url = relativeUrl,
+                type = mediaType,
+                fileName = file.FileName,
+                sizeBytes = file.Length
+            }
+        });
+    }
+
+    [HttpPost("reset-login-illustration")]
+    [Authorize(Roles = "Administrator,SuperAdmin,Admin")]
+    public async Task<IActionResult> ResetLoginIllustration()
+    {
+        var urlSetting = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "LoginIllustrationUrl");
+        if (urlSetting != null)
+        {
+            urlSetting.Value = "";
+            urlSetting.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        var typeSetting = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "LoginIllustrationType");
+        if (typeSetting != null)
+        {
+            typeSetting.Value = "default";
+            typeSetting.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            success = true,
+            message = "Tampilan ilustrasi login berhasil dikembalikan ke animasi bawaan sistem (Default Lottie).",
+            data = new
+            {
+                url = "",
+                type = "default"
+            }
+        });
     }
 
     [HttpGet("maintenance/stats")]
