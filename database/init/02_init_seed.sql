@@ -123,7 +123,13 @@ INSERT INTO system_settings (key, value, description) VALUES
 ('Database:VacuumSchedule', 'Weekly', 'Jadwal otomatis pemeliharaan pembersihan database VACUUM'),
 ('Smtp:Host', 'smtp.gmail.com', 'Alamat host mail server SMTP'),
 ('Smtp:Port', '587', 'Port server SMTP'),
-('Smtp:EnableSsl', 'true', 'Gunakan koneksi terenkripsi SSL/TLS')
+('Smtp:EnableSsl', 'true', 'Gunakan koneksi terenkripsi SSL/TLS'),
+('Gamification:RequireMonthlyLoginForBadgeUnlock', 'true', 'Syarat login bulanan untuk membuka badge'),
+('Gamification:MonthlyBadgeUnlockDaysThreshold', '22', 'Target hari login per bulan untuk unlock badge'),
+('Gamification:BadgeDirectPointsEnabled', 'false', 'Apakah badge langsung menambahkan poin tanpa syarat login bulanan'),
+('Gamification:DailyCheckInPoints', '10', 'Poin reward per daily check-in'),
+('Gamification:MonthlyMilestonePoints', '500', 'Bonus poin streak 30 hari milestone'),
+('Gamification:EnableRewardClaims', 'true', 'Status aktif/nonaktif modul klaim hadiah')
 ON CONFLICT (key) DO NOTHING;
 
 -- 9. Template Email Event Bawaan

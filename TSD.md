@@ -838,7 +838,11 @@ await _db.SaveChangesAsync();
    - **Ketentuan Akumulasi Poin Check-In**:
      - **Pencapaian 15 Hari**: Anggota yang konsisten melakukan daily check-in selama 15 hari berhak atas **1/2 (50%)** dari total akumulasi target poin check-in bulanan.
      - **Pencapaian 30 Hari (Penuh)**: Anggota yang menyelesaikan check-in hingga 30 hari penuh berhak atas **1x (100%)** total akumulasi poin bulanan secara penuh.
-   - **Akumulasi Poin Badge (Aditif)**: Seluruh poin yang diperoleh dari pembukaan lencana prestasi (*Master Badges*) bersifat permanen dan **ditambahkan langsung di atas** saldo akumulasi poin check-in bulanan pengguna.
+   - **Aturan Pembukaan Lencana & Poin Badge (Syarat Login 22 Hari Bulanan)**:
+     - Secara default, poin dari perolehan lencana (*Master Badges*) tidak otomatis langsung menambahkan ke saldo pengguna. Poin diperoleh melalui login dan klaim harian.
+     - Pengguna yang mencapai target check-in minimal **22 hari dalam bulan kalender** (`daysCheckedInThisMonth >= monthlyBadgeUnlockDaysThreshold`) membuka seluruh lencana yang diraih beserta nilai poinnya secara otomatis.
+     - Jika target belum tercapai (< 22 hari), lencana berstatus terkunci dan poin badge tidak ditambahkan ke saldo aktif (`effectiveBadgePoints = 0`, `lockedBadgePoints = rawBadgePoints`).
+     - Administrator dapat mengaktifkan `Gamification:BadgeDirectPointsEnabled = true` jika ingin kembali ke rule lama (poin lencana langsung masuk tanpa syarat 22 hari login).
 
 2. **Aturan Streak & Reset 2 Hari (`GetDailyCheckInStatusAsync`)**:
    ```csharp
@@ -857,7 +861,7 @@ await _db.SaveChangesAsync();
    }
    ```
 3. **Kalkulasi Saldo Poin Ketat (`GetUserPointsSummaryAsync`)**:
-   $$\text{PointsAvailable} = (\text{BadgePoints} + \text{MonthlyAccumulatedCheckInPoints}) - \text{PointsSpentNonRejectedClaims}$$
+   $$\text{PointsAvailable} = (\text{EffectiveBadgePoints} + \text{MonthlyAccumulatedCheckInPoints} + \text{MilestoneBonus}) - \text{PointsSpentNonRejectedClaims}$$
    - Konversi Rupiah: $\text{RupiahEquivalent} = \text{PointsAvailable} \times \text{PointValueRupiah}$ (default: 1 Poin = Rp 100).
 4. **Klaim Hadiah & Milestone Bulanan (`ClaimRewardAsync`)**:
    - Memverifikasi stok hadiah (`Stock > 0`).
@@ -1377,12 +1381,15 @@ public class GamificationConfigDto
     public int PendingClaimsCount { get; set; }
     public int TotalPointsRedeemed { get; set; }
 
-    // Kebijakan Batasan Transaksi
+    // Kebijakan Batasan Transaksi & Aturan Buka Badge
     public int MinimumPointsPerClaim { get; set; } = 50;
     public int MaximumPointsPerTransaction { get; set; } = 5000;
     public int DailyCheckInPoints { get; set; } = 10;
     public int MonthlyStreakBonusPoints { get; set; } = 500;
     public bool IsClaimRewardEnabled { get; set; } = true;
+    public bool RequireMonthlyLoginForBadgeUnlock { get; set; } = true;
+    public int MonthlyBadgeUnlockDaysThreshold { get; set; } = 22;
+    public bool BadgeDirectPointsEnabled { get; set; } = false;
 }
 ```
 

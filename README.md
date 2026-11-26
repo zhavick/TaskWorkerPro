@@ -4,7 +4,7 @@
 
 [![Next.js 16](https://img.shields.io/badge/Next.js-16%20TurboPack-black?logo=next.js&logoColor=white)](https://nextjs.org/)
 [![ASP.NET Core 8.0](https://img.shields.io/badge/ASP.NET%20Core-8.0%20Web%20API-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![Tests Passing](https://img.shields.io/badge/Tests-320%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
+[![Tests Passing](https://img.shields.io/badge/Tests-324%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2016%20%7C%20SQLite-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![ClosedXML](https://img.shields.io/badge/ClosedXML-0.104.2-emerald?logo=microsoft-excel&logoColor=white)](https://github.com/ClosedXML/ClosedXML)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Container-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
@@ -59,6 +59,15 @@
 ### 🔔 6. Konfigurasi Batas Upload Berkas Chat & Indikator Badge Pesan
 - **Pengaturan Batas Ukuran File Pesan**: Penambahan konfigurasi ukuran maksimal upload berkas percakapan (MB) pada tab pengaturan sistem.
 - **Indikator Badge Pesan Belum Dibaca**: Badge visual counter pesan belum dibaca terpasang pada menu bilah samping (*Sidebar*) dan dropdown notifikasi navbar atas.
+
+### 🏆 7. Aturan Pembukaan Lencana Gamifikasi & Syarat Login 22 Hari Bulanan
+- **Mekanisme Poin Badge Berbasis Kehadiran**: Poin dari lencana prestasi (*Master Badges*) tidak otomatis langsung menambahkan ke saldo poin pengguna. Poin diperoleh terutama melalui kedisiplinan login berkala dan klaim poin harian (*Daily Check-In*).
+- **Target 22 Hari Login Bulanan**: Karyawan yang memenuhi kehadiran/login minimal **22 hari dalam sebulan** (hari kerja standar) membuka seluruh lencana yang diraih beserta nilai poinnya secara otomatis ke total saldo pengguna.
+- **Status Terkunci Jika Target Belum Tercapai**: Jika check-in bulanan belum mencapai target (< 22 hari), lencana berstatus terkunci (*locked*) dan poin badge disimpan sementara tanpa menambah saldo aktif.
+- **Konfigurasi Administrator (`/configuration` -> Tab Gamifikasi & Poin Hadiah)**:
+  - *Toggle Syarat Login Bulanan*: Sakelar untuk mengaktifkan atau menonaktifkan syarat kehadiran bulanan.
+  - *Input Target Hari & Presets*: Ambang batas hari (default: 22 hari, dengan preset cepat: 15, 20, 22, 25, 28 hari).
+  - *Toggle Rule Lama*: Opsi kompatibilitas jika instansi ingin poin badge langsung masuk tanpa syarat 22 hari login bulanan.
 
 ### 🧹 1. Deteksi Integritas, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan
 - **Deteksi Kesamaan 100% Tanpa Beda Sedikitpun**: Mengidentifikasi tugas-tugas ganda yang memiliki kesamaan identik pada judul tugas, asosiasi proyek, personil penugasan (PIC), dan afiliasi perusahaan.

@@ -343,5 +343,213 @@ public class GamificationAdminTests
         var item = rewardsList!.First(r => r.Id == 201);
         item.RupiahEquivalent.Should().Be(20 * 50.00m); // 20 pts * 50 = Rp 1.000
     }
+
+    [Fact]
+    public async Task Admin_UpdateGamificationConfig_ShouldUpdateMonthlyBadgeUnlockSettings()
+    {
+        // Arrange
+        var controller = new GamificationController(_context, _tenantService);
+        var updateRequest = new UpdateGamificationConfigRequest(
+            RequireMonthlyLoginForBadgeUnlock: true,
+            MonthlyBadgeUnlockDaysThreshold: 22,
+            BadgeDirectPointsEnabled: false
+        );
+
+        // Act
+        var updateResult = await controller.UpdateGamificationConfig(updateRequest) as OkObjectResult;
+        updateResult.Should().NotBeNull();
+        updateResult!.StatusCode.Should().Be(200);
+
+        // Assert
+        var configResult = await controller.GetGamificationConfig() as OkObjectResult;
+        configResult.Should().NotBeNull();
+        var data = configResult!.Value.GetType().GetProperty("data")?.GetValue(configResult.Value) as GamificationConfigDto;
+        data.Should().NotBeNull();
+        data!.RequireMonthlyLoginForBadgeUnlock.Should().BeTrue();
+        data.MonthlyBadgeUnlockDaysThreshold.Should().Be(22);
+        data.BadgeDirectPointsEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Gamification_MonthlyBadgeUnlockRule_ShouldKeepBadgesLockedAndExcludePoints_WhenCheckInsBelow22()
+    {
+        // Arrange: Configure rule (RequireMonthlyLogin=true, Threshold=22, DirectPoints=false)
+        _context.SystemSettings.AddRange(
+            new SystemSetting { Key = "Gamification:RequireMonthlyLoginForBadgeUnlock", Value = "true" },
+            new SystemSetting { Key = "Gamification:MonthlyBadgeUnlockDaysThreshold", Value = "22" },
+            new SystemSetting { Key = "Gamification:BadgeDirectPointsEnabled", Value = "false" }
+        );
+
+        // User "user-staf" has 10 check-in days this month (100 pts) and 1 badge (BUG_HUNTER = 150 pts)
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        for (int i = 1; i <= 10; i++)
+        {
+            _context.DailyCheckIns.Add(new DailyCheckIn
+            {
+                UserId = "user-staf",
+                CheckInDate = new DateOnly(today.Year, today.Month, i),
+                CheckInTime = DateTimeOffset.UtcNow,
+                PointsEarned = 10,
+                StreakDay = i
+            });
+        }
+
+        _context.UserBadges.Add(new UserBadge
+        {
+            UserId = "user-staf",
+            BadgeId = 101, // BUG_HUNTER, 150 pts
+            UnlockedAt = DateTimeOffset.UtcNow
+        });
+
+        // Add 2 consecutive task days so user is eligible for gamification
+        _context.Tasks.AddRange(
+            new WorkTask { Title = "Task Day 1", CreatedByUserId = "user-staf", AssignedToUserId = "user-staf", CreatedAt = DateTimeOffset.UtcNow.AddDays(-1), UpdatedAt = DateTimeOffset.UtcNow.AddDays(-1) },
+            new WorkTask { Title = "Task Day 2", CreatedByUserId = "user-staf", AssignedToUserId = "user-staf", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow }
+        );
+
+        await _context.SaveChangesAsync();
+
+        var stafTenantService = new FakeTenantService(10, "WCH", "user-staf", false);
+        var controller = new GamificationController(_context, stafTenantService);
+
+        // Act 1: GetGamificationStatus
+        var statusResult = await controller.GetGamificationStatus() as OkObjectResult;
+        statusResult.Should().NotBeNull();
+        var summary = statusResult!.Value.GetType().GetProperty("data")?.GetValue(statusResult.Value) as GamificationSummaryDto;
+        summary.Should().NotBeNull();
+
+        // Assert 1: Badges should be locked and badge points excluded from total points
+        summary!.IsMonthlyBadgeUnlocked.Should().BeFalse();
+        summary.BadgePoints.Should().Be(0);
+        summary.LockedBadgePoints.Should().Be(150);
+        summary.TotalCurrentPoints.Should().Be(100); // Only check-in points (10 * 10), NOT 250!
+        summary.TotalBadgesUnlocked.Should().Be(0);
+        summary.RequireMonthlyLoginForBadgeUnlock.Should().BeTrue();
+        summary.MonthlyBadgeUnlockDaysThreshold.Should().Be(22);
+
+        // Act 2: GetBadges
+        var badgesResult = await controller.GetBadges() as OkObjectResult;
+        badgesResult.Should().NotBeNull();
+        var badgesData = badgesResult!.Value.GetType().GetProperty("data")?.GetValue(badgesResult.Value) as List<BadgeItemDto>;
+        badgesData.Should().NotBeNull();
+        var badge = badgesData!.First(b => b.Id == 101);
+        badge.IsUnlocked.Should().BeFalse(); // Locked because check-ins < 22 days!
+    }
+
+    [Fact]
+    public async Task Gamification_MonthlyBadgeUnlockRule_ShouldUnlockBadgesAndIncludePoints_WhenCheckInsReach22()
+    {
+        // Arrange: Configure rule (RequireMonthlyLogin=true, Threshold=22, DirectPoints=false)
+        _context.SystemSettings.AddRange(
+            new SystemSetting { Key = "Gamification:RequireMonthlyLoginForBadgeUnlock", Value = "true" },
+            new SystemSetting { Key = "Gamification:MonthlyBadgeUnlockDaysThreshold", Value = "22" },
+            new SystemSetting { Key = "Gamification:BadgeDirectPointsEnabled", Value = "false" }
+        );
+
+        // User "user-staf" has 22 check-in days this month (220 pts) and 1 badge (BUG_HUNTER = 150 pts)
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        for (int i = 1; i <= 22; i++)
+        {
+            _context.DailyCheckIns.Add(new DailyCheckIn
+            {
+                UserId = "user-staf",
+                CheckInDate = new DateOnly(today.Year, today.Month, i),
+                CheckInTime = DateTimeOffset.UtcNow,
+                PointsEarned = 10,
+                StreakDay = i
+            });
+        }
+
+        _context.UserBadges.Add(new UserBadge
+        {
+            UserId = "user-staf",
+            BadgeId = 101, // BUG_HUNTER, 150 pts
+            UnlockedAt = DateTimeOffset.UtcNow
+        });
+
+        // Add 2 consecutive task days
+        _context.Tasks.AddRange(
+            new WorkTask { Title = "Task Day 1", CreatedByUserId = "user-staf", AssignedToUserId = "user-staf", CreatedAt = DateTimeOffset.UtcNow.AddDays(-1), UpdatedAt = DateTimeOffset.UtcNow.AddDays(-1) },
+            new WorkTask { Title = "Task Day 2", CreatedByUserId = "user-staf", AssignedToUserId = "user-staf", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow }
+        );
+
+        await _context.SaveChangesAsync();
+
+        var stafTenantService = new FakeTenantService(10, "WCH", "user-staf", false);
+        var controller = new GamificationController(_context, stafTenantService);
+
+        // Act 1: GetGamificationStatus
+        var statusResult = await controller.GetGamificationStatus() as OkObjectResult;
+        statusResult.Should().NotBeNull();
+        var summary = statusResult!.Value.GetType().GetProperty("data")?.GetValue(statusResult.Value) as GamificationSummaryDto;
+        summary.Should().NotBeNull();
+
+        // Assert 1: Badges should be unlocked and badge points included
+        summary!.IsMonthlyBadgeUnlocked.Should().BeTrue();
+        summary.BadgePoints.Should().Be(150);
+        summary.LockedBadgePoints.Should().Be(0);
+        summary.TotalCurrentPoints.Should().Be(220 + 100 + 150); // 220 check-in + 100 milestone-15 bonus + 150 badge = 470 pts!
+        summary.TotalBadgesUnlocked.Should().Be(1);
+
+        // Act 2: GetBadges
+        var badgesResult = await controller.GetBadges() as OkObjectResult;
+        badgesResult.Should().NotBeNull();
+        var badgesData = badgesResult!.Value.GetType().GetProperty("data")?.GetValue(badgesResult.Value) as List<BadgeItemDto>;
+        badgesData.Should().NotBeNull();
+        var badge = badgesData!.First(b => b.Id == 101);
+        badge.IsUnlocked.Should().BeTrue(); // Unlocked because check-ins >= 22!
+    }
+
+    [Fact]
+    public async Task Gamification_MonthlyBadgeUnlockRule_ShouldUnlockImmediately_WhenDirectPointsEnabled()
+    {
+        // Arrange: Rule legacy enabled (BadgeDirectPointsEnabled=true)
+        _context.SystemSettings.AddRange(
+            new SystemSetting { Key = "Gamification:RequireMonthlyLoginForBadgeUnlock", Value = "true" },
+            new SystemSetting { Key = "Gamification:MonthlyBadgeUnlockDaysThreshold", Value = "22" },
+            new SystemSetting { Key = "Gamification:BadgeDirectPointsEnabled", Value = "true" }
+        );
+
+        // User only has 5 check-ins
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        for (int i = 1; i <= 5; i++)
+        {
+            _context.DailyCheckIns.Add(new DailyCheckIn
+            {
+                UserId = "user-staf",
+                CheckInDate = new DateOnly(today.Year, today.Month, i),
+                CheckInTime = DateTimeOffset.UtcNow,
+                PointsEarned = 10,
+                StreakDay = i
+            });
+        }
+
+        _context.UserBadges.Add(new UserBadge
+        {
+            UserId = "user-staf",
+            BadgeId = 101, // 150 pts
+            UnlockedAt = DateTimeOffset.UtcNow
+        });
+
+        _context.Tasks.AddRange(
+            new WorkTask { Title = "Task Day 1", CreatedByUserId = "user-staf", AssignedToUserId = "user-staf", CreatedAt = DateTimeOffset.UtcNow.AddDays(-1), UpdatedAt = DateTimeOffset.UtcNow.AddDays(-1) },
+            new WorkTask { Title = "Task Day 2", CreatedByUserId = "user-staf", AssignedToUserId = "user-staf", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow }
+        );
+
+        await _context.SaveChangesAsync();
+
+        var stafTenantService = new FakeTenantService(10, "WCH", "user-staf", false);
+        var controller = new GamificationController(_context, stafTenantService);
+
+        // Act
+        var statusResult = await controller.GetGamificationStatus() as OkObjectResult;
+        statusResult.Should().NotBeNull();
+        var summary = statusResult!.Value.GetType().GetProperty("data")?.GetValue(statusResult.Value) as GamificationSummaryDto;
+
+        // Assert: Direct points mode allows badge points immediately
+        summary!.IsMonthlyBadgeUnlocked.Should().BeTrue();
+        summary.BadgePoints.Should().Be(150);
+        summary.TotalCurrentPoints.Should().Be(50 + 150);
+    }
 }
 

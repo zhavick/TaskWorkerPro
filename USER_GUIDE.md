@@ -800,7 +800,11 @@ Seluruh sub-halaman pada modul gamifikasi telah distandarisasi untuk menghadirka
    - **Aturan Perolehan Poin Check-In**:
      - **Pencapaian 15 Hari**: Pengguna yang konsisten melakukan daily check-in selama 15 hari berhak memperoleh **1/2 (50%)** dari total akumulasi target poin check-in bulanan.
      - **Pencapaian 30 Hari (Penuh)**: Pengguna yang menyelesaikan daily check-in hingga 30 hari penuh berhak memperoleh **1x (100%)** total akumulasi poin bulanan secara utuh.
-   - **Akumulasi Poin Lencana (Badge Points Aditif)**: Perolehan poin dari pencapaian lencana prestasi (*Master Badges*) bersifat aditif langsung dan **ditambahkan di atas** akumulasi saldo poin check-in bulanan Anda.
+   - **Aturan Pembukaan Lencana & Poin Hadiah (Syarat Login & Klaim 22 Hari Bulanan)**:
+     - **Mekanisme Gamifikasi Baru**: Perolehan lencana (*Badge*) **tidak otomatis langsung menambahkan ke saldo poin**. Poin diperoleh melalui login berkala dan klaim poin harian (*Daily Check-In*).
+     - **Target 22 Hari Login Bulanan**: Jika pengguna login dan mengklaim poin minimal **22 hari dalam sebulan** (setara hari kerja efektif standar), maka seluruh lencana dan poin badge Anda otomatis terbuka dan dikreditkan ke saldo akun.
+     - **Jika Belum Mencapai 22 Hari**: Lencana akan berstatus terkunci (*locked*) dan poin badge disimpan sementara (tidak dapat dicairkan) hingga target kehadiran bulanan tercapai.
+     - **Pengaturan Administrator**: Kebijakan ini dapat dikonfigurasi melalui menu **Konfigurasi (`/configuration`) -> Tab Gamifikasi & Poin Hadiah**, termasuk pengaturan ambang batas hari (misal 15, 20, 22, 25 hari) dan opsi rule lama (*Poin Langsung Masuk*) jika organisasi menghendaki.
 
 2. **Melakukan Check-In Harian**:
    - Buka menu **Daily Check-In & Hadiah** pada sidebar navigasi atau klik kartu metrik ke-5 di Dashboard utama.
@@ -1114,6 +1118,16 @@ Khusus pengguna **Administrator**:
   - *Minimal Poin per Klaim*: Batas paling sedikit poin untuk mengajukan 1 voucher (contoh: 50 poin).
   - *Maksimal Poin per Transaksi*: Batas maksimal poin per satu kali penukaran (contoh: 5.000 poin).
   - *Toggle Klaim Aktif*: Sakelar untuk menonaktifkan atau mengaktifkan sementara modul klaim hadiah saat masa pemeliharaan anggaran.
+
+### 22.5 Aturan Pembukaan Lencana & Syarat Login 22 Hari Bulanan
+- **Syarat Login Bulanan (Require Monthly Login)**:
+  - Administrator dapat mengaktifkan atau menonaktifkan kewajiban kehadiran/check-in bulanan untuk membuka badge.
+  - Saat diaktifkan (default: Aktif), seluruh lencana dan poin badge akan berstatus terkunci hingga karyawan mencapai target hari login dalam bulan tersebut.
+- **Target Hari Login & Klaim Bulanan**:
+  - Secara default ditetapkan **22 Hari** (mengikuti standar hari kerja sebulan kalender).
+  - Dilengkapi tombol preset cepat: **15 Hari**, **20 Hari**, **22 Hari (Default)**, **25 Hari**, dan **28 Hari**.
+- **Opsi Rule Lama (Poin Badge Langsung Masuk)**:
+  - Toggle alternatif jika perusahaan menghendaki poin lencana langsung masuk ke saldo karyawan seketika saat badge diraih tanpa menunggu target 22 hari login bulanan.
 
 ---
 

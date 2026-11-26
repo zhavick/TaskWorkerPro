@@ -49,6 +49,9 @@ export interface GamificationConfigData {
   totalSpentMonth: number;
   remainingMonthlyBudget: number;
   budgetUtilizationPercent: number;
+  requireMonthlyLoginForBadgeUnlock?: boolean;
+  monthlyBadgeUnlockDaysThreshold?: number;
+  badgeDirectPointsEnabled?: boolean;
 }
 
 export interface RecentClaimLog {
@@ -95,6 +98,9 @@ export function GamificationSettingsManager() {
   const [dailyCheckInPoints, setDailyCheckInPoints] = useState<number>(10);
   const [monthlyMilestonePoints, setMonthlyMilestonePoints] = useState<number>(500);
   const [enableRewardClaims, setEnableRewardClaims] = useState<boolean>(true);
+  const [requireMonthlyLoginForBadgeUnlock, setRequireMonthlyLoginForBadgeUnlock] = useState<boolean>(true);
+  const [monthlyBadgeUnlockDaysThreshold, setMonthlyBadgeUnlockDaysThreshold] = useState<number>(22);
+  const [badgeDirectPointsEnabled, setBadgeDirectPointsEnabled] = useState<boolean>(false);
 
   // Live simulator state
   const [simulatorPoints, setSimulatorPoints] = useState<number>(100);
@@ -137,6 +143,9 @@ export function GamificationSettingsManager() {
       setDailyCheckInPoints(configData.dailyCheckInPoints ?? 10);
       setMonthlyMilestonePoints(configData.monthlyMilestonePoints ?? 500);
       setEnableRewardClaims(configData.enableRewardClaims ?? true);
+      setRequireMonthlyLoginForBadgeUnlock(configData.requireMonthlyLoginForBadgeUnlock ?? true);
+      setMonthlyBadgeUnlockDaysThreshold(configData.monthlyBadgeUnlockDaysThreshold ?? 22);
+      setBadgeDirectPointsEnabled(configData.badgeDirectPointsEnabled ?? false);
     }
   }, [configData]);
 
@@ -156,7 +165,10 @@ export function GamificationSettingsManager() {
       maxClaimPointsPerTx !== (configData.maxClaimPointsPerTx ?? 1000) ||
       dailyCheckInPoints !== (configData.dailyCheckInPoints ?? 10) ||
       monthlyMilestonePoints !== (configData.monthlyMilestonePoints ?? 500) ||
-      enableRewardClaims !== (configData.enableRewardClaims ?? true)
+      enableRewardClaims !== (configData.enableRewardClaims ?? true) ||
+      requireMonthlyLoginForBadgeUnlock !== (configData.requireMonthlyLoginForBadgeUnlock ?? true) ||
+      monthlyBadgeUnlockDaysThreshold !== (configData.monthlyBadgeUnlockDaysThreshold ?? 22) ||
+      badgeDirectPointsEnabled !== (configData.badgeDirectPointsEnabled ?? false)
     );
   }, [
     configData,
@@ -168,6 +180,9 @@ export function GamificationSettingsManager() {
     dailyCheckInPoints,
     monthlyMilestonePoints,
     enableRewardClaims,
+    requireMonthlyLoginForBadgeUnlock,
+    monthlyBadgeUnlockDaysThreshold,
+    badgeDirectPointsEnabled,
   ]);
 
   const handleResetGamification = () => {
@@ -180,6 +195,9 @@ export function GamificationSettingsManager() {
       setDailyCheckInPoints(configData.dailyCheckInPoints ?? 10);
       setMonthlyMilestonePoints(configData.monthlyMilestonePoints ?? 500);
       setEnableRewardClaims(configData.enableRewardClaims ?? true);
+      setRequireMonthlyLoginForBadgeUnlock(configData.requireMonthlyLoginForBadgeUnlock ?? true);
+      setMonthlyBadgeUnlockDaysThreshold(configData.monthlyBadgeUnlockDaysThreshold ?? 22);
+      setBadgeDirectPointsEnabled(configData.badgeDirectPointsEnabled ?? false);
       toast.info("Pengaturan gamifikasi dikembalikan ke nilai semula.");
     }
   };
@@ -197,6 +215,9 @@ export function GamificationSettingsManager() {
         dailyCheckInPoints,
         monthlyMilestonePoints,
         enableRewardClaims,
+        requireMonthlyLoginForBadgeUnlock,
+        monthlyBadgeUnlockDaysThreshold,
+        badgeDirectPointsEnabled,
       };
       const res = await apiClient.put("/gamification/config", payload);
       return res.data;
@@ -209,6 +230,7 @@ export function GamificationSettingsManager() {
       queryClient.invalidateQueries({ queryKey: ["gamificationRewards"] });
       queryClient.invalidateQueries({ queryKey: ["gamificationAdminClaims"] });
       queryClient.invalidateQueries({ queryKey: ["gamificationStatus"] });
+      queryClient.invalidateQueries({ queryKey: ["gamificationBadges"] });
       refetchConfig();
       refetchClaims();
     },
@@ -720,6 +742,149 @@ export function GamificationSettingsManager() {
               <p className="mt-1 text-[10px] text-gray-500">
                 Bonus tambahan saat mencapai streak sebulan.
               </p>
+            </div>
+          </div>
+
+          {/* Section: Aturan Pembukaan Lencana & Poin Hadiah (Badge Points & Monthly Login Rule) */}
+          <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/30 p-4.5 dark:border-indigo-900/50 dark:bg-indigo-950/20">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-indigo-100 pb-3 dark:border-indigo-900/50">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+                  <Award className="h-4 w-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-gray-900 dark:text-white">
+                    Aturan Pembukaan Lencana &amp; Poin Hadiah (Syarat Login Bulanan)
+                  </h4>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                    Kebijakan perolehan poin badge melalui login berkala dan klaim poin bulanan
+                  </p>
+                </div>
+              </div>
+
+              {/* Toggle Require Monthly Login */}
+              <div className="flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 dark:border-indigo-800 dark:bg-gray-800">
+                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                  Syarat Login Bulanan:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRequireMonthlyLoginForBadgeUnlock(!requireMonthlyLoginForBadgeUnlock)}
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
+                    requireMonthlyLoginForBadgeUnlock ? "bg-indigo-600" : "bg-gray-300 dark:bg-gray-600"
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                      requireMonthlyLoginForBadgeUnlock ? "translate-x-4" : "translate-x-0"
+                    }`}
+                  />
+                </button>
+                <span
+                  className={`text-xs font-bold ${
+                    requireMonthlyLoginForBadgeUnlock
+                      ? "text-indigo-600 dark:text-indigo-400"
+                      : "text-gray-500 dark:text-gray-400"
+                  }`}
+                >
+                  {requireMonthlyLoginForBadgeUnlock ? "Diwajibkan" : "Bebas (Langsung)"}
+                </span>
+              </div>
+            </div>
+
+            {/* Explanatory Alert */}
+            <div className="mt-3 flex items-start gap-2.5 rounded-xl bg-white/80 p-3 text-xs text-gray-700 border border-indigo-100 dark:bg-gray-900/80 dark:border-indigo-900/40 dark:text-gray-300">
+              <Sparkles className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-[11px]">
+                <p className="font-semibold text-gray-900 dark:text-white">
+                  Mekanisme Rule Gamifikasi:
+                </p>
+                <p className="text-gray-600 dark:text-gray-400 leading-relaxed">
+                  Poin lencana (badge) <strong>tidak otomatis langsung menambahkan ke saldo poin</strong>. Poin diperoleh dengan cara login berkala dan klaim poin harian. Jika user melakukan login &amp; klaim poin selama minimal <strong>{monthlyBadgeUnlockDaysThreshold} hari dalam sebulan</strong>, maka seluruh lencana beserta poin dari badge akan terbuka dan dikreditkan ke saldo user. Jika target hari tidak tercapai, lencana akan tetap terkunci.
+                </p>
+              </div>
+            </div>
+
+            {/* Threshold & Options Grid */}
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* Threshold Days Input */}
+              <div className={cn(
+                "rounded-xl border bg-white p-3.5 transition dark:bg-gray-900",
+                requireMonthlyLoginForBadgeUnlock
+                  ? "border-indigo-200 dark:border-indigo-900"
+                  : "border-gray-200 opacity-60 dark:border-gray-800"
+              )}>
+                <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Target Hari Login &amp; Klaim per Bulan
+                </label>
+                <div className="relative">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={31}
+                    disabled={!requireMonthlyLoginForBadgeUnlock}
+                    value={monthlyBadgeUnlockDaysThreshold}
+                    onChange={(e) =>
+                      setMonthlyBadgeUnlockDaysThreshold(Math.min(31, Math.max(1, parseInt(e.target.value) || 1)))
+                    }
+                    className="pr-14 text-xs font-bold"
+                  />
+                  <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-gray-400">
+                    Hari
+                  </span>
+                </div>
+                {/* Presets */}
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {[15, 20, 22, 25, 28].map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      disabled={!requireMonthlyLoginForBadgeUnlock}
+                      onClick={() => setMonthlyBadgeUnlockDaysThreshold(days)}
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
+                        monthlyBadgeUnlockDaysThreshold === days
+                          ? "border-indigo-500 bg-indigo-50 text-indigo-700 font-bold dark:border-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300"
+                          : "border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+                      }`}
+                    >
+                      {days} Hari {days === 22 && "(Default)"}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[10px] text-gray-500">
+                  Jumlah hari check-in yang harus dicapai karyawan dalam 1 bulan kalender untuk membuka badge.
+                </p>
+              </div>
+
+              {/* Direct Points Toggle (Legacy Mode) */}
+              <div className="rounded-xl border border-gray-200 bg-white p-3.5 dark:border-gray-800 dark:bg-gray-900 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                      Rule Lama: Poin Badge Langsung Masuk
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setBadgeDirectPointsEnabled(!badgeDirectPointsEnabled)}
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
+                        badgeDirectPointsEnabled ? "bg-amber-600" : "bg-gray-300 dark:bg-gray-600"
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                          badgeDirectPointsEnabled ? "translate-x-4" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                  <p className="mt-2 text-[11px] text-gray-500 leading-relaxed">
+                    Jika diaktifkan, poin lencana akan langsung ditambahkan ke saldo pengguna saat lencana diraih, mengabaikan syarat 22 hari login bulanan.
+                  </p>
+                </div>
+                <div className="mt-2 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                  {badgeDirectPointsEnabled ? "⚠️ Mode Rule Lama aktif (tanpa syarat login bulanan)" : "✓ Mode Default aktif (wajib login & klaim 22 hari)"}
+                </div>
+              </div>
             </div>
           </div>
 

@@ -189,6 +189,28 @@ export default function GamificationPage() {
         </div>
       )}
 
+      {/* Monthly Login Badge Unlock Requirement Banner */}
+      {summary?.requireMonthlyLoginForBadgeUnlock && !summary?.isMonthlyBadgeUnlocked && (
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-indigo-950 shadow-xs dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Award className="h-5 w-5 text-indigo-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs sm:text-sm font-bold">
+                Syarat Pembukaan Lencana &amp; Poin Badge ({summary?.daysCheckedInThisMonth || 0}/{summary?.monthlyBadgeUnlockDaysThreshold || 22} Hari Login Bulanan)
+              </p>
+              <p className="text-xs text-indigo-800/90 dark:text-indigo-300/90 mt-0.5 leading-relaxed">
+                Poin dari lencana (+{summary?.lockedBadgePoints || 0} Pts) akan otomatis terbuka dan dikreditkan ke saldo Anda setelah Anda login &amp; mengklaim poin selama minimal {summary?.monthlyBadgeUnlockDaysThreshold || 22} hari dalam bulan ini.
+              </p>
+            </div>
+          </div>
+          <div className="self-end sm:self-center shrink-0">
+            <span className="inline-flex items-center rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 shadow-2xs dark:bg-gray-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+              Sisa {Math.max(0, (summary?.monthlyBadgeUnlockDaysThreshold || 22) - (summary?.daysCheckedInThisMonth || 0))} Hari Lagi
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* 4 Standardized KPI Metric Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: Saldo Poin */}
@@ -244,7 +266,9 @@ export default function GamificationPage() {
             <span className="text-xs font-bold text-gray-400">/ {badges.length}</span>
           </div>
           <span className="text-[11px] text-gray-500 dark:text-gray-400">
-            Lencana prestasi produktivitas terbuka
+            {summary?.requireMonthlyLoginForBadgeUnlock && !summary?.isMonthlyBadgeUnlocked
+              ? "Terkunci hingga target 22 hari login tercapai"
+              : "Lencana prestasi produktivitas terbuka"}
           </span>
         </div>
 
@@ -262,9 +286,15 @@ export default function GamificationPage() {
             +{summary?.badgePoints || 0}{" "}
             <span className="text-xs font-bold text-gray-400">PTS</span>
           </div>
-          <span className="text-[11px] text-gray-500 dark:text-gray-400">
-            Dari seluruh pencapaian permanen
-          </span>
+          {summary?.requireMonthlyLoginForBadgeUnlock && !summary?.isMonthlyBadgeUnlocked && (summary?.lockedBadgePoints || 0) > 0 ? (
+            <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold block mt-0.5">
+              🔒 +{summary?.lockedBadgePoints} Pts terkunci ({summary?.daysCheckedInThisMonth || 0}/{summary?.monthlyBadgeUnlockDaysThreshold || 22} Hari)
+            </span>
+          ) : (
+            <span className="text-[11px] text-gray-500 dark:text-gray-400">
+              Dari seluruh pencapaian permanen
+            </span>
+          )}
         </div>
       </div>
 

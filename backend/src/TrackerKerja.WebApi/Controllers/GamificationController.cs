@@ -158,6 +158,7 @@ public class GamificationController : ControllerBase
 
         var isAdmin = _tenantService.IsAdmin || (User?.Identity?.IsAuthenticated == true && (User.IsInRole("Administrator") || User.IsInRole("Project Manager") || User.IsInRole("ProjectManager")));
         var (hasCreatedTask, consecutiveTaskDays) = await EvaluateTaskGamificationEligibilityAsync(_context, userId, isAdmin);
+        var (_, _, _, _, _, _, _, _, _, requireMonthlyLoginForBadgeUnlock, monthlyBadgeUnlockDaysThreshold, badgeDirectPointsEnabled) = await GetGamificationSettingsAsync();
 
         if (!hasCreatedTask)
         {
@@ -173,14 +174,13 @@ public class GamificationController : ControllerBase
                 TotalBadgesUnlocked: 0,
                 HasCreatedTask: false,
                 ConsecutiveTaskDays: consecutiveTaskDays,
-                RequiredConsecutiveTaskDays: 2
+                RequiredConsecutiveTaskDays: 2,
+                RequireMonthlyLoginForBadgeUnlock: requireMonthlyLoginForBadgeUnlock,
+                MonthlyBadgeUnlockDaysThreshold: monthlyBadgeUnlockDaysThreshold,
+                IsMonthlyBadgeUnlocked: false,
+                LockedBadgePoints: 0
             );
             return Ok(new { success = true, data = emptyDto });
-        }
-
-        if (_badgeService != null)
-        {
-            await _badgeService.EvaluateBadgesAsync(userId);
         }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -202,20 +202,30 @@ public class GamificationController : ControllerBase
         bool reached30 = daysCheckedInThisMonth >= 30;
         int milestoneBonus = (reached15 ? 100 : 0) + (reached30 ? 200 : 0);
 
-        // 2. Permanent additive badge points
+        // Rule: Badge unlocking condition (login/checkin threshold in current month)
+        bool isMonthlyBadgeUnlocked = !requireMonthlyLoginForBadgeUnlock || badgeDirectPointsEnabled || (daysCheckedInThisMonth >= monthlyBadgeUnlockDaysThreshold);
+
+        if (_badgeService != null && isMonthlyBadgeUnlocked)
+        {
+            await _badgeService.EvaluateBadgesAsync(userId);
+        }
+
+        // 2. Permanent additive badge points (only added if rule condition is met or direct points enabled)
         var userBadges = await _context.UserBadges
             .Include(ub => ub.Badge)
             .Where(ub => ub.UserId == userId)
             .ToListAsync();
 
-        int badgePoints = userBadges.Sum(ub => ub.Badge.Points);
+        int rawBadgePoints = userBadges.Sum(ub => ub.Badge.Points);
+        int effectiveBadgePoints = (badgeDirectPointsEnabled || isMonthlyBadgeUnlocked) ? rawBadgePoints : 0;
+        int lockedBadgePoints = (badgeDirectPointsEnabled || isMonthlyBadgeUnlocked) ? 0 : rawBadgePoints;
 
         // 3. Claims spent
         var pointsSpent = await _context.RewardClaims
             .Where(rc => rc.UserId == userId && rc.Status != ClaimStatus.Rejected)
             .SumAsync(rc => rc.PointsSpent);
 
-        int totalCurrentPoints = Math.Max(0, (monthlyCheckInPoints + milestoneBonus + badgePoints) - pointsSpent);
+        int totalCurrentPoints = Math.Max(0, (monthlyCheckInPoints + milestoneBonus + effectiveBadgePoints) - pointsSpent);
 
         // 4. Streak calculation with 2-day tolerance
         int currentStreak = 0;
@@ -233,19 +243,25 @@ public class GamificationController : ControllerBase
             }
         }
 
+        int displayedUnlockedBadgesCount = isMonthlyBadgeUnlocked ? userBadges.Count : 0;
+
         var dto = new GamificationSummaryDto(
             totalCurrentPoints,
             monthlyCheckInPoints + milestoneBonus,
-            badgePoints,
+            effectiveBadgePoints,
             currentStreak,
             hasCheckedInToday,
             daysCheckedInThisMonth,
             reached15,
             reached30,
-            userBadges.Count,
+            displayedUnlockedBadgesCount,
             HasCreatedTask: true,
             ConsecutiveTaskDays: consecutiveTaskDays,
-            RequiredConsecutiveTaskDays: 2
+            RequiredConsecutiveTaskDays: 2,
+            RequireMonthlyLoginForBadgeUnlock: requireMonthlyLoginForBadgeUnlock,
+            MonthlyBadgeUnlockDaysThreshold: monthlyBadgeUnlockDaysThreshold,
+            IsMonthlyBadgeUnlocked: isMonthlyBadgeUnlocked,
+            LockedBadgePoints: lockedBadgePoints
         );
 
         return Ok(new { success = true, data = dto });
@@ -305,7 +321,8 @@ public class GamificationController : ControllerBase
             }
         }
 
-        var (_, _, _, _, _, _, dailyPts, milestonePts, _) = await GetGamificationSettingsAsync();
+        var (_, _, _, _, _, _, dailyPts, milestonePts, _,
+             requireMonthlyLoginForBadgeUnlock, monthlyBadgeUnlockDaysThreshold, badgeDirectPointsEnabled) = await GetGamificationSettingsAsync();
         bool isMonthlyMilestone = newStreak >= 30;
         int pointsEarned = dailyPts;
         if (isMonthlyMilestone)
@@ -326,20 +343,43 @@ public class GamificationController : ControllerBase
         _context.DailyCheckIns.Add(entry);
         await _context.SaveChangesAsync();
 
+        var daysCheckedInThisMonth = await _context.DailyCheckIns
+            .CountAsync(c => c.UserId == userId && c.CheckInDate.Month == today.Month && c.CheckInDate.Year == today.Year);
+
+        bool isMonthlyBadgeUnlocked = !requireMonthlyLoginForBadgeUnlock || badgeDirectPointsEnabled || (daysCheckedInThisMonth >= monthlyBadgeUnlockDaysThreshold);
+
         if (_badgeService != null)
         {
             await _badgeService.EvaluateBadgesAsync(userId);
         }
 
+        string message = isMonthlyMilestone
+            ? $"Luar biasa! Anda mencapai Monthly Streak 30 Hari! +{pointsEarned} Poin diperoleh & reward milestone terbuka!"
+            : $"Check-In berhasil! Anda mendapatkan +{pointsEarned} Poin. Rangkaian Streak: {newStreak} Hari.";
+
+        if (requireMonthlyLoginForBadgeUnlock && !badgeDirectPointsEnabled)
+        {
+            if (daysCheckedInThisMonth == monthlyBadgeUnlockDaysThreshold)
+            {
+                message += $" Selamat! Anda telah mencapai target {monthlyBadgeUnlockDaysThreshold} hari login bulan ini! Lencana & poin badge Anda kini terbuka!";
+            }
+            else if (daysCheckedInThisMonth < monthlyBadgeUnlockDaysThreshold)
+            {
+                var remaining = monthlyBadgeUnlockDaysThreshold - daysCheckedInThisMonth;
+                message += $" (Login {remaining} hari lagi bulan ini untuk membuka lencana & poin badge).";
+            }
+        }
+
         return Ok(new
         {
             success = true,
-            message = isMonthlyMilestone
-                ? $"Luar biasa! Anda mencapai Monthly Streak 30 Hari! +{pointsEarned} Poin diperoleh & reward milestone terbuka!"
-                : $"Check-In berhasil! Anda mendapatkan +{pointsEarned} Poin. Rangkaian Streak: {newStreak} Hari.",
+            message,
             pointsEarned,
             streakDay = newStreak,
-            isMonthlyMilestone
+            isMonthlyMilestone,
+            daysCheckedInThisMonth,
+            monthlyBadgeUnlockDaysThreshold,
+            isMonthlyBadgeUnlocked
         });
     }
 
@@ -382,6 +422,9 @@ public class GamificationController : ControllerBase
         var currentMonth = today.Month;
         var currentYear = today.Year;
 
+        var (_, _, _, _, _, _, _, _, _,
+             requireMonthlyLoginForBadgeUnlock, monthlyBadgeUnlockDaysThreshold, badgeDirectPointsEnabled) = await GetGamificationSettingsAsync();
+
         var users = await _context.Users
             .Where(u => u.IsApproved && (_tenantService.IsSuperAdmin && !companyId.HasValue ? true : u.CompanyId == companyId))
             .Include(u => u.DailyCheckIns.Where(c => c.CheckInDate.Month == currentMonth && c.CheckInDate.Year == currentYear))
@@ -391,7 +434,9 @@ public class GamificationController : ControllerBase
         var leaderboard = users.Select(u =>
         {
             var checkInPts = u.DailyCheckIns.Sum(c => c.PointsEarned);
-            var badgePts = u.Badges.Sum(b => b.Badge.Points);
+            var daysCheckedIn = u.DailyCheckIns.Count;
+            bool isUserBadgeUnlocked = !requireMonthlyLoginForBadgeUnlock || badgeDirectPointsEnabled || (daysCheckedIn >= monthlyBadgeUnlockDaysThreshold);
+            var badgePts = isUserBadgeUnlocked ? u.Badges.Sum(b => b.Badge.Points) : 0;
             var lastCheckIn = u.DailyCheckIns.OrderByDescending(c => c.CheckInDate).FirstOrDefault();
             int streak = lastCheckIn?.StreakDay ?? 0;
 
@@ -429,6 +474,19 @@ public class GamificationController : ControllerBase
             await _badgeService.EvaluateBadgesAsync(userId);
         }
 
+        var (_, _, _, _, _, _, _, _, _,
+             requireMonthlyLoginForBadgeUnlock, monthlyBadgeUnlockDaysThreshold, badgeDirectPointsEnabled) = await GetGamificationSettingsAsync();
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        int daysCheckedInThisMonth = 0;
+        if (!string.IsNullOrEmpty(userId))
+        {
+            daysCheckedInThisMonth = await _context.DailyCheckIns
+                .CountAsync(c => c.UserId == userId && c.CheckInDate.Month == today.Month && c.CheckInDate.Year == today.Year);
+        }
+
+        bool isMonthlyBadgeUnlocked = !requireMonthlyLoginForBadgeUnlock || badgeDirectPointsEnabled || (daysCheckedInThisMonth >= monthlyBadgeUnlockDaysThreshold);
+
         var masterBadges = await _context.MasterBadges
             .Where(b => b.IsActive)
             .OrderBy(b => b.OrderIndex)
@@ -438,21 +496,34 @@ public class GamificationController : ControllerBase
             .Where(ub => ub.UserId == userId)
             .ToDictionaryAsync(ub => ub.BadgeId, ub => ub.UnlockedAt);
 
-        var result = masterBadges.Select(b => new BadgeItemDto(
-            b.Id,
-            b.Code,
-            b.Name,
-            b.Description,
-            b.Category,
-            b.Icon,
-            b.Color,
-            b.Points,
-            b.Rarity,
-            myUnlocked.ContainsKey(b.Id),
-            myUnlocked.TryGetValue(b.Id, out var dt) ? dt : null
-        )).ToList();
+        var result = masterBadges.Select(b =>
+        {
+            bool hasAchieved = myUnlocked.ContainsKey(b.Id);
+            bool isUnlocked = isMonthlyBadgeUnlocked && hasAchieved;
+            return new BadgeItemDto(
+                b.Id,
+                b.Code,
+                b.Name,
+                b.Description,
+                b.Category,
+                b.Icon,
+                b.Color,
+                b.Points,
+                b.Rarity,
+                isUnlocked,
+                isUnlocked && myUnlocked.TryGetValue(b.Id, out var dt) ? dt : null
+            );
+        }).ToList();
 
-        return Ok(new { success = true, data = result });
+        return Ok(new
+        {
+            success = true,
+            data = result,
+            requireMonthlyLoginForBadgeUnlock,
+            monthlyBadgeUnlockDaysThreshold,
+            daysCheckedInThisMonth,
+            isMonthlyBadgeUnlocked
+        });
     }
 
     [HttpGet("user/{userId}")]
@@ -464,6 +535,15 @@ public class GamificationController : ControllerBase
             return NotFound(new { success = false, message = "Pengguna tidak ditemukan." });
         }
 
+        var (_, _, _, _, _, _, _, _, _,
+             requireMonthlyLoginForBadgeUnlock, monthlyBadgeUnlockDaysThreshold, badgeDirectPointsEnabled) = await GetGamificationSettingsAsync();
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var daysCheckedInThisMonth = await _context.DailyCheckIns
+            .CountAsync(c => c.UserId == userId && c.CheckInDate.Month == today.Month && c.CheckInDate.Year == today.Year);
+
+        bool isMonthlyBadgeUnlocked = !requireMonthlyLoginForBadgeUnlock || badgeDirectPointsEnabled || (daysCheckedInThisMonth >= monthlyBadgeUnlockDaysThreshold);
+
         var masterBadges = await _context.MasterBadges
             .Where(b => b.IsActive)
             .OrderBy(b => b.OrderIndex)
@@ -473,21 +553,28 @@ public class GamificationController : ControllerBase
             .Where(ub => ub.UserId == userId)
             .ToDictionaryAsync(ub => ub.BadgeId, ub => ub.UnlockedAt);
 
-        var badges = masterBadges.Select(b => new BadgeItemDto(
-            b.Id,
-            b.Code,
-            b.Name,
-            b.Description,
-            b.Category,
-            b.Icon,
-            b.Color,
-            b.Points,
-            b.Rarity,
-            userUnlocked.ContainsKey(b.Id),
-            userUnlocked.TryGetValue(b.Id, out var dt) ? dt : null
-        )).ToList();
+        var badges = masterBadges.Select(b =>
+        {
+            bool hasAchieved = userUnlocked.ContainsKey(b.Id);
+            bool isUnlocked = isMonthlyBadgeUnlocked && hasAchieved;
+            return new BadgeItemDto(
+                b.Id,
+                b.Code,
+                b.Name,
+                b.Description,
+                b.Category,
+                b.Icon,
+                b.Color,
+                b.Points,
+                b.Rarity,
+                isUnlocked,
+                isUnlocked && userUnlocked.TryGetValue(b.Id, out var dt) ? dt : null
+            );
+        }).ToList();
 
-        var totalBadgePoints = masterBadges.Where(b => userUnlocked.ContainsKey(b.Id)).Sum(b => b.Points);
+        var rawBadgePoints = masterBadges.Where(b => userUnlocked.ContainsKey(b.Id)).Sum(b => b.Points);
+        var totalBadgePoints = isMonthlyBadgeUnlocked ? rawBadgePoints : 0;
+        var unlockedCount = isMonthlyBadgeUnlocked ? userUnlocked.Count : 0;
 
         return Ok(new
         {
@@ -498,7 +585,11 @@ public class GamificationController : ControllerBase
                 userName = user.FullName,
                 avatarUrl = user.ProfilePictureUrl,
                 totalBadgePoints,
-                unlockedCount = userUnlocked.Count,
+                unlockedCount,
+                isMonthlyBadgeUnlocked,
+                daysCheckedInThisMonth,
+                monthlyBadgeUnlockDaysThreshold,
+                requireMonthlyLoginForBadgeUnlock,
                 badges
             }
         });
@@ -513,7 +604,10 @@ public class GamificationController : ControllerBase
         int MaxClaimPointsPerTx,
         int DailyCheckInPoints,
         int MonthlyMilestonePoints,
-        bool EnableRewardClaims)> GetGamificationSettingsAsync()
+        bool EnableRewardClaims,
+        bool RequireMonthlyLoginForBadgeUnlock,
+        int MonthlyBadgeUnlockDaysThreshold,
+        bool BadgeDirectPointsEnabled)> GetGamificationSettingsAsync()
     {
         var settings = await _context.SystemSettings
             .AsNoTracking()
@@ -599,13 +693,33 @@ public class GamificationController : ControllerBase
             enableClaims = ec;
         }
 
-        return (pointVal, pointBase, pointRefRp, monthlyBudget, minClaim, maxClaim, dailyPts, milestonePts, enableClaims);
+        bool requireMonthlyLoginForBadgeUnlock = true;
+        if (settings.TryGetValue("Gamification:RequireMonthlyLoginForBadgeUnlock", out var rmlStr) && bool.TryParse(rmlStr, out var rml))
+        {
+            requireMonthlyLoginForBadgeUnlock = rml;
+        }
+
+        int monthlyBadgeUnlockDaysThreshold = 22;
+        if (settings.TryGetValue("Gamification:MonthlyBadgeUnlockDaysThreshold", out var mudStr) && int.TryParse(mudStr, out var mud))
+        {
+            monthlyBadgeUnlockDaysThreshold = mud > 0 ? mud : 22;
+        }
+
+        bool badgeDirectPointsEnabled = false;
+        if (settings.TryGetValue("Gamification:BadgeDirectPointsEnabled", out var bdpStr) && bool.TryParse(bdpStr, out var bdp))
+        {
+            badgeDirectPointsEnabled = bdp;
+        }
+
+        return (pointVal, pointBase, pointRefRp, monthlyBudget, minClaim, maxClaim, dailyPts, milestonePts, enableClaims,
+                requireMonthlyLoginForBadgeUnlock, monthlyBadgeUnlockDaysThreshold, badgeDirectPointsEnabled);
     }
 
     [HttpGet("config")]
     public async Task<IActionResult> GetGamificationConfig()
     {
-        var (pointRupiahVal, pointBase, pointRefRp, monthlyBudget, minClaim, maxClaim, dailyPts, milestonePts, enableClaims) = await GetGamificationSettingsAsync();
+        var (pointRupiahVal, pointBase, pointRefRp, monthlyBudget, minClaim, maxClaim, dailyPts, milestonePts, enableClaims,
+             requireMonthlyLoginForBadgeUnlock, monthlyBadgeUnlockDaysThreshold, badgeDirectPointsEnabled) = await GetGamificationSettingsAsync();
 
         var today = DateTime.UtcNow;
         var startOfMonth = new DateTimeOffset(new DateTime(today.Year, today.Month, 1), TimeSpan.Zero);
@@ -648,7 +762,10 @@ public class GamificationController : ControllerBase
             TotalPendingAmount: totalPendingAmount,
             TotalSpentMonth: totalSpentMonth,
             RemainingMonthlyBudget: remainingMonthlyBudget,
-            BudgetUtilizationPercent: utilizationPercent
+            BudgetUtilizationPercent: utilizationPercent,
+            RequireMonthlyLoginForBadgeUnlock: requireMonthlyLoginForBadgeUnlock,
+            MonthlyBadgeUnlockDaysThreshold: monthlyBadgeUnlockDaysThreshold,
+            BadgeDirectPointsEnabled: badgeDirectPointsEnabled
         );
 
         return Ok(new { success = true, data = dto });
@@ -732,6 +849,21 @@ public class GamificationController : ControllerBase
             await UpsertSetting("Gamification:EnableRewardClaims", request.EnableRewardClaims.Value.ToString().ToLowerInvariant(), "Status aktif/nonaktif modul klaim hadiah");
         }
 
+        if (request.RequireMonthlyLoginForBadgeUnlock.HasValue)
+        {
+            await UpsertSetting("Gamification:RequireMonthlyLoginForBadgeUnlock", request.RequireMonthlyLoginForBadgeUnlock.Value.ToString().ToLowerInvariant(), "Syarat login bulanan untuk membuka badge");
+        }
+
+        if (request.MonthlyBadgeUnlockDaysThreshold.HasValue)
+        {
+            await UpsertSetting("Gamification:MonthlyBadgeUnlockDaysThreshold", request.MonthlyBadgeUnlockDaysThreshold.Value.ToString(), "Target hari login per bulan untuk unlock badge");
+        }
+
+        if (request.BadgeDirectPointsEnabled.HasValue)
+        {
+            await UpsertSetting("Gamification:BadgeDirectPointsEnabled", request.BadgeDirectPointsEnabled.Value.ToString().ToLowerInvariant(), "Apakah badge langsung menambahkan poin tanpa syarat login bulanan");
+        }
+
         await _context.SaveChangesAsync();
 
         return Ok(new
@@ -744,7 +876,7 @@ public class GamificationController : ControllerBase
     [HttpGet("rewards")]
     public async Task<IActionResult> GetRewards()
     {
-        var (pointRupiahVal, _, _, _, _, _, _, _, _) = await GetGamificationSettingsAsync();
+        var (pointRupiahVal, _, _, _, _, _, _, _, _, _, _, _) = await GetGamificationSettingsAsync();
 
         var rewards = await _context.RewardItems
             .Where(r => r.IsActive)
@@ -784,7 +916,8 @@ public class GamificationController : ControllerBase
             });
         }
 
-        var (pointRupiahVal, _, _, _, minClaim, maxClaim, _, _, enableClaims) = await GetGamificationSettingsAsync();
+        var (pointRupiahVal, _, _, _, minClaim, maxClaim, _, _, enableClaims,
+             requireMonthlyLoginForBadgeUnlock, monthlyBadgeUnlockDaysThreshold, badgeDirectPointsEnabled) = await GetGamificationSettingsAsync();
         if (!enableClaims)
         {
             return BadRequest(new { success = false, message = "Modul penukaran hadiah sedang dinonaktifkan sementara oleh Administrator." });
@@ -827,9 +960,16 @@ public class GamificationController : ControllerBase
             .Where(c => c.UserId == userId && c.CheckInDate.Month == today.Month && c.CheckInDate.Year == today.Year)
             .SumAsync(c => c.PointsEarned);
 
-        var badgePts = await _context.UserBadges
+        var daysCheckedInThisMonth = await _context.DailyCheckIns
+            .CountAsync(c => c.UserId == userId && c.CheckInDate.Month == today.Month && c.CheckInDate.Year == today.Year);
+
+        bool isMonthlyBadgeUnlocked = !requireMonthlyLoginForBadgeUnlock || badgeDirectPointsEnabled || (daysCheckedInThisMonth >= monthlyBadgeUnlockDaysThreshold);
+
+        var rawBadgePts = await _context.UserBadges
             .Where(ub => ub.UserId == userId)
             .SumAsync(ub => ub.Badge.Points);
+
+        var badgePts = isMonthlyBadgeUnlocked ? rawBadgePts : 0;
 
         var spentPts = await _context.RewardClaims
             .Where(rc => rc.UserId == userId && rc.Status != ClaimStatus.Rejected)

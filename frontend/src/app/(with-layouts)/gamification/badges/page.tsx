@@ -151,6 +151,15 @@ export default function BadgesGalleryPage() {
     },
   });
 
+  // 2b. Gamification Summary (to check monthly badge unlock requirement)
+  const { data: summary } = useQuery<any>({
+    queryKey: ["gamificationSummary"],
+    queryFn: async () => {
+      const res = await apiClient.get("/gamification/status");
+      return res.data.data;
+    },
+  });
+
   // 3. Admin All Master Badges List
   const { data: adminBadges = [], refetch: refetchAdminBadges } = useQuery<any[]>({
     queryKey: ["adminBadgesList"],
@@ -388,6 +397,28 @@ export default function BadgesGalleryPage() {
         title="Galeri Lencana Prestasi"
         subtitle="Raih pencapaian produktivitas tim dengan Master Badges resmi, poin permanen, dan verifikasi admin."
       />
+
+      {/* Monthly Login Badge Unlock Requirement Banner */}
+      {summary?.requireMonthlyLoginForBadgeUnlock && !summary?.isMonthlyBadgeUnlocked && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 text-amber-900 shadow-xs dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Lock className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs sm:text-sm font-bold">
+                Lencana Terkunci Sementara (Syarat Login {summary?.monthlyBadgeUnlockDaysThreshold || 22} Hari dalam Sebulan)
+              </p>
+              <p className="text-xs text-amber-800/90 dark:text-amber-300/90 mt-0.5 leading-relaxed">
+                Berdasarkan kebijakan gamifikasi, seluruh lencana dan poin badge Anda (+{summary?.lockedBadgePoints || 0} Pts) akan terbuka otomatis setelah Anda login dan mengklaim poin minimal {summary?.monthlyBadgeUnlockDaysThreshold || 22} hari dalam bulan ini. Progres Anda saat ini: <strong>{summary?.daysCheckedInThisMonth || 0} / {summary?.monthlyBadgeUnlockDaysThreshold || 22} Hari</strong>.
+              </p>
+            </div>
+          </div>
+          <div className="self-end sm:self-center shrink-0">
+            <span className="inline-flex items-center rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-amber-800 shadow-2xs dark:bg-gray-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+              Kurang {Math.max(0, (summary?.monthlyBadgeUnlockDaysThreshold || 22) - (summary?.daysCheckedInThisMonth || 0))} Hari Lagi
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Metric Cards Banner */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">

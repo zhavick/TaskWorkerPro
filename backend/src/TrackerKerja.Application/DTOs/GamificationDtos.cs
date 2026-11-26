@@ -14,7 +14,11 @@ public record GamificationSummaryDto(
     int TotalBadgesUnlocked,
     bool HasCreatedTask = true,
     int ConsecutiveTaskDays = 0,
-    int RequiredConsecutiveTaskDays = 2
+    int RequiredConsecutiveTaskDays = 2,
+    bool RequireMonthlyLoginForBadgeUnlock = true,
+    int MonthlyBadgeUnlockDaysThreshold = 22,
+    bool IsMonthlyBadgeUnlocked = false,
+    int LockedBadgePoints = 0
 );
 
 public record LeaderboardItemDto(
@@ -167,7 +171,10 @@ public record GamificationConfigDto(
     decimal TotalPendingAmount,
     decimal TotalSpentMonth,
     decimal RemainingMonthlyBudget,
-    double BudgetUtilizationPercent
+    double BudgetUtilizationPercent,
+    bool RequireMonthlyLoginForBadgeUnlock = true,
+    int MonthlyBadgeUnlockDaysThreshold = 22,
+    bool BadgeDirectPointsEnabled = false
 );
 
 public record UpdateGamificationConfigRequest(
@@ -179,7 +186,10 @@ public record UpdateGamificationConfigRequest(
     int? MaxClaimPointsPerTx = null,
     int? DailyCheckInPoints = null,
     int? MonthlyMilestonePoints = null,
-    bool? EnableRewardClaims = null
+    bool? EnableRewardClaims = null,
+    bool? RequireMonthlyLoginForBadgeUnlock = null,
+    int? MonthlyBadgeUnlockDaysThreshold = null,
+    bool? BadgeDirectPointsEnabled = null
 );
 
 

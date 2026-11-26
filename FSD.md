@@ -836,7 +836,11 @@ Modul ini mengimplementasikan sistem gamifikasi komprehensif untuk meningkatkan 
   - Akumulasi poin check-in dihitung berdasarkan pencapaian disiplin check-in pengguna:
     1. **Pencapaian 15 Hari**: Pengguna yang konsisten menjalankan daily check-in selama 15 hari memperoleh **1/2 (50%)** dari total akumulasi poin target check-in bulanan.
     2. **Pencapaian 30 Hari (Penuh)**: Pengguna yang menyelesaikan daily check-in hingga 30 hari penuh memperoleh **1x (100%)** total akumulasi saldo poin secara utuh.
-  - **Akumulasi Poin Badge**: Perolehan poin dari lencana (*Badge*) bersifat aditif langsung dan ditambahkan ke dalam total saldo akumulasi check-in bulanan pengguna.
+  - **Aturan Pembukaan Lencana & Poin Hadiah (Syarat Login & Klaim 22 Hari Bulanan)**:
+    - **Mekanisme Default**: Perolehan lencana (*Badge*) **tidak otomatis langsung menambahkan ke saldo poin**. Poin diperoleh dengan cara login berkala dan klaim poin harian (*Daily Check-In*).
+    - **Target 22 Hari Login Bulanan**: Jika pengguna melakukan login selama minimal **22 hari dalam sebulan** (setara hari kerja efektif standar) dan mengklaim poin, maka seluruh lencana beserta poin dari badge akan terbuka secara otomatis dan dikreditkan ke saldo poin pengguna (`totalCurrentPoints`).
+    - **Kondisi Belum Terpenuhi**: Jika pengguna belum mencapai target 22 hari login dalam bulan berjalan, lencana berstatus terkunci (*locked*) dan poin badge tidak ditambahkan ke saldo aktif pengguna.
+    - **Konfigurasi Administrator**: Aturan ini dapat disesuaikan pada halaman `/configuration` -> Tab *Gamifikasi & Poin Hadiah* melalui toggle *Syarat Login Bulanan*, target hari (`MonthlyBadgeUnlockDaysThreshold`, default: 22 hari), serta opsi rule lama (*BadgeDirectPointsEnabled*).
 - **5.20.2 Daily Check-In Harian & Aturan Streak (Reset 2 Hari)**:
   - Setiap pengguna yang terautentikasi dapat melakukan klaim poin check-in 1 kali per hari kalender melalui endpoint `POST /Gamification/CheckIn`.
   - Poin yang diperoleh per check-in diatur secara dinamis melalui pengaturan master data (`Gamification_DailyCheckInPoints`, default: 10 poin).
@@ -850,7 +854,8 @@ Modul ini mengimplementasikan sistem gamifikasi komprehensif untuk meningkatkan 
   - Evaluasi badge otomatis terjadi setiap kali ada aksi relevan (tugas selesai, jam kerja terkumpul, presensi, catatan, beautify JSON, beautify SQL, login, logout, check-in count, dan streak harian).
 - **5.20.5 Modul Klaim Hadiah & Pembatasan Saldo Poin**:
   - Saldo poin yang dapat ditukarkan dihitung secara ketat hanya dari akumulasi:
-    $$\text{Poin Tersedia} = (\text{Poin Badge} + \text{Poin Akumulasi Check-In}) - \text{Poin Klaim Terpakai}$$
+    $$\text{Poin Tersedia} = (\text{Poin Badge Efektif} + \text{Poin Akumulasi Check-In} + \text{Bonus Milestone}) - \text{Poin Klaim Terpakai}$$
+    di mana Poin Badge Efektif bernilai penuh jika pengguna telah mencapai target 22 hari login bulanan (atau jika opsi rule lama diaktifkan), dan bernilai 0 jika belum mencapai target bulanan.
   - **Nilai Tukar Poin (Konversi Rupiah)**: Secara default **1 Poin = Rp 100** (`Gamification_PointValueRupiah`, dapat dikustomisasi Administrator pada Master Data).
   - Pengguna mengajukan klaim hadiah dengan mengisi rincian kontak/alamat. Stok barang berkurang seketika dan status klaim berstatus `Pending`.
 - **5.20.6 Manajemen Master Data Hadiah & Alur Approval Admin**:
@@ -894,6 +899,10 @@ Modul ini mengimplementasikan sistem gamifikasi komprehensif untuk meningkatkan 
     - *Batas Maksimum Poin per Transaksi* (`MaximumPointsPerTransaction`): Pagu atas penukaran poin dalam satu kali pengajuan.
     - *Pengaturan Perolehan Check-In & Streak*: Nilai poin per check-in harian (`DailyCheckInPoints`, default: 10 poin) dan bonus bulanan streak 30 hari (`MonthlyStreakBonusPoints`, default: 500 poin).
     - *Toggle Status Modul Klaim* (`IsClaimRewardEnabled`): Fitur darurat bagi Administrator untuk mengaktifkan atau menjeda sementara modul penukaran hadiah tanpa mematikan sistem gamifikasi keseluruhan.
+    - *Aturan Pembukaan Lencana & Syarat Login 22 Hari Bulanan*:
+      - *Toggle Syarat Login Bulanan* (`Gamification:RequireMonthlyLoginForBadgeUnlock`, default: `true`): Mewajibkan pengguna check-in secara konsisten per bulan kalender agar lencana dan poin badge dapat dibuka.
+      - *Target Hari Login & Klaim Bulanan* (`Gamification:MonthlyBadgeUnlockDaysThreshold`, default: `22` hari): Jumlah hari kehadiran/check-in bulanan yang harus dipenuhi (dengan preset: 15, 20, 22, 25, 28 hari).
+      - *Opsi Kompatibilitas Rule Lama* (`Gamification:BadgeDirectPointsEnabled`, default: `false`): Pilihan fleksibilitas bagi instansi/tim yang tetap ingin poin badge langsung masuk tanpa syarat hari login bulanan.
 
 ### 5.21 Modul Tata Letak Studio Bentang Penuh (Full-Width Responsive Studio Layout)
 Seluruh formulir kerja inti telah dimodernisasi dari struktur sempit (`max-w-4xl`, `max-w-2xl`) menjadi tata letak studio bentang penuh (`w-full` dengan CSS Grid 12-kolom `lg:grid-cols-12`) yang mengoptimalkan penggunaan monitor resolusi tinggi (1080p, 1440p, 4K) dan tetap responsif pada perangkat seluler:
