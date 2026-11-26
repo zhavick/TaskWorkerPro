@@ -144,6 +144,16 @@
    - Klik tombol **Masuk (Login)** untuk masuk ke Dashboard utama.
    - *Catatan Keamanan*: Jika sesi Anda kedaluwarsa karena tidak ada aktivitas selama 1 jam, sistem otomatis mengalihkan Anda kembali ke halaman ini dengan notifikasi kuning: *"Sesi Anda telah berakhir karena tidak ada aktivitas selama 1 jam. Silakan masuk kembali."*
 
+   > 🔑 **Akun Bawaan Default Demo (PT. Demo Aplikasi Sejahtera - Kode: `DEMOAPP`)**:
+   > Untuk kebutuhan pengujian, telah disiapkan akun demo dengan kata sandi: **`Password123!`**
+   > - **Frontend Developer**: `user.ui@demo.com`
+   > - **Backend Developer**: `user.backend@demo.com`
+   > - **Project Manager**: `user.pm@demo.com`
+   >
+   > Akun Administrator MaktabIT Technology (Kode: `MAKTABIT`):
+   > - **Super Administrator**: `admin@trackerkerja.local` / `AdminSecurePassword2026!`
+   > - **System Administrator**: `admin@trackerkerja.com` / `AdminSecure@2026!!`
+
 2. **Pendaftaran Pengguna Baru Berbasis Kode Perusahaan (Zero-Knowledge Privacy)**:
    - Pada halaman login, klik tombol **Daftar Akun Baru**.
    - Demi melindungi kerahasiaan bisnis dan mencegah kebocoran daftar klien perusahaan ke publik, formulir registrasi **tidak menampilkan daftar publik nama-nama perusahaan**.

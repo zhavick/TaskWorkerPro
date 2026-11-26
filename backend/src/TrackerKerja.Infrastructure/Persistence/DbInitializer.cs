@@ -513,6 +513,34 @@ public static class DbInitializer
             await context.SaveChangesAsync();
         }
 
+        // 1a. Pastikan Perusahaan Demo PT. Demo Aplikasi Sejahtera
+        var demoCompany = await context.Companies.FirstOrDefaultAsync(c => c.Code == "DEMOAPP" || c.Name.Contains("Demo Aplikasi Sejahtera"));
+        if (demoCompany == null)
+        {
+            demoCompany = new Company
+            {
+                Id = 1,
+                Name = "PT. Demo Aplikasi Sejahtera",
+                Code = "DEMOAPP",
+                Description = "Perusahaan Solusi Perangkat Lunak & Transformasi Digital Modern",
+                Address = "Jl. Jenderal Sudirman Kav. 52-53, SCBD, Jakarta Selatan",
+                ContactEmail = "kontak@demoaplikasisejahtera.co.id",
+                EnableInvoicing = true,
+                EnableTicketing = true,
+                EnableDms = true,
+                CreatedAt = DateTimeOffset.UtcNow
+            };
+            context.Companies.Add(demoCompany);
+            await context.SaveChangesAsync();
+        }
+        else
+        {
+            demoCompany.EnableInvoicing = true;
+            demoCompany.EnableTicketing = true;
+            demoCompany.EnableDms = true;
+            await context.SaveChangesAsync();
+        }
+
         // 1b. Bersihkan Perusahaan Wahana Central Holding & Hapus User Duplikat Mock
         try
         {
@@ -724,6 +752,62 @@ public static class DbInitializer
                 await context.SaveChangesAsync();
             }
 
+        }
+
+        // 2c. Pastikan Pengguna Demo (Frontend: user.ui@demo.com, Backend: user.backend@demo.com, PM: user.pm@demo.com - Password: "Password123!")
+        var demoUsers = new List<(string Id, string Email, string FullName, string JobTitle, string AvatarColor, string PrimaryRole)>
+        {
+            ("usr-demo-ui", "user.ui@demo.com", "Frontend UI Specialist", "Frontend Developer", "#3B82F6", "r-member"),
+            ("usr-demo-backend", "user.backend@demo.com", "Backend API Engineer", "Backend Developer", "#10B981", "r-member"),
+            ("usr-demo-pm", "user.pm@demo.com", "Project Manager Demo", "Project Manager", "#8B5CF6", "r-pm")
+        };
+
+        const string demoPassHash = "qw2xPwG8h1xdet1VgvsuEA==:F0TntQXrz3Jcp65MQvMTpKUSd1/AsH+QT6AUB/Lsymc="; // Password123!
+
+        foreach (var (uId, uEmail, uName, uJob, uColor, uRole) in demoUsers)
+        {
+            var demoUser = await context.Users.FirstOrDefaultAsync(u => u.Email == uEmail || u.Id == uId);
+            if (demoUser == null)
+            {
+                demoUser = new AppUser
+                {
+                    Id = uId,
+                    UserName = uEmail,
+                    NormalizedUserName = uEmail.ToUpperInvariant(),
+                    Email = uEmail,
+                    NormalizedEmail = uEmail.ToUpperInvariant(),
+                    EmailConfirmed = true,
+                    FullName = uName,
+                    JobTitle = uJob,
+                    AvatarColor = uColor,
+                    CompanyId = demoCompany.Id,
+                    IsApproved = true,
+                    ApprovedAt = DateTimeOffset.UtcNow,
+                    PasswordHash = demoPassHash,
+                    CreatedAt = DateTimeOffset.UtcNow
+                };
+                context.Users.Add(demoUser);
+                await context.SaveChangesAsync();
+            }
+            else
+            {
+                demoUser.CompanyId = demoCompany.Id;
+                demoUser.PasswordHash = demoPassHash;
+                demoUser.IsApproved = true;
+                demoUser.ApprovedAt ??= DateTimeOffset.UtcNow;
+                await context.SaveChangesAsync();
+            }
+
+            if (!await context.UserRoles.AnyAsync(ur => ur.UserId == demoUser.Id && ur.RoleId == uRole))
+            {
+                context.UserRoles.Add(new AppUserRole { UserId = demoUser.Id, RoleId = uRole });
+                await context.SaveChangesAsync();
+            }
+            if (uRole != "r-member" && !await context.UserRoles.AnyAsync(ur => ur.UserId == demoUser.Id && ur.RoleId == "r-member"))
+            {
+                context.UserRoles.Add(new AppUserRole { UserId = demoUser.Id, RoleId = "r-member" });
+                await context.SaveChangesAsync();
+            }
         }
 
         // Pastikan seluruh perusahaan default memiliki modul invoicing dan ticketing aktif
@@ -1056,121 +1140,267 @@ public static class DbInitializer
         }
         catch { }
 
-        // 9. Inisialisasi Otomatis Data Tugas dari Task Tracker v2.xlsx Jika Tabel Kosong
-        await AutoSeedTaskTrackerExcelAsync(context, excelImportService);
+        // 9. Inisialisasi Otomatis Data Proyek & 10 Tugas Demo PT. Demo Aplikasi Sejahtera Jika Kosong
+        await AutoSeedDemoProjectsAndTasksAsync(context);
 
-        // 10. Inisialisasi Otomatis Presensi Kehadiran Anggota (1 Agustus 2026 s/d 25 Oktober 2026)
-        await AutoSeedAttendancesAsync(context);
-
-        // 11. Inisialisasi Otomatis Master Data Hari Libur Nasional 2026 Jika Kosong
+        // 10. Inisialisasi Otomatis Master Data Hari Libur Nasional 2026 Jika Kosong
         await AutoSeedHolidaysAsync(context);
     }
 
-    private static async Task AutoSeedTaskTrackerExcelAsync(AppDbContext context, ITaskExcelImportService? excelImportService)
+    private static async Task AutoSeedDemoProjectsAndTasksAsync(AppDbContext context)
     {
-        if (await context.Tasks.AnyAsync()) return;
+        var demoCompany = await context.Companies.FirstOrDefaultAsync(c => c.Code == "DEMOAPP" || c.Name.Contains("Demo Aplikasi Sejahtera"));
+        var demoCompanyId = demoCompany?.Id ?? 1;
 
-        var candidatePaths = new[]
+        if (!await context.Projects.AnyAsync(p => p.CompanyId == demoCompanyId))
         {
-            "/app/seed-data/Task Tracker v2.xlsx",
-            Path.Combine(AppContext.BaseDirectory, "seed-data/Task Tracker v2.xlsx"),
-            Path.Combine(Directory.GetCurrentDirectory(), "Sample Source DB/Task Tracker v2.xlsx"),
-            Path.Combine(AppContext.BaseDirectory, "../../../../../../Sample Source DB/Task Tracker v2.xlsx"),
-            Path.Combine(AppContext.BaseDirectory, "../../../../../Sample Source DB/Task Tracker v2.xlsx"),
-            Path.Combine(AppContext.BaseDirectory, "../../../../Sample Source DB/Task Tracker v2.xlsx"),
-            "/Users/mac/Projects/2026/taskpro/TaskWorkerPro/Sample Source DB/Task Tracker v2.xlsx"
-        };
-
-        string? foundPath = candidatePaths.FirstOrDefault(File.Exists);
-        if (foundPath == null) return;
-
-        try
-        {
-            var targetCompany = await context.Companies.FirstOrDefaultAsync(c => c.Code == "ELISTEC" || c.Code == "MAKTABIT");
-            var targetCompanyId = targetCompany?.Id ?? 1;
-
-            var service = excelImportService ?? new TaskExcelImportService(context);
-            using var fileStream = File.OpenRead(foundPath);
-            var preview = await service.PreviewImportAsync(fileStream, Path.GetFileName(foundPath), companyId: targetCompanyId);
-
-            var commitReq = new TaskImportCommitRequest(
-                DefaultProjectId: null,
-                BulkAssignUserId: null,
-                SelectedRowIndexes: null,
-                Rows: preview.Rows,
-                AutoCreateMissingUsers: true,
-                DefaultJobTitle: "Staff Pelaksana",
-                DefaultPassword: "TrackerKerja2026!",
-                EmailDomain: "elistec.com",
-                AutoApproveNewUsers: true
-            );
-
-            await service.CommitImportAsync(commitReq, companyId: targetCompanyId);
-        }
-        catch
-        {
-            // Abaikan kesalahan auto-import jika file rusak atau tidak diizinkan agar startup tetap berjalan
-        }
-    }
-
-    private static async Task AutoSeedAttendancesAsync(AppDbContext context)
-    {
-        if (await context.Attendances.AnyAsync()) return;
-
-        // Ambil seluruh user anggota tim di perusahaan (kecuali user pending)
-        var users = await context.Users
-            .Where(u => u.Id != "usr-pending" && u.IsApproved)
-            .ToListAsync();
-
-        if (!users.Any()) return;
-
-        var startDate = new DateOnly(2026, 8, 1);
-        var endDate = new DateOnly(2026, 10, 25);
-        var rand = new Random(42);
-        var attendances = new List<Attendance>();
-
-        for (var cur = startDate; cur <= endDate; cur = cur.AddDays(1))
-        {
-            if (cur.DayOfWeek == DayOfWeek.Saturday || cur.DayOfWeek == DayOfWeek.Sunday)
+            var p1 = new Project
             {
-                continue;
-            }
-
-            foreach (var user in users)
+                Id = 1,
+                Name = "Sistem Portal Layanan Pelanggan & Dashboard Terpadu",
+                Description = "Pengembangan portal interaktif pelanggan terintegrasi dengan backend API service dan modul analitik operasional.",
+                Color = "#3B82F6",
+                Status = ProjectStatus.Active,
+                CompanyId = demoCompanyId,
+                ClientName = "PT Nusantara Mega Sentosa",
+                ProjectManagerId = "usr-demo-pm",
+                Budget = 150000000.00m,
+                ActualCost = 45000000.00m,
+                Tags = "portal,frontend,dashboard,customer-service",
+                UseBudget = true,
+                Deadline = DateTimeOffset.UtcNow.AddDays(60),
+                CreatedAt = DateTimeOffset.UtcNow.AddDays(-15)
+            };
+            var p2 = new Project
             {
-                int inTotalSec = (7 * 3600) + (30 * 60) + (rand.Next(0, 61) * 60) + rand.Next(0, 60);
-                var inTime = new TimeOnly(inTotalSec / 3600, (inTotalSec % 3600) / 60, inTotalSec % 60);
-
-                int outTotalSec = (17 * 3600) + (rand.Next(0, 56) * 60) + rand.Next(0, 60);
-                var outTime = new TimeOnly(outTotalSec / 3600, (outTotalSec % 3600) / 60, outTotalSec % 60);
-
-                var clockIn = new DateTimeOffset(cur.Year, cur.Month, cur.Day, inTime.Hour, inTime.Minute, inTime.Second, TimeSpan.FromHours(7));
-                var clockOut = new DateTimeOffset(cur.Year, cur.Month, cur.Day, outTime.Hour, outTime.Minute, outTime.Second, TimeSpan.FromHours(7));
-
-                var totalHours = Math.Round((clockOut - clockIn).TotalHours, 2);
-                var workLocation = rand.NextDouble() < 0.70 ? WorkLocation.WFO : WorkLocation.WFH;
-                var locLabel = workLocation == WorkLocation.WFO ? "WFO Kantor Pusat" : "WFH Reguler";
-
-                attendances.Add(new Attendance
-                {
-                    UserId = user.Id,
-                    Date = cur,
-                    Type = AttendanceType.Present,
-                    WorkLocation = workLocation,
-                    ClockIn = clockIn,
-                    ClockOut = clockOut,
-                    TotalHours = totalHours,
-                    Notes = $"Presensi kerja reguler {locLabel}",
-                    Status = 1,
-                    CreatedAt = clockIn,
-                    UpdatedAt = clockOut
-                });
-            }
+                Id = 2,
+                Name = "Gateway Integrasi API Pembayaran & Transaksi Digital",
+                Description = "Modernisasi middleware gateway pembayaran multi-channel, modul invoice otomatis, dan rekonsiliasi data transaksi.",
+                Color = "#10B981",
+                Status = ProjectStatus.Active,
+                CompanyId = demoCompanyId,
+                ClientName = "PT Mitra Finansial Utama",
+                ProjectManagerId = "usr-demo-pm",
+                Budget = 180000000.00m,
+                ActualCost = 60000000.00m,
+                Tags = "backend,api,payment,gateway,settlement",
+                UseBudget = true,
+                Deadline = DateTimeOffset.UtcNow.AddDays(90),
+                CreatedAt = DateTimeOffset.UtcNow.AddDays(-20)
+            };
+            context.Projects.AddRange(p1, p2);
+            await context.SaveChangesAsync();
         }
 
-        if (attendances.Any())
+        if (!await context.Tasks.AnyAsync())
         {
-            context.Attendances.AddRange(attendances);
+            var demoTasks = new List<WorkTask>
+            {
+                new() {
+                    Id = 1,
+                    Title = "Perancangan Wireframe & Design System Komponen Dashboard",
+                    Description = "Menyiapkan komponen UI modern, typography, color palette Tailwind, dan tata letak responsive dashboard.",
+                    Priority = TaskPriority.Medium,
+                    Status = Domain.Enums.TaskStatus.Done,
+                    Progress = 100,
+                    Milestone = "Design & Architecture",
+                    Obstacle = "Penyesuaian konsistensi palette warna dark & light mode.",
+                    Solution = "Menstandarkan variabel semantic color di CSS layout.",
+                    Tags = "ui,figma,design-system",
+                    ProjectId = 1,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-12),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(-8),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-14),
+                    UpdatedAt = DateTimeOffset.UtcNow.AddDays(-8)
+                },
+                new() {
+                    Id = 2,
+                    Title = "Implementasi Layout Utama & Navigasi Sidebar Responsif",
+                    Description = "Membangun antarmuka layout utama dengan navigasi sidebar dinamis, collapsible menu, dan header profil pengguna.",
+                    Priority = TaskPriority.Medium,
+                    Status = Domain.Enums.TaskStatus.Done,
+                    Progress = 100,
+                    Milestone = "Implementation & Coding",
+                    Solution = "Implementasi animasi sidebar dengan state persistence di local storage.",
+                    Tags = "layout,sidebar,frontend",
+                    ProjectId = 1,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-8),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(-4),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-10),
+                    UpdatedAt = DateTimeOffset.UtcNow.AddDays(-4)
+                },
+                new() {
+                    Id = 3,
+                    Title = "Integrasi Komponen Grafik Statistik & Widget KPI Pelanggan",
+                    Description = "Menghubungkan chart visualisasi data pelanggan mingguan/bulanan dengan state management dan skeleton loading state.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.InProgress,
+                    Progress = 65,
+                    Milestone = "Implementation & Coding",
+                    Obstacle = "Data series pada resolusi mobile perlu peringkasan sumbu X.",
+                    Solution = "Mengaktifkan tooltips adaptif dan chart zooming pada layar kecil.",
+                    Tags = "chart,analytics,kpi",
+                    ProjectId = 1,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-3),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(3),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-5),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 4,
+                    Title = "Penyusunan REST API Endpoint Profil Pengguna & Preferensi Notifikasi",
+                    Description = "Membuat endpoint CRUD profil, pengaturan notifikasi, dan upload avatar dengan validasi DTO ketat.",
+                    Priority = TaskPriority.Medium,
+                    Status = Domain.Enums.TaskStatus.Done,
+                    Progress = 100,
+                    Milestone = "Implementation & Coding",
+                    Solution = "Penggunaan ASP.NET FluentValidation & pipeline filter terpadu.",
+                    Tags = "api,profile,auth",
+                    ProjectId = 1,
+                    CategoryId = 1,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-10),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(-5),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-12),
+                    UpdatedAt = DateTimeOffset.UtcNow.AddDays(-5)
+                },
+                new() {
+                    Id = 5,
+                    Title = "Pengujian Unit & Integrasi Modul Autentikasi Pengguna",
+                    Description = "Menyusun pengujian unit controller profil, refresh token flow, dan validasi sesi keamanan frontend.",
+                    Priority = TaskPriority.Low,
+                    Status = Domain.Enums.TaskStatus.Todo,
+                    Progress = 0,
+                    Milestone = "Testing & QA Matrix",
+                    Solution = "Penyusunan test fixture xUnit dan WebApplicationFactory.",
+                    Tags = "testing,unit-test,xunit",
+                    ProjectId = 1,
+                    CategoryId = 4,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(1),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(7),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-2),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 6,
+                    Title = "Desain Arsitektur Database & Skema Tabel Transaksi Pembayaran",
+                    Description = "Merancang skema relasional tabel payment, ledger settlement, constraint foreign key, dan indeks performa query.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.Done,
+                    Progress = 100,
+                    Milestone = "Design & Architecture",
+                    Solution = "Normalisasi 3NF dan indeks komposit pada kolom tenant & tanggal transaksi.",
+                    Tags = "database,postgresql,schema",
+                    ProjectId = 2,
+                    CategoryId = 1,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-18),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(-14),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-20),
+                    UpdatedAt = DateTimeOffset.UtcNow.AddDays(-14)
+                },
+                new() {
+                    Id = 7,
+                    Title = "Implementasi Webhook Handler Notifikasi Pembayaran Bank & E-Wallet",
+                    Description = "Membangun listener webhook dengan verifikasi signature HMAC-SHA256, idempotency key, dan auto-retry mechanism.",
+                    Priority = TaskPriority.Critical,
+                    Status = Domain.Enums.TaskStatus.InProgress,
+                    Progress = 70,
+                    Milestone = "Implementation & Coding",
+                    Obstacle = "Idempotency key duplicate requests dari network timeout gateway.",
+                    Solution = "Redis/in-memory lock berdurasi 60 detik sebelum commit ledger.",
+                    Tags = "webhook,payment,idempotency",
+                    ProjectId = 2,
+                    CategoryId = 1,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-5),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(2),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-7),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 8,
+                    Title = "Pembuatan Antarmuka Riwayat Transaksi & Filter Laporan Keuangan",
+                    Description = "Membangun halaman data table riwayat transaksi dengan filter rentang tanggal, search keyword, dan pagination.",
+                    Priority = TaskPriority.Medium,
+                    Status = Domain.Enums.TaskStatus.InProgress,
+                    Progress = 50,
+                    Milestone = "Implementation & Coding",
+                    Solution = "Implementasi debounced search dan URL query parameter synchronizer.",
+                    Tags = "transactions,datatable,finance",
+                    ProjectId = 2,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-4),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(4),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-6),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 9,
+                    Title = "Integrasi Dialog Konfirmasi Pembayaran & QR Code Dynamic Generator",
+                    Description = "Menampilkan modal pembayaran dengan countdown timer expired, QRIS dynamic display, dan auto-checking polling status.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.Todo,
+                    Progress = 0,
+                    Milestone = "Implementation & Coding",
+                    Solution = "Integrasi modul QR canvas dengan event callback onSuccess.",
+                    Tags = "modal,qris,payment-dialog",
+                    ProjectId = 2,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(2),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(8),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-3),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 10,
+                    Title = "Benchmark Uji Beban & Penanganan Concurrency High-Traffic Settlement",
+                    Description = "Melakukan load testing simulasi 500 RPS settlement transaksi, optimasi database pooling, dan rate limiting middleware.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.Todo,
+                    Progress = 0,
+                    Milestone = "Testing & QA Matrix",
+                    Solution = "Konfigurasi pgBouncer dan ASP.NET Core ConcurrencyLimiter.",
+                    Tags = "load-testing,performance,k6",
+                    ProjectId = 2,
+                    CategoryId = 1,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(5),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(12),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-1),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                }
+            };
+            context.Tasks.AddRange(demoTasks);
             await context.SaveChangesAsync();
         }
     }

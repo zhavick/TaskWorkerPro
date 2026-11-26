@@ -7,6 +7,7 @@
 -- 1. Peran Pengguna (Roles)
 INSERT INTO asp_net_roles (id, name, normalized_name, concurrency_stamp) VALUES
 ('r-admin', 'Administrator', 'ADMINISTRATOR', gen_random_uuid()::text),
+('r-pm', 'Project Manager', 'PROJECT MANAGER', gen_random_uuid()::text),
 ('r-analyst', 'System Analyst', 'SYSTEM ANALYST', gen_random_uuid()::text),
 ('r-writer', 'Technical Writer', 'TECHNICAL WRITER', gen_random_uuid()::text),
 ('r-member', 'Member', 'MEMBER', gen_random_uuid()::text)

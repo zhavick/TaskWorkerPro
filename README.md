@@ -270,6 +270,34 @@ npm run dev
 
 ---
 
+## 🔑 Kredensial Akun Bawaan (Default Demo Seeding)
+
+Sistem telah dilengkapi dengan *clean default seeding* untuk pengujian dan evaluasi langsung:
+
+### 🏢 Perusahaan Demo: **PT. Demo Aplikasi Sejahtera** (Kode: `DEMOAPP`)
+Seluruh akun pengguna demo berikut menggunakan kata sandi bawaan yang seragam: **`Password123!`**
+
+| Peran Akun | Alamat Email | Kata Sandi | Nama Lengkap | Jabatan / Role |
+| :--- | :--- | :--- | :--- | :--- |
+| **Frontend Developer** | `user.ui@demo.com` | `Password123!` | Frontend UI Specialist | Frontend Developer (Member) |
+| **Backend Developer** | `user.backend@demo.com` | `Password123!` | Backend API Engineer | Backend Developer (Member) |
+| **Project Manager** | `user.pm@demo.com` | `Password123!` | Project Manager Demo | Project Manager |
+
+### 🛠️ Akun Administrator Bawaan (MaktabIT Technology - Kode: `MAKTABIT`)
+
+| Peran Akun | Alamat Email | Kata Sandi | Nama Lengkap |
+| :--- | :--- | :--- | :--- |
+| **Super Administrator** | `admin@trackerkerja.local` | `AdminSecurePassword2026!` | Super Administrator |
+| **System Administrator** | `admin@trackerkerja.com` | `AdminSecure@2026!!` | Administrator TrackerKerja |
+
+> 📌 **Catatan Seeding**:
+> - **2 Proyek Bawaan**: *Sistem Portal Layanan Pelanggan & Dashboard Terpadu* dan *Gateway Integrasi API Pembayaran & Transaksi Digital*.
+> - **10 Tugas Contoh SDLC**: 5 tugas pada Proyek 1 dan 5 tugas pada Proyek 2, terdistribusi ke Frontend dan Backend.
+> - **Data Bersih**: Tabel pengguna lama, riwayat presensi/timesheet, kalender, invoice, dan item invoice telah dikosongkan.
+> - **Master Data Lengkap**: Seluruh master data perusahaan, hari libur nasional 2026, lencana gamifikasi, prioritas, status, kategori pekerjaan, dan kategori master item jasa/produk tetap utuh.
+
+---
+
 ## 📚 Referensi Dokumentasi Lengkap
 
 ### Format Markdown (.md)
