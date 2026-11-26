@@ -2,11 +2,11 @@
 # WORK TRACKER PRO (TRACKERKERJA MODERN)
 
 > **Dokumen Spesifikasi Teknis: Arsitektur Pengambilan Data, Controller, API Endpoint, Layanan Backend, Desain Basis Data Relasional, dan Otomasi Deployment**  
-> **Versi Sistem:** v4.4 Task Redundancy Cleanup, Dynamic Gamification Points & Exchange Rates, Invoice Instant Client Registration & PDF Export Edition  
+> **Versi Sistem:** v4.5 Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition  
 > **Target Framework:** Next.js 16 (React 19, TypeScript), .NET 8.0 (C# 12 Web API), Entity Framework Core 8  
 > **Mesin Basis Data:** PostgreSQL 16 & SQLite 3 (Write-Ahead Logging / WAL Mode)  
 > **Status Dokumen:** Approved & Published  
-> **Tanggal Rilis:** 23 November 2026  
+> **Tanggal Rilis:** 26 November 2026  
 
 ---
 
@@ -42,6 +42,8 @@
    - 2.22 Modul Konfigurasi Gamifikasi Dinamis, Nilai Tukar Poin Rupiah & Plafon Anggaran Klaim Bulanan (Dynamic Gamification Settings & Claim Budgeting Engine)
    - 2.23 Modul Invoice & Penagihan: Registrasi Instan Perusahaan, Master Item Jasa & Dokumen Cetak PDF A4 (Invoices, Instant Client Registration & PDF Export)
    - 2.24 Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File (Company Storage Quotas & Upload File Size Limits)
+   - 2.25 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash API Architecture)
+   - 2.26 Sinkronisasi Paket Skala Besar 500MB, Air-Gapped Clean Data & PostgreSQL Npgsql 8+ Strict UTC Converter
 3. [SECTION KHUSUS: DATABASE SPECIFICATION & ARCHITECTURE](#3-section-khusus-database-specification--architecture)
    - 3.1 Filosofi Desain Basis Data & Storage Engine
    - 3.2 Entity Relationship Diagram (ERD Lengkap)
@@ -1480,6 +1482,113 @@ if (currentStorageUsed + file.Length > companyQuota)
 
 ---
 
+### 2.25 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash API Architecture)
+
+#### A. Ringkasan Endpoint & Prosedur Kontroler
+
+| Tipe | Route / URL | Controller | Nama Fungsi / Prosedur | Keterangan |
+| :--- | :--- | :--- | :--- | :--- |
+| **API** | `GET /api/invoices/payments` | `InvoicesController` | `Task<IActionResult> GetPayments([FromQuery] ...)` | Mengambil riwayat pembayaran dengan filter paging, rentang tanggal, metode, klien, dan perusahaan |
+| **API** | `POST /api/invoices/payments` | `InvoicesController` | `Task<IActionResult> CreatePayment([FromBody] CreateInvoicePaymentRequest req)` | Mencatat pembayaran baru dan memperbarui status pelunasan invoice |
+| **API** | `DELETE /api/invoices/payments/{id}` | `InvoicesController` | `Task<IActionResult> DeletePayment(int id)` | Menghapus catatan pembayaran (khusus Administrator) |
+
+#### B. Skema Kontrak Data & DTO
+
+```csharp
+public class InvoicePaymentDto
+{
+    public int Id { get; set; }
+    public string PaymentNumber { get; set; } = string.Empty;
+    public int? InvoiceId { get; set; }
+    public string? InvoiceNumber { get; set; }
+    public int? ClientId { get; set; }
+    public string? ClientName { get; set; }
+    public int? CompanyId { get; set; }
+    public string? CompanyName { get; set; }
+    public DateTimeOffset PaymentDate { get; set; }
+    public decimal Amount { get; set; }
+    public string PaymentMethod { get; set; } = "BANK TRANSFER"; // CASH, BANK TRANSFER, CREDIT, OTHERS
+    public string? Notes { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
+}
+
+public class CreateInvoicePaymentRequest
+{
+    public int? InvoiceId { get; set; }
+    public int? ClientId { get; set; }
+    public int? CompanyId { get; set; }
+    public DateTimeOffset PaymentDate { get; set; } = DateTimeOffset.UtcNow;
+    public decimal Amount { get; set; }
+    public string PaymentMethod { get; set; } = "BANK TRANSFER";
+    public string? Notes { get; set; }
+}
+```
+
+#### C. Penomoran Otomatis & Sinkronisasi Status Invoice
+Saat `CreatePayment` dieksekusi:
+1. Nomor bukti pembayaran di-generate secara atomik dengan format `PAY-yyyyMMdd-XXXX` (misal: `PAY-20261126-0001`).
+2. Jika terhubung dengan `InvoiceId`, sistem mengkalkulasi akumulasi pembayaran yang telah diterima:
+   - Jika $\text{Total Bayar} \ge \text{Total Tagihan}$, status invoice berubah otomatis menjadi **Paid** (Lunas).
+   - Jika $\text{Total Bayar} > 0$ dan $< \text{Total Tagihan}$, status invoice berubah menjadi **PartiallyPaid** (Sebagian).
+3. Transaksi dicatat ke dalam audit trail sistem.
+
+---
+
+### 2.26 Sinkronisasi Paket Skala Besar 500MB, Air-Gapped Clean Data & PostgreSQL Npgsql 8+ Strict UTC Converter
+
+#### A. Konfigurasi Streaming Proxy 500MB Next.js 16 (`next.config.ts`)
+Paket sinkronisasi multi-instance yang memuat berkas lampiran zip berukuran puluhan hingga ratusan megabyte diakomodasi melalui konfigurasi streaming proxy:
+```typescript
+const nextConfig: NextConfig = {
+    experimental: {
+        proxyClientMaxBodySize: "500mb",
+        proxyTimeout: 300_000, // 300 detik (5 menit)
+    },
+    // ...
+};
+```
+Konfigurasi ini mencegah pemutusan koneksi socket dini (`ECONNRESET / socket hang up`) yang disebabkan oleh limitasi bawaan 10MB pada Next.js rewrite engine.
+
+#### B. EF Core Global Value Converter untuk Npgsql 8+ Strict UTC
+Driver Npgsql 8+ pada PostgreSQL menolak nilai tanggal bertipe `DateTimeOffset` yang memiliki timezone offset non-nol (non-UTC). Untuk memastikan keandalan mutlak tanpa refactoring ribuan baris model:
+```csharp
+protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+{
+    base.ConfigureConventions(configurationBuilder);
+
+    configurationBuilder.Properties<DateTimeOffset>()
+        .HaveConversion<DateTimeOffsetToUtcConverter>();
+
+    configurationBuilder.Properties<DateTimeOffset?>()
+        .HaveConversion<NullableDateTimeOffsetToUtcConverter>();
+}
+
+public class DateTimeOffsetToUtcConverter : ValueConverter<DateTimeOffset, DateTimeOffset>
+{
+    public DateTimeOffsetToUtcConverter()
+        : base(v => v.ToUniversalTime(), v => v) { }
+}
+```
+
+#### C. Endpoint Pengosongan Data Operasional (`POST /api/sync/clear-data`)
+Endpoint ini dipanggil sebelum proses impor paket baru dilakukan untuk memastikan lingkungan steril:
+```http
+POST /api/sync/clear-data
+Authorization: Bearer <TOKEN_ADMIN>
+X-Sync-Key: <SYNC_API_KEY>
+```
+Prosedur membersihkan entitas:
+- `Tasks`, `Sessions`, `Attendances`, `Notes`, `NoteAttachments`
+- `Projects`, `Invoices`, `InvoiceItems`, `InvoicePayments`, `Clients`
+- `Messages`, `Documents`, `AuditLogs`, `RewardClaims`
+Dengan mempertahankan:
+- Akun Administrator utama (`admin@trackerkerja.local`)
+- Default Company: `MaktabIT Technology` (ID: 4)
+- Master Data Sistem (Prioritas, Status, Milestone, Master Badges, Reward Items)
+
+---
+
 ## 3. SECTION KHUSUS: DATABASE SPECIFICATION & ARCHITECTURE
 
 Bagian ini merupakan rujukan komprehensif arsitektur basis data relasional Work Tracker Pro, mencakup desain sistem, diagram relasi entitas lengkap (ERD), definisi tabel, relasi kunci asing, tipe data, serta contoh data nyata (*sample data*).
@@ -1852,7 +1961,7 @@ Tabel di bawah ini mendokumentasikan pemetaan kunci asing (*Foreign Keys*) beser
 
 ### 3.4 Katalog Skema Tabel, Tipe Data & Atribut Kolom
 
-Berikut adalah spesifikasi teknis lengkap dari seluruh 24 tabel pada skema basis data:
+Berikut adalah spesifikasi teknis lengkap dari seluruh 25 tabel pada skema basis data:
 
 #### 1. Tabel `Companies`
 Menyimpan data tenant perusahaan atau unit kerja.
@@ -2081,6 +2190,18 @@ Menyimpan template email event dinamis berbasis HTML.
   - `UpdatedAt` (`updated_at`, TIMESTAMPTZ, Not Null)
 - `Invoices` (`invoices` - Pembaruan Relasi Klien):
   - `ClientId` (`client_id`, INTEGER, FK -> `clients.id` ON DELETE SET NULL, Nullable) — menghubungkan invoice ke entitas Master Data Client yang dipilih dari tabel `clients` atau hasil sinkronisasi tabel `companies`.
+- `InvoicePayments` (`invoice_payments`):
+  - `Id` (`id`, INTEGER / SERIAL, PK, AutoIncrement)
+  - `PaymentNumber` (`payment_number`, VARCHAR(50), Not Null) — nomor bukti transaksi pembayaran unik (`PAY-yyyyMMdd-XXXX`)
+  - `InvoiceId` (`invoice_id`, INTEGER, FK -> `invoices.id` ON DELETE SET NULL, Nullable)
+  - `ClientId` (`client_id`, INTEGER, FK -> `clients.id` ON DELETE SET NULL, Nullable)
+  - `CompanyId` (`company_id`, INTEGER, FK -> `companies.id` ON DELETE SET NULL, Nullable)
+  - `PaymentDate` (`payment_date`, TIMESTAMPTZ, Not Null)
+  - `Amount` (`amount`, NUMERIC(18,2), Not Null)
+  - `PaymentMethod` (`payment_method`, VARCHAR(50), Not Null, e.g. `CASH`, `BANK TRANSFER`, `CREDIT`, `OTHERS`)
+  - `Notes` (`notes`, VARCHAR(1500), Nullable)
+  - `CreatedAt` (`created_at`, TIMESTAMPTZ, Not Null)
+  - `CreatedBy` (`created_by`, VARCHAR(150), Nullable)
 
 ---
 

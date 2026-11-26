@@ -5,14 +5,14 @@
 
 ### INFORMASI DOKUMEN
 - **Nama Aplikasi**: Work Tracker Pro (TrackerKerja Modern)
-- **Versi Dokumen**: 4.4 (Duplicate Task Elimination & Prevention, Gamification Dynamic Conversion Rate & Claim Budgeting, Invoice Client Company Quick-Create & A4 PDF Document, Multi-Instance 12-Module Sync Edition)
+- **Versi Dokumen**: 4.5 (Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition)
 - **Status**: Disetujui & Terimplementasi Penuh (Production-Ready)
 - **Target Platform**: Web Application (Next.js 16 TurboPack Frontend / ASP.NET Core 8.0 Web API / Docker Multi-Container)
 - **Basis Data**: Entity Framework Core 8.0 dengan PostgreSQL 16 & SQLite Database Engine
 - **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS 21-kolom, Template Standar 9-kolom, & Timesheet Personal)
-- **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection
+- **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (120+ Endpoints)
 - **Repositori Source Code**: [https://github.com/zhavick/TaskWorkerPro.git](https://github.com/zhavick/TaskWorkerPro.git) (Branch `modern`)
-- **Tanggal Rilis & Pembaruan**: 23 November 2026
+- **Tanggal Rilis & Pembaruan**: 26 November 2026
 
 ---
 
@@ -26,7 +26,7 @@
      - [5.1.1 Arsitektur Autentikasi Ganda: Cookie Web & JWT Bearer Token](#511-arsitektur-autentikasi-ganda-cookie-web--jwt-bearer-token)
      - [5.1.2 Keamanan Sesi & Auto-Logout Inaktivitas 1 Jam](#512-keamanan-sesi--auto-logout-inaktivitas-1-jam)
      - [5.1.3 Alur Persetujuan Registrasi Pengguna Baru (Admin Approval Workflow)](#513-alur-persetujuan-registrasi-pengguna-baru-admin-approval-workflow)
-     - [5.1.4 Modul Multi-Tenancy Organisasi & Perusahaan (Company Isolation)](#514-modul-multi-tenancy-organisasi--perusahaan-company-isolation)
+     - [5.1.4 Modul Multi-Tenancy Organisasi, Default MaktabIT Seeding & Company Isolation](#514-modul-multi-tenancy-organisasi-default-maktabit-seeding--company-isolation)
    - [5.2 Modul Sistem Desain Responsif & Mobile Navigation](#52-modul-sistem-desain-responsif--mobile-navigation)
    - [5.3 Modul Sistem Tema Tampilan Dinamis (40 Tema) & Global Font Switcher (5 Google Fonts)](#53-modul-sistem-tema-tampilan-dinamis-40-tema--global-font-switcher-5-google-fonts)
    - [5.4 Modul Manajemen Proyek & Kategori](#54-modul-manajemen-proyek--kategori)
@@ -41,10 +41,10 @@
    - [5.13 Modul Master Data (Prioritas, Status & Milestone SDLC)](#513-modul-master-data-prioritas-status--milestone-sdlc)
    - [5.14 Modul Kalender Tugas Interaktif & Role-Based Scope Filter](#514-modul-kalender-tugas-interaktif--role-based-scope-filter)
    - [5.15 Modul SQL Beautifier & Query Tools](#515-modul-sql-beautifier--query-tools)
-   - [5.16 Modul Multi-Instance Synchronization & File Attachment Sync (Host Induk Sync)](#516-modul-multi-instance-synchronization--file-attachment-sync-host-induk-sync)
-   - [5.17 Modul RESTful API (110+ Endpoints) & Strict Swagger JWT Bearer Authorization](#517-modul-restful-api-110-endpoints--strict-swagger-jwt-bearer-authorization)
+   - [5.16 Modul Multi-Instance Synchronization 500MB, Air-Gapped Package & Clean Data Engine](#516-modul-multi-instance-synchronization-500mb-air-gapped-package--clean-data-engine)
+   - [5.17 Modul RESTful API (120+ Endpoints) & Strict Swagger JWT Bearer Authorization](#517-modul-restful-api-120-endpoints--strict-swagger-jwt-bearer-authorization)
    - [5.18 Modul Integrasi Server Email (SMTP) & Sub-Modul Template Email Event](#518-modul-integrasi-server-email-smtp--sub-modul-template-email-event)
-   - [5.19 Pembaruan Navigasi, Ergonomi Antarmuka, Halaman Login Lottie, Onboarding Tour & AJAX Grid Table Pagination](#519-pembaruan-navigasi-ergonomi-antarmuka-halaman-login-lottie-onboarding-tour--ajax-grid-table-pagination)
+   - [5.19 Pembaruan Navigasi, Branding Login Lottie Kustom, Onboarding Tour & Sticky Floating Save Bar](#519-pembaruan-navigasi-branding-login-lottie-kustom-onboarding-tour--sticky-floating-save-bar)
    - [5.20 Modul Gamifikasi, Standarisasi Antarmuka Terpadu, Daily Check-In, Master Badge Gaul & Klaim Hadiah](#520-modul-gamifikasi-standarisasi-antarmuka-terpadu-daily-check-in-master-badge-gaul--klaim-hadiah)
    - [5.21 Modul Tata Letak Studio Bentang Penuh (Full-Width Responsive Studio Layout)](#521-modul-tata-letak-studio-bentang-penuh-full-width-responsive-studio-layout)
    - [5.22 Paket Pengujian Mutu (Quality Assurance - QA) & Matriks Pelacakan End-to-End](#522-paket-pengujian-mutu-quality-assurance---qa--matriks-pelacakan-end-to-end)
@@ -53,6 +53,7 @@
    - [5.25 Modul Deteksi, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan (Anti-Redundancy & Double-Entry Prevention)](#525-modul-deteksi-peringatan-dashboard--pembersihan-duplikasi-tugas-redundan-anti-redundancy--double-entry-prevention)
    - [5.26 Modul Invoice & Penagihan (Registrasi Instan Perusahaan, Master Item Jasa & Dokumen Cetak PDF A4)](#526-modul-invoice--penagihan-registrasi-instan-perusahaan-master-item-jasa--dokumen-cetak-pdf-a4)
    - [5.27 Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File (Company Storage Limits)](#527-modul-kuota-penyimpanan-perusahaan--batas-ukuran-file-company-storage-limits)
+   - [5.28 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash Ledger)](#528-modul-pembayaran-invoice--kas-masuk-invoice-payments--incoming-cash-ledger)
 6. [Spesifikasi Non-Fungsional, Keamanan & Privasi Data](#6-spesifikasi-non-fungsional-keamanan--privasi-data)
 7. [Panduan Docker Containerization, Git Repository & Deployment](#7-panduan-docker-containerization-git-repository--deployment)
 
@@ -475,7 +476,13 @@ erDiagram
   - **Persetujuan (Approve)**: Admin menekan tombol *Setujui Akun* atau memanggil API `POST /api/members/{id}/approve`. Field `IsApproved` diubah menjadi `true`, `ApprovedAt` mencatat waktu persetujuan, dan `ApprovedByUserId` mencatat admin penanggung jawab. Sistem secara otomatis mengirimkan email konfirmasi `USER_APPROVED` kepada pengguna bersangkutan.
   - **Penolakan (Reject)**: Admin dapat menolak pendaftaran disertai catatan alasan penolakan (`RejectionReason`) melalui Web UI atau API `POST /api/members/{id}/reject`. Sistem mengirimkan email pemberitahuan penolakan `USER_REJECTED` dan menghapus rekaman registrasi akun.
 
-#### 5.1.4 Modul Multi-Tenancy Organisasi & Perusahaan (Company Isolation & Corporate Code Registration)
+#### 5.1.4 Modul Multi-Tenancy Organisasi, Default MaktabIT Seeding & Company Isolation
+- **Penetapan MaktabIT Technology sebagai Tenant & Home Company Default**:
+  - Entitas **MaktabIT Technology** (`MAKTABIT`, ID: 4) ditetapkan secara baku sebagai *default tenant* dan *home company* bagi akun Administrator sistem (`admin@trackerkerja.local`).
+  - Entitas perusahaan non-operasional terdahulu (*Wahana Central Holding*) telah dihapus permanen dari basis data, dan seluruh keterkaitan data transaksional dialihkan secara aman ke MaktabIT Technology.
+  - Skrip inisialisasi basis data (`DbInitializer.cs`, `02_init_seed.sql`, dan `03_demo_seed.sql`) secara otomatis menyertakan MaktabIT Technology ke dalam *master seed*, sehingga setiap deployment kontainer baru langsung memiliki entitas dan akun admin yang valid tanpa dependensi manual.
+- **Pembersihan Redundansi & Duplikasi Akun Mock User Lintas Perusahaan**:
+  - Mengeliminasi duplikasi data nama-nama user mock/dummy yang sebelumnya terduplikasi antara entitas Elistec dan holding, menjamin setiap personil memiliki identitas unik dan terasosiasi pada perusahaan yang tepat.
 - **Registrasi Berbasis Kode Perusahaan (Zero-Knowledge Privacy Protection)**:
   - Antarmuka registrasi publik (`/Account/Register`) **tidak menampilkan daftar nama perusahaan yang sudah terdaftar** untuk mencegah kebocoran informasi dan enumerasi entitas klien oleh pihak luar.
   - Alur pendaftaran menyediakan 2 tab terpisah:
@@ -686,25 +693,38 @@ erDiagram
   - `POST /api/sqltools/minify`
   - `POST /api/sqltools/validate`
 
-### 5.16 Modul Multi-Instance Synchronization & File Attachment Sync (Host Induk Sync)
-- Menghubungkan beberapa instance TrackerKerja terdistribusi (misalnya laptop tim lokal atau node cabang) ke satu **Server Host Induk** terpusat dengan sinkronisasi basis data dan berkas lampiran (*file attachments & uploads*).
-- **Cakupan Entitas & Berkas Sinkronisasi**:
-  - **Data Database**: *Users*, *Projects*, *Categories*, *Tasks*, *Sessions*, *Notes*, *Attachments*, *AttendanceRecords*, *AuditLogs*, dan *Master Data*.
-  - **Berkas Fisik (Uploads)**: Seluruh lampiran catatan pada `wwwroot/uploads/notes/{username}/*`, foto avatar profil `wwwroot/uploads/avatars/*`, cover profil `wwwroot/uploads/covers/*`, dan file statis terkait.
+### 5.16 Modul Multi-Instance Synchronization 500MB, Air-Gapped Package & Clean Data Engine
+- Menghubungkan beberapa instance TrackerKerja terdistribusi (misalnya server lokal cabang, laptop pengembang, atau node backup) ke satu **Server Host Induk** terpusat dengan sinkronisasi basis data menyeluruh dan berkas lampiran fisik (*file attachments & uploads*).
+- **Cakupan 12+ Modul Transaksional Lengkap**:
+  - **Data Database**: *Companies*, *Users*, *Projects*, *Categories*, *Tasks*, *Sessions*, *Attendances*, *Notes*, *NoteAttachments*, *AuditLogs*, *Master Data*, *Invoices*, *InvoiceItems*, *InvoicePayments*, *Clients*, *Documents*, dan *Messages*.
+  - **Berkas Fisik (Uploads)**: Seluruh lampiran catatan pada `wwwroot/uploads/notes/{username}/*`, berkas dokumen repository `wwwroot/uploads/documents/*`, lampiran pesan percakapan, foto avatar profil `wwwroot/uploads/avatars/*`, cover profil `wwwroot/uploads/covers/*`, dan asset media sistem.
 - **Metode Sinkronisasi Komprehensif**:
-  1. **Metode 1: Online REST API Sync (Push & Pull dengan Base64 File Streaming)**:
+  1. **Metode 1: Online REST API Sync (Push & Pull dengan Direct HTTP & Delta Streaming)**:
      - **Push Sync ke Host**: Mengirimkan transaksi database DML beserta paket arsip berkas lampiran yang dikonversi ke Base64 (`FilesZipBase64`) ke endpoint `/api/sync/receive` di server Host Induk.
-     - **Pull Sync dari Host**: Mengambil dan menyelaraskan seluruh data transaksi dan berkas lampiran terbaru dari server Host Induk ke instance lokal.
-     - **Autentikasi & Keamanan**: Menggunakan **API Secret Key** (`X-Sync-Key` / `ApiSecretKey`), Authorization Bearer Token, opsi *Allow Untrusted SSL Certificates*, dan proteksi ukuran request hingga 200MB.
+     - **Pull Sync dari Host**: Mengambil dan menyelaraskan seluruh data transaksi dan berkas lampiran terbaru dari server Host Induk ke instance lokal melalui `POST /api/sync/pull`. Dilengkapi mekanisme fallback HTTP langsung untuk mengambil tabel-tabel finansial (Invoices, Invoice Items, Invoice Payments, Clients) secara utuh jika server induk menggunakan paket arsip versi sebelumnya.
+     - **Autentikasi & Keamanan**: Menggunakan **API Secret Key** (`X-Sync-Key` / `ApiSecretKey`), Authorization Bearer Token, opsi *Allow Untrusted SSL Certificates*, dan proteksi request body streaming.
      - **Dukungan Opsi Berkas**: Opsi toggle *Sertakan Berkas Uploads & Lampiran* (`IncludeFiles` / `SyncFiles = true|false`) untuk efisiensi bandwidth bila hanya sinkronisasi data teks.
   2. **Metode 2: Full Package Archive Export & Import (.zip / Offline Air-Gapped)**:
      - **Export Full Package (.zip)**: Menghasilkan paket arsip `.zip` mandiri berstruktur standar yang berisi:
        - `manifest.json`: Metadata instance pengirim, versi, timestamp, statistik tabel, dan total file/ukuran.
        - `sync_data.sql`: Script SQL DML transaksional terurut sesuai dependensi foreign key.
-       - `uploads/`: Direktori lengkap berkas lampiran catatan, avatar, dan cover.
+       - `uploads/`: Direktori lengkap berkas lampiran catatan, dokumen, avatar, dan cover.
      - **Import Full Package (.zip / .sql)**: Menerima unggahan berkas `.zip` (full package) maupun berkas `.sql` mandiri. Sistem otomatis mengekstrak berkas lampiran ke direktori fisik target dan mengeksekusi SQL script secara atomik (*Transaction Rollback on Error*).
   3. **Metode 3: Manual SQL Dump (.sql)**:
      - Ekspor skrip SQL DML murni untuk migrasi data tabular tanpa berkas fisik.
+
+- **Dukungan Paket Sinkronisasi Skala Besar (Next.js 16 500MB Streaming Proxy)**:
+  - Pada arsitektur container produksi Next.js 16, konfigurasi rewrite proxy ditingkatkan secara eksplisit: `proxyClientMaxBodySize: "500mb"` dan `proxyTimeout: 300_000` (5 menit) pada `next.config.ts`.
+  - Mengeliminasi limitasi default 10MB Next.js yang sebelumnya memicu galat `Request body exceeded 10MB / socket hang up (500 ECONNRESET)` saat mengunggah berkas zip berukuran puluhan hingga ratusan megabyte.
+  - Kompatibel dengan Nginx reverse proxy yang dikonfigurasi dengan `client_max_body_size 500m;`.
+
+- **Kompatibilitas Basis Data PostgreSQL 16 & Npgsql 8+ Strict UTC**:
+  - Driver Npgsql versi 8+ memberlakukan aturan ketat penolakan nilai tanggal `DateTimeOffset` yang memiliki timezone offset non-UTC (seperti `+07:00` WIB) saat ditulis ke kolom tipe `timestamp with time zone`.
+  - `AppDbContext` mengimplementasikan konversi global `DateTimeOffsetToUtcConverter` dan `NullableDateTimeOffsetToUtcConverter` di dalam metode `ConfigureConventions`, memastikan seluruh data tanggal otomatis dinormalisasi menjadi UTC (`Offset = 0`) sebelum disimpan, mencegah terjadinya `ArgumentException: Cannot write DateTimeOffset with Offset=...`.
+
+- **Fitur Pengosongan Basis Data (Clean Data) & Opsi Clean & Fresh Import**:
+  - **Endpoint Pengosongan Data**: `POST /api/sync/clear-data` yang mengosongkan seluruh tabel operasional (Tugas, Proyek, Presensi, Sesi, Catatan, Invoice, Pembayaran, Pesan, Dokumen) dengan tetap mempertahankan akun Administrator utama dan entitas master perusahaan default (`MaktabIT Technology`).
+  - **Checkbox "Clean & Fresh Import"**: Pada modal sinkronisasi dan form penarikan data remote, pengguna dapat mencentang opsi pengosongan data terlebih dahulu (`cleanBeforeSync: true`) sehingga impor data baru berjalan steril dan tidak terbentur konflik kunci duplikat.
 
 - **Mekanisme Cerdas Migrasi Catatan Kosong (Empty Notes Auto-Migration & Field Backfilling)**:
   - **Deteksi Konten Kosong**: Sistem menerapkan evaluasi `IsContentEmpty(string? content)` yang tidak hanya mengecek string kosong atau spasi putih, melainkan juga mendeteksi dan mengeliminasi format tag HTML kosong hasil *rich-text editor* (misalnya: `<p></p>`, `<p><br></p>`, `<p>&nbsp;</p>`, `<div></div>`).
@@ -715,10 +735,11 @@ erDiagram
 - **REST API Endpoints Modul Sinkronisasi**:
   - `GET /api/sync/ping` — Memeriksa koneksi host, status database, total entitas, serta total dan ukuran berkas upload.
   - `POST /api/sync/push` — Menginisiasi pengiriman data lokal dan berkas lampiran ke server host induk.
-  - `POST /api/sync/pull` — Menginisiasi penarikan data dan berkas lampiran dari server host induk ke lokal.
+  - `POST /api/sync/pull` — Menginisiasi penarikan data dan berkas lampiran dari server host induk ke lokal (dengan opsi `cleanBeforeSync`).
   - `POST /api/sync/receive` — Menerima dan memproses payload sinkronisasi (database & berkas) di server host induk.
+  - `POST /api/sync/clear-data` — Mengosongkan data operasional untuk persiapan impor bersih (clean import).
   - `GET /api/sync/export-package` — Mengunduh arsip paket sinkronisasi `.zip` (SQL + Berkas Lampiran).
-  - `POST /api/sync/import-package` — Mengunggah dan mengeksekusi paket arsip `.zip` atau skrip `.sql`.
+  - `POST /api/sync/import-package` — Mengunggah dan mengeksekusi paket arsip `.zip` atau skrip `.sql` hingga 500MB.
 
 #### 5.16.1 Arsitektur Antarmuka Konfigurasi Sistem 4-Tab Modular
 - Antarmuka halaman Konfigurasi Sistem (`/Configuration`) ditata secara ergonomis menjadi **4 Tab Utama Terpadu**:
@@ -792,10 +813,15 @@ erDiagram
   - `DELETE /api/email-config/templates/{id}` — Menghapus template email kustom.
   - `POST /api/email-config/templates/{id}/preview` — Melakukan render pratinjau live template.
 
-### 5.19 Pembaruan Navigasi, Ergonomi Antarmuka, Halaman Login Lottie, Onboarding Tour & AJAX Grid Table Pagination
-- **Redesain Halaman Login Modern**:
-  - Mengintegrasikan animasi Lottie interaktif berkualitas tinggi, mode gelap/terang instan tanpa reload, dan dropdown perusahaan bertenaga Select2.
-  - Dilengkapi banner notifikasi status sesi (`?reason=timeout`, pending approval, atau gagal masuk).
+### 5.19 Pembaruan Navigasi, Branding Login Lottie Kustom, Onboarding Tour & Sticky Floating Save Bar
+- **Kustomisasi Animasi Lottie & Branding Halaman Login (`/configuration`)**:
+  - Administrator dapat mengkustomisasi tampilan visual halaman login secara mandiri melalui menu **Konfigurasi Sistem -> Tab Pengaturan Profil Aplikasi & Entitas Perusahaan**.
+  - **Upload Berkas Lottie JSON**: Pengguna dapat mengunggah berkas animasi `.json` Lottie kustom yang disimpan di direktori server dan langsung diaktifkan sebagai latar animasi halaman login.
+  - **Dukungan Fallback Gambar Grafis Biasa**: Jika berkas animasi Lottie tidak tersedia, antarmuka menyediakan opsi pengunggahan berkas gambar biasa (`.png`, `.jpg`, `.jpeg`, `.svg`, `.webp`) atau mengembalikan ke animasi Lottie bawaan sistem (*factory default*).
+  - Tampilan login responsif menyesuaikan mode gelap/terang instan tanpa reload, dilengkapi dropdown entitas perusahaan dan banner notifikasi status sesi (`?reason=timeout`, pending approval, atau gagal masuk).
+- **Harmonisasi Tombol Simpan Terpadu (Single-Action Sticky Floating Save Bar)**:
+  - Antarmuka halaman Konfigurasi Sistem kini dilengkapi bilah aksi mengambang (*Sticky Floating Bottom Action Bar*) yang selalu tampak di bagian bawah layar.
+  - Menghilangkan kebingungan pengguna (*double save button issue*) dengan menyediakan satu tombol aksi simpan atomik untuk seluruh tab pengaturan (profil aplikasi, entitas perusahaan, gamifikasi, format, sinkronisasi, dan batas kuota).
 - **Tur Interaktif Layar (*Interactive Onboarding Tour* - `onboarding-tour.js`)**:
   - 6 spotlight navigasi interaktif memandu pengguna baru memahami alur operasional: Ringkasan Metrik Dashboard, Manajemen Tugas & Multi-Timer, Kalender Kerja, Presensi Mandiri, SQL Beautifier, dan Theme & Font Switcher.
   - Dapat diakses kembali sewaktu-waktu melalui menu profil navbar atau pintasan bantuan.
@@ -999,6 +1025,37 @@ Modul tata kelola penyimpanan data (*storage governance*) untuk menjaga kapasita
 - **5.27.2 Batas Maksimal Ukuran File Unggahan (*Max Upload File Size*)**:
   - Pengaturan batas ukuran maksimal per berkas unggahan (default: 10 MB per berkas, dapat dikonfigurasi).
   - Validasi ukuran file dilakukan di sisi klien (*pre-flight client check*) dan di sisi server (*ASP.NET Core request filter*) guna mencegah *denial of service* dan konsumsi bandwidth berlebih.
+
+### 5.28 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash Ledger)
+Modul tata kelola transaksi finansial masuk (*accounts receivable & cash inflow*) untuk memantau dan mencatat pelunasan tagihan dari klien secara akurat dan transparan:
+- **5.28.1 Integrasi Alur Bisnis & Menu Navigasi**:
+  - Dapat diakses langsung melalui submenu navigasi *Invoice & Tagihan > Pembayaran Tagihan* (`/invoices/payments`).
+  - Halaman mengadopsi standar tata letak kartu metrik eksekutif, filter dinamis, tabel data modern dengan badge metode pembayaran, serta aksi cepat pencatatan transaksi baru.
+- **5.28.2 4 Kartu KPI Finansial Kas Masuk Real-Time**:
+  - **Total Kas Masuk**: Akumulasi seluruh nominal pembayaran berstatus berhasil yang telah diterima sistem.
+  - **Pembayaran Bulan Ini**: Total penerimaan kas pada bulan kalender berjalan untuk evaluasi target *cashflow*.
+  - **Rata-rata Pembayaran**: Rata-rata nominal per transaksi pembayaran yang masuk.
+  - **Total Transaksi**: Total kuantitas transaksi pembayaran yang tercatat dalam sistem.
+- **5.28.3 Formulir Input Pembayaran Tagihan (Standard Cash Inflow Form)**:
+  - Form modal pencatatan pembayaran memuat 5 elemen data utama yang divalidasi ketat:
+    1. **Tanggal Pembayaran**: Pemilih tanggal (*Interactive Datepicker*) dengan default hari ini.
+    2. **Nama Klien**: Dropdown pemilih klien terintegrasi dengan Master Data Klien (`clients`) dan entitas perusahaan.
+    3. **Metode Pembayaran**: Pilihan baku (*hardcoded options*):
+       - `CASH` (Tunai)
+       - `BANK TRANSFER` (Transfer Antar Bank)
+       - `CREDIT` (Kartu Kredit / Nota Kredit)
+       - `OTHERS` (Metode Lainnya / Giro)
+    4. **Nominal Pembayaran**: Angka desimal presisi tinggi dengan format mata uang Rupiah (`Rp`), validasi nominal $\ge 0$.
+    5. **Catatan Transaksi**: Area teks fleksibel (*Textarea*) hingga maksimal 1.500 karakter untuk mencantumkan nomor referensi transfer bank, nomor bukti setor kas, memo penagihan, atau keterangan khusus.
+- **5.28.4 Filter, Pencarian & Ekspor Laporan Multi-Format**:
+  - Filter rentang tanggal fleksibel (Tanggal Mulai dan Tanggal Akhir).
+  - Filter metode pembayaran (`CASH`, `BANK TRANSFER`, dll.), filter perusahaan tenant, dan filter klien.
+  - Kotak pencarian cerdas yang memfilter secara instan pada kolom catatan transaksi dan nama klien.
+  - Ekspor data transaksi dalam format **Microsoft Excel (.xlsx)**, **CSV**, dan **Cetak PDF Ringkas**.
+- **5.28.5 REST API Endpoints Pembayaran**:
+  - `GET /api/invoices/payments` — Mengambil daftar pembayaran dengan filter halaman, rentang tanggal, metode, klien, dan pencarian.
+  - `POST /api/invoices/payments` — Mencatat transaksi pembayaran baru dan memperbarui status pelunasan invoice terkait.
+  - `DELETE /api/invoices/payments/{id}` — Menghapus rekaman pembayaran (khusus Administrator).
 
 ---
 

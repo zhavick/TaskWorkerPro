@@ -1,9 +1,9 @@
 # Buku Panduan Pengguna (User Guide)
 # Work Tracker Pro (TrackerKerja Modern)
 
-> **Versi Aplikasi**: 4.4 (Pembersihan Duplikasi Tugas Redundan, Pengaturan Gamifikasi Dinamis & Kurs Rupiah, Registrasi Instan Klien Invoice & Cetak PDF A4 Edition)  
+> **Versi Aplikasi**: 4.5 (Modul Pembayaran Invoice & Kas Masuk, Harmonisasi Konfigurasi Single-Save, Kustomisasi Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync)  
 > **Target Pengguna**: Seluruh Karyawan, System Analyst, Developer, QA, Technical Writer, Project Lead, dan Administrator  
-> **Terakhir Diperbarui**: 23 November 2026  
+> **Terakhir Diperbarui**: 26 November 2026  
 
 ---
 
@@ -116,6 +116,17 @@
 24. [Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File](#24-modul-kuota-penyimpanan-perusahaan--batas-ukuran-file)
     - 24.1 [Manajemen Kuota Penyimpanan per Perusahaan](#241-manajemen-kuota-penyimpanan-per-perusahaan)
     - 24.2 [Batas Maksimal Ukuran Unggah Berkas](#242-batas-maksimal-ukuran-unggah-berkas)
+25. [Modul Pembayaran Invoice & Kas Masuk](#25-modul-pembayaran-invoice--kas-masuk)
+    - 25.1 [Ringkasan KPI Finansial Kas Masuk](#251-ringkasan-kpi-finansial-kas-masuk)
+    - 25.2 [Mencatat Transaksi Pembayaran Baru](#252-mencatat-transaksi-pembayaran-baru)
+    - 25.3 [Penyaringan, Pencarian & Ekspor Laporan (Excel, CSV, Cetak PDF)](#253-penyaringan-pencarian--ekspor-laporan-excel-csv-cetak-pdf)
+26. [Kustomisasi Animasi Lottie & Branding Halaman Login](#26-kustomisasi-animasi-lottie--branding-halaman-login)
+    - 26.1 [Mengunggah Animasi Lottie JSON Kustom](#261-mengunggah-animasi-lottie-json-kustom)
+    - 26.2 [Penggunaan Gambar Grafis Biasa & Reset Bawaan](#262-penggunaan-gambar-grafis-biasa--reset-bawaan)
+27. [Harmonisasi Tombol Simpan Konfigurasi (Single-Action Sticky Bar)](#27-harmonisasi-tombol-simpan-konfigurasi-single-action-sticky-bar)
+28. [Prosedur Pengosongan Basis Data (Clean Data) & Impor Paket 500MB](#28-prosedur-pengosongan-basis-data-clean-data--impor-paket-500mb)
+    - 28.1 [Fitur Pengosongan Data Operasional (Clean Data)](#281-fitur-pengosongan-data-operasional-clean-data)
+    - 28.2 [Sinkronisasi Remote dengan Kunci Rahasia Host & Impor Paket 500MB](#282-sinkronisasi-remote-dengan-kunci-rahasia-host--impor-paket-500mb)
 
 ---
 
@@ -1148,6 +1159,92 @@ Khusus pengguna **Administrator**:
 ### 24.2 Batas Maksimal Ukuran Unggah Berkas
 - Tetapkan batas maksimal ukuran per file lampiran (default: 10 MB per berkas).
 - Sistem memvalidasi ukuran berkas di peramban sebelum proses unggah dimulai, menghemat kuota internet dan mencegah kegagalan unggah.
+
+---
+
+## 25. Modul Pembayaran Invoice & Kas Masuk
+
+Modul **Pembayaran Tagihan & Kas Masuk** (`/invoices/payments`) dirancang untuk mempermudah pencatatan penerimaan dana dari klien/pelanggan atas tagihan invoice yang diterbitkan. Sub-menu ini dapat diakses langsung melalui bilah samping (*Sidebar*): **Invoice & Tagihan** -> **Pembayaran Tagihan**.
+
+### 25.1 Ringkasan KPI Finansial Kas Masuk
+Di bagian atas halaman disajikan 4 kartu metrik utama yang menyajikan ringkasan keuangan real-time:
+1. **Total Kas Masuk**: Akumulasi seluruh nominal pembayaran berstatus berhasil yang telah diterima sistem.
+2. **Pembayaran Bulan Ini**: Total kas masuk khusus pada bulan kalender berjalan untuk memantau performa likuiditas bulanan.
+3. **Rata-rata Pembayaran**: Rata-rata nominal per transaksi pembayaran yang masuk ke perusahaan.
+4. **Total Transaksi**: Total frekuensi transaksi pembayaran yang tercatat di database.
+
+### 25.2 Mencatat Transaksi Pembayaran Baru
+Untuk mencatat pembayaran baru dari klien:
+1. Klik tombol **"+ Catat Pembayaran"** pada bilah aksi kanan atas.
+2. Jendela modal formulir pembayaran akan muncul di layar:
+   - **Tanggal Pembayaran**: Pilih tanggal efektif penerimaan dana menggunakan pemilih tanggal (*Datepicker*).
+   - **Nama Klien**: Pilih klien pembayar melalui dropdown yang terintegrasi dengan Master Data Klien dan Perusahaan.
+   - **Metode Pembayaran**: Pilih salah satu metode baku:
+     - `CASH` (Pembayaran Tunai)
+     - `BANK TRANSFER` (Transfer Rekening Bank)
+     - `CREDIT` (Kartu Kredit / Nota Kredit)
+     - `OTHERS` (Metode Pembayaran Lainnya / Giro)
+   - **Nominal (Rupiah)**: Masukkan jumlah uang yang dibayarkan (angka desimal presisi).
+   - **Catatan Transaksi**: Ketik keterangan transaksi (hingga 1.500 karakter), seperti nomor referensi transfer bank, nomor bukti setor kasir, atau memo khusus.
+3. Klik tombol **"Simpan Pembayaran"**. Nomor bukti transaksi unik (`PAY-YYYYMMDD-XXXX`) akan diterbitkan secara otomatis dan status invoice terkait disinkronkan ke status *Sebagian* atau *Lunas*.
+
+### 25.3 Penyaringan, Pencarian & Ekspor Laporan (Excel, CSV, Cetak PDF)
+- **Filter Rentang Tanggal**: Masukkan Tanggal Mulai dan Tanggal Selesai untuk melihat transaksi pada periode tertentu.
+- **Filter Metode & Klien**: Gunakan dropdown filter metode pembayaran atau filter klien untuk mempersempit daftar.
+- **Pencarian Cepat**: Ketik nomor referensi, nama klien, atau catatan pada kotak pencarian untuk menemukan data dalam hitungan milidetik.
+- **Ekspor Dokumen**:
+  - Klik **Excel** untuk mengunduh laporan spreadsheet resmi (`.xlsx`).
+  - Klik **CSV** untuk kebutuhan integrasi data akuntansi lanjutan.
+  - Klik **Cetak PDF** untuk melihat dan mencetak lembar rekapitulasi pembayaran kas masuk standar akuntansi.
+
+---
+
+## 26. Kustomisasi Animasi Lottie & Branding Halaman Login
+
+Administrator sistem dapat mengubah tampilan visual halaman login agar sesuai dengan identitas korporat perusahaan tanpa perlu menyentuh kode program.
+
+### 26.1 Mengunggah Animasi Lottie JSON Kustom
+1. Buka menu **Konfigurasi** -> Tab **Pengaturan Profil Aplikasi & Entitas Perusahaan**.
+2. Pada bagian **Branding & Animasi Halaman Login**, Anda akan melihat kartu pratinjau visual animasi aktif saat ini.
+3. Klik tombol **"Pilih Berkas Lottie (.json)"** dan pilih berkas animasi Lottie yang telah disiapkan dari komputer Anda.
+4. Sistem akan langsung menampilkan pratinjau animasi live pada antarmuka konfigurasi.
+5. Gulir ke bawah dan klik tombol **"Simpan Seluruh Perubahan"** pada bilah simpan mengambang di bagian bawah layar. Berkas animasi akan diunggah dan disimpan ke direktori media sistem.
+
+### 26.2 Penggunaan Gambar Grafis Biasa & Reset Bawaan
+- Jika Anda tidak memiliki animasi Lottie berformat `.json`, Anda dapat mengeklik tombol **"Unggah Gambar Biasa"** untuk memilih berkas grafis (`.png`, `.jpg`, `.jpeg`, `.svg`, `.webp`). Sistem akan secara cerdas menampilkan gambar tersebut sebagai ilustrasi visual utama pada halaman login.
+- Klik tombol **"Kembalikan ke Default"** jika Anda ingin mengembalikan visual halaman login ke animasi Lottie bawaan sistem Work Tracker Pro.
+
+---
+
+## 27. Harmonisasi Tombol Simpan Konfigurasi (Single-Action Sticky Bar)
+
+Untuk menghadirkan pengalaman pengguna yang lebih bersih dan menghindari kebingungan tombol simpan ganda (*double save button issue*):
+- Seluruh sub-halaman pada menu **Konfigurasi Sistem** (`/configuration`) kini menggunakan **Bilah Aksi Mengambang (Floating Sticky Save Bar)** yang membentang rapi di bagian bawah layar peramban.
+- Anda dapat berpindah-pindah antar tab konfigurasi (Profil Aplikasi, Gamifikasi, Format Dokumen, Sinkronisasi Host, dan Kuota Penyimpanan) secara leluasa.
+- Setelah selesai melakukan pengaturan di tab mana pun, cukup klik satu kali tombol **"Simpan Seluruh Perubahan"** di bilah bawah.
+- Seluruh formulir pengaturan disimpan secara terpadu dan atomik ke basis data, disertai notifikasi toast konfirmasi sukses.
+
+---
+
+## 28. Prosedur Pengosongan Basis Data (Clean Data) & Impor Paket 500MB
+
+### 28.1 Fitur Pengosongan Data Operasional (Clean Data)
+Saat Anda ingin menyiapkan sistem untuk inisialisasi baru atau menerima pembaruan data penuh dari server induk tanpa bentrok:
+1. Masuk sebagai **Administrator**, lalu buka menu **Konfigurasi** -> Tab **Sinkronisasi Multi-Instance**.
+2. Pada panel *Tindakan Pemeliharaan*, temukan tombol **"Kosongkan Seluruh Data Operasional (Clean Data)"**.
+3. Sistem akan memunculkan dialog konfirmasi keamanan bertingkat demi mencegah kesalahan klik.
+4. Setelah konfirmasi diberikan, sistem akan mengosongkan seluruh data operasional (Tugas, Proyek, Presensi, Catatan, Invoice, Item, Pembayaran, Pesan, Dokumen) dengan **tetap melindungi akun Administrator utama** (`admin@trackerkerja.local`) dan entitas master perusahaan default (**MaktabIT Technology**).
+
+### 28.2 Sinkronisasi Remote dengan Kunci Rahasia Host & Impor Paket 500MB
+- **Sinkronisasi Tarik Data Otomatis (*Pull Sync*)**:
+  1. Masukkan URL Host Induk (contoh: `https://tracker.saidilmuna.space`).
+  2. Masukkan Kunci Rahasia Sinkronisasi (*Sync API Key*).
+  3. Beri tanda centang pada opsi **"Clean & Fresh Import"** untuk mengosongkan data lama sebelum menyuntikkan data baru secara steril.
+  4. Klik **"Tarik Data dari Host Induk"**. Sistem akan mengambil seluruh 12+ modul data beserta berkas lampirannya secara otomatis.
+- **Unggah Paket Offline Air-Gapped (Hingga 500 MB)**:
+  1. Pada kotak *Unggah Paket Sinkronisasi Offline*, klik tombol pilih berkas dan pilih paket arsip `.zip`.
+  2. Berkat peningkatan arsitektur streaming proxy Next.js 16 (`500mb` & timeout 300 detik), Anda dapat mengunggah paket arsip berukuran puluhan hingga ratusan megabyte secara mulus tanpa kegagalan koneksi.
+  3. Sistem akan mengekstrak berkas, memvalidasi dependensi kunci relasional, dan mengeksekusi skrip transaksi secara otomatis.
 
 ---
 

@@ -1,8 +1,8 @@
 # Panduan Resmi Docker Containerization & Deployment
 ## TaskWorker Pro (TrackerKerja Modern)
 
-> **Versi Rilis:** v4.2 (Task Re-upload Diff & In-Place Update, Task-Linked Notes Card, & Attendance Synchronization Matrix Edition)  
-> **Terakhir Diperbarui:** 29 Oktober 2026  
+> **Versi Rilis:** v4.5 (Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition)  
+> **Terakhir Diperbarui:** 26 November 2026  
 > **Target Infrastruktur:** Docker Engine 24+, Docker Compose v2, Linux/Windows Host (Bridge Network)
 
 Panduan ini mendokumentasikan tata cara kontainerisasi, konfigurasi Docker Compose, persistent volumes, environment variables, dan pemeliharaan produksi untuk aplikasi **TaskWorker Pro**.
@@ -185,8 +185,8 @@ docker compose exec -T postgres psql -U tracker_admin -d trackerkerja_db < datab
 curl -X POST http://localhost:5010/api/configuration/status/seed
 ```
 > **Catatan Kredensial Default Setelah Seeding**:
-> - **Admin 1**: `admin@trackerkerja.com` | Sandi: `AdminSecure@2026!!`
-> - **Admin 2**: `admin@trackerkerja.local` | Sandi: `AdminSecurePassword2026!`
+> - **Admin 1**: `admin@trackerkerja.com` | Sandi: `AdminSecure@2026!!` | Perusahaan: PT Elistec Teknologi (ID: 1)
+> - **Admin 2**: `admin@trackerkerja.local` | Sandi: `AdminSecurePassword2026!` | Perusahaan: MaktabIT Technology (ID: 4)
 
 ### 7.2 Routing Nginx / Reverse Proxy aaPanel
 | Path | Tujuan | Catatan |
@@ -199,7 +199,10 @@ curl -X POST http://localhost:5010/api/configuration/status/seed
 
 Di aaPanel: **Site → Reverse proxy**, buat satu proxy per baris tabel di atas (Target URL tanpa `/` di akhir, Sent Domain `$host`). Lalu di tab **Config** tambahkan di dalam blok `server { }`:
 ```nginx
-    client_max_body_size 50m;
+    client_max_body_size 500m;
+    proxy_read_timeout 300s;
+    proxy_connect_timeout 300s;
+    proxy_send_timeout 300s;
     # Opsional: tutup endpoint sinkronisasi jika fitur sync antar instance tidak dipakai
     if ($uri ~* "^/api/sync") { return 403; }
 ```
