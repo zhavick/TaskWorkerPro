@@ -76,7 +76,13 @@ public class TasksController : ControllerBase
             query = query.Where(t => t.AssignedToUserId == _tenantService.UserId);
         }
 
-        if (projectId.HasValue) query = query.Where(t => t.ProjectId == projectId.Value);
+        if (projectId.HasValue)
+        {
+            if (projectId.Value <= 0)
+                query = query.Where(t => t.ProjectId == null);
+            else
+                query = query.Where(t => t.ProjectId == projectId.Value);
+        }
         if (status.HasValue) query = query.Where(t => t.Status == status.Value);
         if (priority.HasValue) query = query.Where(t => t.Priority == priority.Value);
         if (!string.IsNullOrWhiteSpace(milestone)) query = query.Where(t => t.Milestone == milestone);
@@ -253,7 +259,13 @@ public class TasksController : ControllerBase
             query = query.Where(t => t.AssignedToUserId == assignedToUserId);
         }
 
-        if (projectId.HasValue) query = query.Where(t => t.ProjectId == projectId.Value);
+        if (projectId.HasValue)
+        {
+            if (projectId.Value <= 0)
+                query = query.Where(t => t.ProjectId == null);
+            else
+                query = query.Where(t => t.ProjectId == projectId.Value);
+        }
         if (priority.HasValue) query = query.Where(t => t.Priority == priority.Value);
         if (categoryId.HasValue) query = query.Where(t => t.CategoryId == categoryId.Value);
         if (!string.IsNullOrWhiteSpace(milestone)) query = query.Where(t => t.Milestone == milestone);
@@ -326,7 +338,13 @@ public class TasksController : ControllerBase
             query = query.Where(t => t.AssignedToUserId == assignedToUserId);
         }
 
-        if (projectId.HasValue) query = query.Where(t => t.ProjectId == projectId.Value);
+        if (projectId.HasValue)
+        {
+            if (projectId.Value <= 0)
+                query = query.Where(t => t.ProjectId == null);
+            else
+                query = query.Where(t => t.ProjectId == projectId.Value);
+        }
 
         var now = DateTimeOffset.UtcNow;
         var total = await query.CountAsync();

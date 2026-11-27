@@ -123,6 +123,19 @@ export default function TasksListPage() {
 
   const projectChartData = projectChartRaw?.data || [];
 
+  // 1b-2. Unassigned Tasks Summary
+  const { data: unassignedSummary } = useQuery<any>({
+    queryKey: ["unassignedTasksSummary"],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get("/projects/unassigned-tasks-summary");
+        return res.data;
+      } catch {
+        return { count: 0, hasUnassignedTasks: false };
+      }
+    },
+  });
+
   // 1b. Tasks Query with Paging, Sorting, and Filters
   const { data: tasksResponse, isLoading, isPlaceholderData } = useQuery<{
     data: any[];
@@ -150,7 +163,9 @@ export default function TasksListPage() {
       if (search.trim()) params.append("search", search.trim());
       if (priorityFilter !== "all") params.append("priority", priorityFilter);
       if (statusFilter !== "all") params.append("status", statusFilter);
-      if (projectFilter !== "all") params.append("projectId", projectFilter);
+      if (projectFilter !== "all") {
+        params.append("projectId", projectFilter === "none" ? "0" : projectFilter);
+      }
       if (dateFilter !== "all") params.append("dateFilter", dateFilter);
       if (onlyMyTasks && currentUserId) params.append("assignedToUserId", currentUserId);
       params.append("page", String(page));
@@ -803,6 +818,36 @@ export default function TasksListPage() {
         )}
       </div>
 
+      {/* Banner Notifikasi Tugas Tanpa Proyek */}
+      {unassignedSummary?.count > 0 && (
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-200/90 bg-amber-50/90 p-4 shadow-xs dark:border-amber-900/50 dark:bg-amber-950/30">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="size-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-amber-950 dark:text-amber-200">
+                Pemberitahuan: Terdapat {unassignedSummary.count} Tugas Tanpa Proyek
+              </h4>
+              <p className="text-xs text-amber-800/80 dark:text-amber-300/80">
+                Tugas-tugas ini telah dilepaskan dari proyek (misalnya akibat penghapusan proyek) dan saat ini belum dialokasikan ke proyek mana pun.
+              </p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setProjectFilter("none");
+              setPage(1);
+            }}
+            className="border-amber-300 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:text-amber-200 dark:hover:bg-amber-900/40 text-xs font-semibold shrink-0"
+          >
+            Filter Tugas Tanpa Proyek
+          </Button>
+        </div>
+      )}
+
       {/* Filter & Search Bar */}
       <div className="rounded-2xl border border-gray-200/80 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-3.5">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -925,6 +970,7 @@ export default function TasksListPage() {
                 className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-800 shadow-xs focus:border-indigo-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 max-w-[150px] truncate"
               >
                 <option value="all">Semua Proyek</option>
+                <option value="none">Tanpa Proyek (Lepas)</option>
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}

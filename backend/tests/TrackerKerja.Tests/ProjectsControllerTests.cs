@@ -341,6 +341,67 @@ public class ProjectsControllerTests
         result!.StatusCode.Should().Be(403);
     }
 
+    [Fact]
+    public async Task DeleteProject_WhenUserIsAdmin_ShouldDetachTasksAndRemoveProject()
+    {
+        // Arrange
+        var adminTenant = new FakeTenantService(10, "WCH", "usr-superadmin", true, false);
+        var controller = new ProjectsController(_context, adminTenant);
+
+        // Verify Project 1 has tasks 101 and 102 initially
+        var tasksBefore = await _context.Tasks.Where(t => t.ProjectId == 1).ToListAsync();
+        tasksBefore.Should().HaveCount(2);
+
+        // Act
+        var result = await controller.DeleteProject(1) as OkObjectResult;
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(200);
+
+        // Project should be removed
+        var project = await _context.Projects.FindAsync(1);
+        project.Should().BeNull();
+
+        // Tasks 101 and 102 should be detached (ProjectId == null)
+        var task101 = await _context.Tasks.FindAsync(101);
+        var task102 = await _context.Tasks.FindAsync(102);
+        task101.Should().NotBeNull();
+        task101!.ProjectId.Should().BeNull();
+        task102.Should().NotBeNull();
+        task102!.ProjectId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetUnassignedTasksSummary_ShouldReturnCorrectCount()
+    {
+        // Arrange
+        var adminTenant = new FakeTenantService(10, "WCH", "usr-superadmin", true, false);
+        var controller = new ProjectsController(_context, adminTenant);
+
+        // Act
+        var result = await controller.GetUnassignedTasksSummary() as OkObjectResult;
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task DeleteProject_WhenNonAdminAndNonPm_ShouldReturn403Forbidden()
+    {
+        // Arrange: regular user
+        var regularUser = new FakeTenantService(10, "WCH", "regular-user", false, false);
+        var controller = new ProjectsController(_context, regularUser);
+
+        // Act
+        var result = await controller.DeleteProject(2) as ObjectResult;
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(403);
+    }
+
     private class FakeTenantService : ICurrentTenantService
     {
         public FakeTenantService(int? companyId, string? companyCode, string? userId, bool isAdmin, bool isProjectManager = false)

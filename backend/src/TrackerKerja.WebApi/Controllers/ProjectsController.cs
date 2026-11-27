@@ -16,11 +16,41 @@ public class ProjectsController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly ICurrentTenantService _tenantService;
+    private readonly INotificationService? _notificationService;
 
-    public ProjectsController(AppDbContext context, ICurrentTenantService tenantService)
+    public ProjectsController(
+        AppDbContext context,
+        ICurrentTenantService tenantService,
+        INotificationService? notificationService = null)
     {
         _context = context;
         _tenantService = tenantService;
+        _notificationService = notificationService;
+    }
+
+    [HttpGet("unassigned-tasks-summary")]
+    public async Task<IActionResult> GetUnassignedTasksSummary()
+    {
+        var query = _context.Tasks.AsNoTracking().Where(t => t.ProjectId == null);
+        if (!_tenantService.IsSuperAdmin && !_tenantService.IsAdmin && _tenantService.CompanyId.HasValue)
+        {
+            query = query.Where(t => t.CompanyId == _tenantService.CompanyId.Value);
+        }
+
+        var count = await query.CountAsync();
+        var recentTasks = await query
+            .OrderByDescending(t => t.CreatedAt)
+            .Take(10)
+            .Select(t => new { t.Id, t.Title, t.Priority, t.Status, t.CompanyId, t.DueDate })
+            .ToListAsync();
+
+        return Ok(new
+        {
+            success = true,
+            count,
+            hasUnassignedTasks = count > 0,
+            tasks = recentTasks
+        });
     }
 
     [HttpGet]
@@ -535,21 +565,123 @@ public class ProjectsController : ControllerBase
         if (project == null) return NotFound(new { success = false, message = "Proyek tidak ditemukan." });
 
         var isPm = await IsUserProjectManagerAsync(currentUserId);
-        var isAuthorized = isPm || (currentUserId != null && project.ProjectManagerId == currentUserId);
+        var isAdmin = await IsUserSystemAdminAsync(currentUserId);
+        var isAuthorized = isAdmin || isPm || (currentUserId != null && project.ProjectManagerId == currentUserId);
         if (!isAuthorized)
         {
-            return StatusCode(403, new { success = false, message = "Hanya Project Manager yang berwenang menghapus proyek." });
+            return StatusCode(403, new { success = false, message = "Hanya Administrator atau Project Manager yang berwenang menghapus proyek." });
         }
 
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && project.CompanyId.HasValue && project.CompanyId != _tenantService.CompanyId)
+        if (!isAdmin && !_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && project.CompanyId.HasValue && project.CompanyId != _tenantService.CompanyId)
         {
             return StatusCode(403, new { success = false, message = "Anda tidak berhak menghapus proyek perusahaan lain." });
+        }
+
+        // Lepas semua tugas di dalam proyek agar menjadi tugas lepas tanpa proyek
+        var tasksInProject = await _context.Tasks.Where(t => t.ProjectId == project.Id).ToListAsync();
+        var detachedTaskCount = tasksInProject.Count;
+        foreach (var task in tasksInProject)
+        {
+            task.ProjectId = null;
+            task.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        // Lepas referensi enterprise modules jika merujuk ke proyek ini
+        var invoicesInProject = await _context.Invoices.Where(i => i.ProjectId == project.Id).ToListAsync();
+        foreach (var inv in invoicesInProject)
+        {
+            inv.ProjectId = null;
+            inv.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        var docsInProject = await _context.Documents.Where(d => d.ProjectId == project.Id).ToListAsync();
+        foreach (var doc in docsInProject)
+        {
+            doc.ProjectId = null;
+            doc.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        var ticketsInProject = await _context.IssueTickets.Where(it => it.ProjectId == project.Id).ToListAsync();
+        foreach (var ticket in ticketsInProject)
+        {
+            ticket.ProjectId = null;
+            ticket.UpdatedAt = DateTimeOffset.UtcNow;
         }
 
         _context.Projects.Remove(project);
         await _context.SaveChangesAsync();
 
-        return Ok(new { success = true, message = "Proyek berhasil dihapus." });
+        // Kirimkan notifikasi sistem bahwa terdapat task yang tidak memiliki proyek
+        if (_notificationService != null && detachedTaskCount > 0)
+        {
+            try
+            {
+                var targetCompanyId = project.CompanyId ?? _tenantService.CompanyId ?? 1;
+                var notifTitle = "Tugas Tanpa Proyek";
+                var notifMessage = $"Proyek '{project.Name}' telah dihapus. Sebanyak {detachedTaskCount} tugas telah dilepaskan dan saat ini tidak memiliki proyek.";
+
+                if (!string.IsNullOrEmpty(currentUserId))
+                {
+                    await _notificationService.SendNotificationAsync(
+                        currentUserId,
+                        targetCompanyId,
+                        notifTitle,
+                        notifMessage,
+                        category: "Project",
+                        actionUrl: "/tasks",
+                        createdByUserId: currentUserId
+                    );
+                }
+
+                if (!string.IsNullOrEmpty(project.ProjectManagerId) && project.ProjectManagerId != currentUserId)
+                {
+                    await _notificationService.SendNotificationAsync(
+                        project.ProjectManagerId,
+                        targetCompanyId,
+                        notifTitle,
+                        notifMessage,
+                        category: "Project",
+                        actionUrl: "/tasks",
+                        createdByUserId: currentUserId
+                    );
+                }
+
+                var distinctAssignees = tasksInProject
+                    .Where(t => !string.IsNullOrEmpty(t.AssignedToUserId) && t.AssignedToUserId != currentUserId && t.AssignedToUserId != project.ProjectManagerId)
+                    .Select(t => t.AssignedToUserId!)
+                    .Distinct()
+                    .ToList();
+
+                foreach (var assigneeId in distinctAssignees)
+                {
+                    await _notificationService.SendNotificationAsync(
+                        assigneeId,
+                        targetCompanyId,
+                        notifTitle,
+                        $"Proyek '{project.Name}' telah dihapus. Tugas yang Anda kerjakan kini dilepaskan dan tidak terhubung ke proyek.",
+                        category: "Task",
+                        actionUrl: "/tasks",
+                        createdByUserId: currentUserId
+                    );
+                }
+            }
+            catch
+            {
+                // Non-blocking notification delivery
+            }
+        }
+
+        var responseMessage = detachedTaskCount > 0
+            ? $"Proyek '{project.Name}' berhasil dihapus. Sebanyak {detachedTaskCount} tugas telah dilepas dari proyek dan saat ini tidak memiliki proyek."
+            : $"Proyek '{project.Name}' berhasil dihapus.";
+
+        return Ok(new
+        {
+            success = true,
+            message = responseMessage,
+            detachedTaskCount,
+            hasUnassignedTasks = detachedTaskCount > 0
+        });
     }
 
     [HttpGet("{id}/unassigned-tasks")]

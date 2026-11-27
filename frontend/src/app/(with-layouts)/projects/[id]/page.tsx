@@ -294,15 +294,28 @@ export default function ProjectStudioDetailPage() {
   // Delete Project Mutation
   const deleteProjectMutation = useMutation({
     mutationFn: async () => {
-      if (!isAdmin) {
-        throw new Error("Hanya Administrator yang memiliki akses untuk menghapus proyek.");
-      }
       const res = await apiClient.delete(`/projects/${projectId}`);
       return res.data;
     },
-    onSuccess: () => {
-      toast.success("Proyek berhasil dihapus.");
+    onSuccess: (data: any) => {
+      const detachedCount = data?.detachedTaskCount ?? 0;
+      toast.success(data?.message || "Proyek berhasil dihapus.");
+      if (detachedCount > 0) {
+        toast.warning(
+          `Perhatian: Terdapat ${detachedCount} tugas yang dilepaskan dan saat ini tidak memiliki proyek.`,
+          {
+            duration: 8000,
+            action: {
+              label: "Lihat Tugas",
+              onClick: () => router.push("/tasks"),
+            },
+          }
+        );
+      }
       queryClient.invalidateQueries({ queryKey: ["projectsList"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["unassignedTasksSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["unassignedTasks"] });
       router.push("/projects");
     },
     onError: (err: any) => {
@@ -1221,7 +1234,7 @@ export default function ProjectStudioDetailPage() {
 
           {/* Primary Action Buttons */}
           <div className="rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-3">
-            {isAdmin ? (
+            {isAdmin || isProjectManager || project?.projectManagerId === user?.id ? (
               <>
                 <Button
                   onClick={() => updateProjectMutation.mutate()}
@@ -1249,7 +1262,7 @@ export default function ProjectStudioDetailPage() {
                 className="w-full gap-2 bg-gray-400 py-2.5 font-bold text-white cursor-not-allowed dark:bg-gray-700"
               >
                 <ShieldCheck className="h-4 w-4" />
-                Mode Hanya Lihat (Hanya Administrator)
+                Mode Hanya Lihat (Hanya Administrator & PM)
               </Button>
             )}
           </div>
@@ -1372,7 +1385,7 @@ export default function ProjectStudioDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* 4. DIALOG: KONFIRMASI HAPUS PROYEK (ADMIN ONLY) */}
+      {/* 4. DIALOG: KONFIRMASI HAPUS PROYEK (ADMIN / PM) */}
       <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
         <DialogContent className="max-w-md bg-white p-6 shadow-2xl dark:bg-gray-900">
           <DialogHeader>
@@ -1382,7 +1395,7 @@ export default function ProjectStudioDetailPage() {
           </DialogHeader>
 
           <p className="text-xs text-gray-600 dark:text-gray-300">
-            Tindakan ini akan menghapus entitas proyek secara permanen. Tugas-tugas di dalamnya tidak akan terhapus, melainkan akan dilepaskan menjadi tugas lepas tanpa proyek.
+            Tindakan ini akan menghapus entitas proyek secara permanen. Tugas-tugas di dalamnya ({project?.totalTasks ?? 0} tugas) tidak akan terhapus, melainkan akan dilepaskan dari proyek ini sehingga menjadi tugas lepas tanpa proyek, dan notifikasi tugas tanpa proyek akan dikirimkan.
           </p>
 
           <div className="mt-5 flex justify-end gap-2">

@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Building2,
   Users,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/tailgrids/core/button";
@@ -111,6 +112,48 @@ export default function ProjectsPage() {
       return res.data.data;
     },
     enabled: !!selectedProjectForAssign,
+  });
+
+  // 5. Unassigned Tasks Summary (Global/Company)
+  const { data: unassignedSummary } = useQuery<any>({
+    queryKey: ["unassignedTasksSummary"],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get("/projects/unassigned-tasks-summary");
+        return res.data;
+      } catch {
+        return { count: 0, hasUnassignedTasks: false };
+      }
+    },
+  });
+
+  const [projectToDelete, setProjectToDelete] = useState<any | null>(null);
+
+  // Delete Project Mutation
+  const deleteProjectMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiClient.delete(`/projects/${id}`);
+      return res.data;
+    },
+    onSuccess: (data: any) => {
+      const detachedCount = data?.detachedTaskCount ?? 0;
+      toast.success(data?.message || "Proyek berhasil dihapus.");
+      if (detachedCount > 0) {
+        toast.warning(
+          `Perhatian: Terdapat ${detachedCount} tugas yang dilepaskan dan saat ini tidak memiliki proyek.`,
+          {
+            duration: 8000,
+          }
+        );
+      }
+      setProjectToDelete(null);
+      queryClient.invalidateQueries({ queryKey: ["projectsList"] });
+      queryClient.invalidateQueries({ queryKey: ["unassignedTasksSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    },
+    onError: (err: any) => {
+      toast.error(err.response?.data?.message || err.message || "Gagal menghapus proyek.");
+    },
   });
 
   const safeProjects = Array.isArray(projects) ? projects : [];
@@ -307,6 +350,34 @@ export default function ProjectsPage() {
           </Button>
         )}
       </div>
+
+      {/* Notifikasi Banner: Tugas Tanpa Proyek */}
+      {unassignedSummary?.count > 0 && (
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-200/90 bg-amber-50/90 p-4 shadow-xs dark:border-amber-900/50 dark:bg-amber-950/30">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="size-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-amber-950 dark:text-amber-200">
+                Pemberitahuan: Terdapat {unassignedSummary.count} Tugas Tanpa Proyek
+              </h4>
+              <p className="text-xs text-amber-800/80 dark:text-amber-300/80">
+                Tugas-tugas ini telah dilepaskan dari proyek (misalnya akibat penghapusan proyek) dan saat ini belum dialokasikan ke proyek mana pun.
+              </p>
+            </div>
+          </div>
+          <Link href="/tasks">
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-amber-300 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:text-amber-200 dark:hover:bg-amber-900/40 text-xs font-semibold gap-1.5 shrink-0"
+            >
+              Lihat di Daftar Tugas
+            </Button>
+          </Link>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between bg-white dark:bg-gray-900 p-3.5 rounded-2xl border border-gray-200/80 dark:border-gray-800 shadow-xs">
@@ -524,6 +595,16 @@ export default function ProjectsPage() {
                               title="Alokasikan Tugas Cepat"
                             >
                               <Layers className="h-3.5 w-3.5" />
+                            </Button>
+
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="gap-1.5 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200 dark:text-rose-400 dark:border-rose-900/50 dark:hover:bg-rose-950/40"
+                              onClick={() => setProjectToDelete(p)}
+                              title="Hapus Proyek"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
                         )}
@@ -975,6 +1056,40 @@ export default function ProjectsPage() {
               onClick={() => updateProjectMutation.mutate()}
             >
               Simpan Perubahan
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Konfirmasi Hapus Proyek */}
+      <Dialog open={!!projectToDelete} onOpenChange={(open) => !open && setProjectToDelete(null)}>
+        <DialogContent className="max-w-md bg-white p-6 shadow-2xl dark:bg-gray-900">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2">
+              <Trash2 className="size-5" />
+              Hapus Proyek {projectToDelete?.name}?
+            </DialogTitle>
+          </DialogHeader>
+
+          <p className="text-xs text-gray-600 dark:text-gray-300">
+            Tindakan ini akan menghapus entitas proyek secara permanen. Tugas-tugas di dalamnya ({projectToDelete?.totalTasks ?? 0} tugas) tidak akan terhapus, melainkan akan dilepaskan dari proyek ini sehingga menjadi tugas lepas tanpa proyek, dan notifikasi tugas tanpa proyek akan dikirimkan.
+          </p>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setProjectToDelete(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              onClick={() => projectToDelete && deleteProjectMutation.mutate(projectToDelete.id)}
+              disabled={deleteProjectMutation.isPending}
+              className="bg-rose-600 text-white hover:bg-rose-700 font-semibold"
+            >
+              {deleteProjectMutation.isPending
+                ? "Menghapus..."
+                : "Ya, Hapus Proyek"}
             </Button>
           </div>
         </DialogContent>
