@@ -100,7 +100,7 @@ export default function ConfigurationPage() {
   const isPurgeOnly = isPurgeAdmin && !isAdmin;
 
   const [activeTab, setActiveTab] = useState<
-    "general" | "security" | "smtp" | "audit" | "master" | "sync" | "maintenance" | "matrix" | "storage" | "gamification"
+    "general" | "security" | "smtp" | "master" | "sync" | "maintenance" | "matrix" | "storage" | "gamification"
   >("general");
 
   useEffect(() => {
@@ -255,16 +255,6 @@ export default function ConfigurationPage() {
       const res = await apiClient.get("/settings");
       return res.data.data;
     },
-  });
-
-  // Query Audit Logs
-  const { data: auditLogs = [] } = useQuery<any[]>({
-    queryKey: ["auditLogsList"],
-    queryFn: async () => {
-      const res = await apiClient.get("/audit-logs?page=1&pageSize=15");
-      return res.data.data;
-    },
-    enabled: activeTab === "audit",
   });
 
   // Query Maintenance Stats
@@ -1289,7 +1279,7 @@ export default function ConfigurationPage() {
             Konfigurasi Sistem & Master Data
           </h1>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Pengaturan umum aplikasi, keamanan sesi, SMTP email, jejak audit, dan Master Data SDLC.
+            Pengaturan umum aplikasi, keamanan sesi, SMTP email, dan Master Data SDLC.
           </p>
         </div>
 
@@ -1381,18 +1371,6 @@ export default function ConfigurationPage() {
             >
               <Mail className="h-4 w-4" />
               Notifikasi Email (SMTP)
-            </button>
-
-            <button
-              onClick={() => setActiveTab("audit")}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                activeTab === "audit"
-                  ? "bg-indigo-600 text-white shadow-xs"
-                  : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300"
-              }`}
-            >
-              <FileText className="h-4 w-4" />
-              Jejak Audit (Audit Trail)
             </button>
 
             <button
@@ -2024,73 +2002,6 @@ export default function ConfigurationPage() {
                 Uji Kirim
               </Button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ======================================================== */}
-      {/* TAB 4: AUDIT TRAIL */}
-      {/* ======================================================== */}
-      {activeTab === "audit" && (
-        <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-xs dark:border-gray-800 dark:bg-gray-900">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-bold text-gray-900 dark:text-white">
-              Riwayat Jejak Audit Sistem
-            </h2>
-            <span className="text-xs text-gray-400">15 Catatan Aktivitas Terakhir</span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-gray-50 uppercase tracking-wider text-gray-500 dark:bg-gray-800/50">
-                <tr>
-                  <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">Waktu</th>
-                  <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">Pengguna</th>
-                  <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">Method</th>
-                  <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">Endpoint Path</th>
-                  <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">Status</th>
-                  <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">Durasi</th>
-                  <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">IP Address</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {auditLogs.map((log: any) => (
-                  <tr key={log.id}>
-                    <td className="px-4 py-2.5 font-mono text-gray-400">
-                      {new Date(log.timestamp).toLocaleTimeString("id-ID")}
-                    </td>
-                    <td className="px-4 py-2.5 font-semibold text-gray-900 dark:text-white">
-                      {log.userName || log.userEmail || "System"}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono font-bold">{log.httpMethod}</td>
-                    <td className="px-4 py-2.5 font-mono text-gray-600 dark:text-gray-300">
-                      {log.path}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono">
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                          log.statusCode < 400
-                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                            : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
-                        }`}
-                      >
-                        {log.statusCode}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-gray-400">{log.durationMs}ms</td>
-                    <td className="px-4 py-2.5 font-mono text-gray-400">{log.ipAddress || "-"}</td>
-                  </tr>
-                ))}
-
-                {auditLogs.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-gray-400">
-                      Belum ada catatan log aktivitas.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
           </div>
         </div>
       )}

@@ -38,15 +38,39 @@ public class TimesheetPeriodsController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetPeriods(int companyId)
     {
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && companyId != _tenantService.CompanyId.Value)
+        if (!_tenantService.IsSuperAdmin && !_tenantService.IsAdmin && _tenantService.CompanyId.HasValue && companyId != _tenantService.CompanyId.Value)
         {
             return Forbid();
         }
         var periods = await _context.TimesheetPeriods
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(p => p.CompanyId == companyId)
             .OrderByDescending(p => p.StartDate)
             .ToListAsync();
+
+        if (periods.Count == 0 && await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == companyId))
+        {
+            var now = DateTimeOffset.UtcNow;
+            var start = new DateOnly(now.Year, now.Month, 1);
+            var end = start.AddMonths(1).AddDays(-1);
+            var defaultPeriod = new TimesheetPeriod
+            {
+                CompanyId = companyId,
+                PeriodCode = $"{now:MM}/{now:yy}",
+                Name = $"Periode {now:MMMM yyyy}",
+                StartDate = start,
+                EndDate = end,
+                WorkingDaysCount = CalculateWorkingDays(start, end),
+                IsClosed = false,
+                Notes = "Periode cut-off otomatis",
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            _context.TimesheetPeriods.Add(defaultPeriod);
+            await _context.SaveChangesAsync();
+            periods = new List<TimesheetPeriod> { defaultPeriod };
+        }
 
         var dtos = periods.Select(p => new TimesheetPeriodDto(
             p.Id,

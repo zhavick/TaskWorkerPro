@@ -174,7 +174,7 @@ public class TaskExcelImportService : ITaskExcelImportService
             wsTemplate.Range("F2:F500").CreateDataValidation().List("\"NEW_APPLICATION,ENHANCEMENT,BUG,MAINTENANCE,MIGRATION\"", true);
             wsTemplate.Range("H2:H500").CreateDataValidation().List("\"UI_BUG,FUNCTIONAL_BUG,INTEGRATION_BUG,DATA_BUG,PERFORMANCE_BUG,SECURITY_BUG,OTHER\"", true);
 
-            wsTemplate.Columns(1, 23).AdjustToContents();
+            try { wsTemplate.Columns(1, 23).AdjustToContents(); } catch { }
             using var stream = new MemoryStream();
             armsWb.SaveAs(stream);
             return stream.ToArray();
@@ -257,7 +257,7 @@ public class TaskExcelImportService : ITaskExcelImportService
             ws.Cell(3, 25).Value = "TASK-002";
             ws.Cell(3, 26).Value = "Sprint 1";
 
-        ws.Columns().AdjustToContents();
+        try { ws.Columns().AdjustToContents(); } catch { }
 
         using var ms = new MemoryStream();
         workbook.SaveAs(ms);

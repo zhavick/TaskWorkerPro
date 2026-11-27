@@ -484,8 +484,20 @@ export default function TimesheetsPage() {
       window.URL.revokeObjectURL(url);
 
       toast.success("File Excel berhasil diunduh!", { id: "exportExcel" });
-    } catch {
-      toast.error("Gagal mengunduh laporan excel", { id: "exportExcel" });
+    } catch (err: any) {
+      let errMsg = "Gagal mengunduh laporan excel";
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.message) errMsg = parsed.message;
+        } catch {
+          // ignore
+        }
+      } else if (err?.response?.data?.message) {
+        errMsg = err.response.data.message;
+      }
+      toast.error(errMsg, { id: "exportExcel" });
     }
   };
 

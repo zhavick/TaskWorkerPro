@@ -29,6 +29,7 @@ import {
   DialogBody,
 } from "@/components/tailgrids/core/dialog";
 import { toast } from "sonner";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 interface ExportTasksDialogProps {
   open: boolean;
@@ -36,6 +37,7 @@ interface ExportTasksDialogProps {
 }
 
 export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps) {
+  const { isAdmin: hookIsAdmin, isProjectManager: hookIsPm } = useCurrentUser();
   const [format, setFormat] = useState<"standard" | "arms">("standard");
   const [datePreset, setDatePreset] = useState<"all" | "thisMonth" | "30d" | "7d" | "today" | "daily" | "custom">("all");
   const [dailyDate, setDailyDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
@@ -62,6 +64,7 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
   });
 
   const isAdmin =
+    hookIsAdmin ||
     userProfile?.isAdmin ||
     userProfile?.isSuperAdmin ||
     userProfile?.roles?.some((r: string) => ["Administrator", "Admin", "SuperAdmin"].includes(r)) ||
@@ -70,7 +73,8 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
 
   const isProjectManager =
     !isAdmin &&
-    (userProfile?.isProjectManager ||
+    (hookIsPm ||
+     userProfile?.isProjectManager ||
      userProfile?.roles?.some((r: string) => ["Project Manager", "ProjectManager", "PM"].includes(r)) ||
      userProfile?.jobTitle?.toLowerCase().includes("project manager") ||
      userProfile?.jobTitle?.toLowerCase() === "pm" ||
@@ -198,7 +202,19 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
       toast.success("Berkas Excel berhasil diunduh!", { id: "exportTaskExcel" });
       onOpenChange(false);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Gagal mengunduh berkas laporan Excel", {
+      let errMsg = "Gagal mengunduh berkas laporan Excel";
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.message) errMsg = parsed.message;
+        } catch {
+          // ignore
+        }
+      } else if (err?.response?.data?.message) {
+        errMsg = err.response.data.message;
+      }
+      toast.error(errMsg, {
         id: "exportTaskExcel",
       });
     } finally {

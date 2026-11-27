@@ -17,9 +17,10 @@ import {
   Lock,
 } from "lucide-react";
 import {
-  COVER_PRESETS,
+  getCoverBackgroundStyle,
   getCoverGradientClass,
   getInitials,
+  resolveCoverPreset,
 } from "./profile-constants";
 
 export interface UserProfileResponse {
@@ -72,6 +73,8 @@ export default function ProfileLayout({ children }: { children: React.ReactNode 
   });
 
   const coverGradient = getCoverGradientClass(profile?.coverPictureUrl);
+  const coverBgStyle = getCoverBackgroundStyle(profile?.coverPictureUrl);
+  const activePreset = resolveCoverPreset(profile?.coverPictureUrl);
   const initials = getInitials(profile?.fullName || "User");
   const avatarBg = profile?.avatarColor || "#6366F1";
   const roleName = profile?.roles?.includes("Administrator") ? "Administrator" : "Member";
@@ -82,8 +85,6 @@ export default function ProfileLayout({ children }: { children: React.ReactNode 
         year: "numeric",
       })
     : "Oktober 2026";
-
-  const isCustomImageCover = profile?.coverPictureUrl && (profile.coverPictureUrl.startsWith("http") || profile.coverPictureUrl.startsWith("/uploads"));
 
   return (
     <div className="mt-4 space-y-6">
@@ -116,42 +117,37 @@ export default function ProfileLayout({ children }: { children: React.ReactNode 
         <div className="rounded-2xl border border-card-border bg-card-surface-area overflow-hidden shadow-sm">
           {/* Panoramic Cover */}
           <div
-            style={isCustomImageCover ? { backgroundImage: `url(${profile!.coverPictureUrl})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
-            className={`w-full h-44 sm:h-56 md:h-64 relative ${isCustomImageCover ? "" : `bg-gradient-to-r ${coverGradient}`} transition-all duration-500 flex items-end p-4 sm:p-6 overflow-hidden`}
+            style={coverBgStyle}
+            className={`w-full h-44 sm:h-52 md:h-60 relative bg-gradient-to-r ${coverGradient} transition-all duration-500 flex items-end p-4 sm:p-6 overflow-hidden`}
           >
-            {/* Background Grid Pattern Overlay */}
-            <div
-              className="absolute inset-0 opacity-15 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]"
-              aria-hidden="true"
-            />
             {/* Ambient Lighting Gradient */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-transparent" />
 
             {/* Top Right Cover Tag */}
             <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-black/40 backdrop-blur-md px-3 py-1 text-xs font-medium text-white/90 border border-white/20 shadow-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-black/45 backdrop-blur-md px-3 py-1 text-xs font-medium text-white/95 border border-white/20 shadow-sm">
                 <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                Panoramic Cover
+                {activePreset ? `Panoramic: ${activePreset.category}` : "Panoramic Cover"}
               </span>
             </div>
           </div>
 
-          {/* Profile Identity Row */}
-          <div className="px-5 pb-5 sm:px-8">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-14 sm:-mt-16 mb-4">
+          {/* Profile Identity Row (Cleanly separated from Panoramic Cover to prevent collision) */}
+          <div className="px-5 pt-5 pb-5 sm:px-8 border-t border-card-border/60">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
               {/* Avatar + Main Info */}
-              <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 text-center sm:text-left">
+              <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
                 {/* Dynamic Avatar */}
                 {profile?.profilePictureUrl ? (
                   <img
                     src={profile.profilePictureUrl}
                     alt={profile.fullName || "User Avatar"}
-                    className="size-24 sm:size-28 rounded-full ring-4 ring-card-surface-area shadow-xl object-cover shrink-0 transition-transform duration-300 hover:scale-105"
+                    className="size-20 sm:size-24 rounded-full ring-4 ring-indigo-500/20 dark:ring-indigo-400/20 shadow-lg object-cover shrink-0 transition-transform duration-300 hover:scale-105"
                   />
                 ) : (
                   <div
                     style={{ backgroundColor: avatarBg }}
-                    className="size-24 sm:size-28 rounded-full ring-4 ring-card-surface-area shadow-xl flex items-center justify-center text-white font-extrabold text-3xl sm:text-4xl shrink-0 transition-transform duration-300 hover:scale-105 select-none"
+                    className="size-20 sm:size-24 rounded-full ring-4 ring-indigo-500/20 dark:ring-indigo-400/20 shadow-lg flex items-center justify-center text-white font-extrabold text-2xl sm:text-3xl shrink-0 transition-transform duration-300 hover:scale-105 select-none"
                   >
                     {initials}
                   </div>

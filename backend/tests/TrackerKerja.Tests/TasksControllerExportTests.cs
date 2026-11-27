@@ -334,4 +334,45 @@ public class TasksControllerExportTests
         var armsCodes = new[] { wsTemplate.Cell(2, 23).GetString(), wsTemplate.Cell(3, 23).GetString(), wsTemplate.Cell(4, 23).GetString() };
         armsCodes.Should().Contain(new[] { "TK-0001", "TK-0002", "TK-0003" });
     }
+
+    [Fact]
+    public async Task ClosedXmlExportService_TimesheetFallbackFromTasks_WhenSessionsEmpty_ProducesPopulatedRows()
+    {
+        using var context = CreateInMemoryDbContext();
+        var exportService = new ClosedXmlExportService(context);
+
+        var filter = new TimesheetExportFilter(null, null, null, null);
+        var excelBytes = await exportService.GenerateTimesheetExcelAsync(filter, companyId: null);
+
+        excelBytes.Should().NotBeNullOrEmpty();
+
+        using var ms = new MemoryStream(excelBytes);
+        using var wb = new XLWorkbook(ms);
+
+        var wsDaily = wb.Worksheet("Rincian Sesi Harian");
+        wsDaily.Should().NotBeNull();
+        // 3 tasks synthesized + 1 total row -> last row = 7
+        var lastRow = wsDaily.LastRowUsed()?.RowNumber() ?? 0;
+        lastRow.Should().BeGreaterThanOrEqualTo(6);
+    }
+
+    [Theory]
+    [InlineData("timesheet")]
+    [InlineData("tasks")]
+    [InlineData("members")]
+    public async Task ReportService_ExportExcelAsync_AllTypes_ProducesValidWorkbooksAcrossCompanies(string type)
+    {
+        using var context = CreateInMemoryDbContext();
+        var reportService = new ReportService(context);
+
+        var filter = new ReportFilter(null, null, null, null, null);
+        var bytes = await reportService.ExportExcelAsync(type, filter, companyId: null, currentUserId: "admin-1", isAdmin: true);
+
+        bytes.Should().NotBeNullOrEmpty();
+
+        using var ms = new MemoryStream(bytes);
+        using var wb = new XLWorkbook(ms);
+        wb.Worksheets.Count.Should().Be(1);
+        wb.Worksheets.First().LastRowUsed()!.RowNumber().Should().BeGreaterThan(4);
+    }
 }

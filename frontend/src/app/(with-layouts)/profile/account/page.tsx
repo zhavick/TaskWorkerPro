@@ -35,6 +35,7 @@ import {
   COVER_PRESETS,
   getCoverGradientClass,
   getInitials,
+  resolveCoverPreset,
 } from "../profile-constants";
 import type { UserProfileResponse } from "../layout";
 
@@ -54,7 +55,7 @@ export default function AccountPage() {
   const [jobTitle, setJobTitle] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [avatarColor, setAvatarColor] = useState("#6366F1");
-  const [coverPictureUrl, setCoverPictureUrl] = useState("nebula");
+  const [coverPictureUrl, setCoverPictureUrl] = useState("awan");
   const [customCoverUrl, setCustomCoverUrl] = useState("");
   const [isCustomCover, setIsCustomCover] = useState(false);
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState<string | null>(null);
@@ -193,13 +194,10 @@ export default function AccountPage() {
       setAvatarColor(profile.avatarColor || "#6366F1");
       setCurrentAvatarUrl(profile.profilePictureUrl || null);
 
-      const cover = profile.coverPictureUrl || "nebula";
-      const isPreset = COVER_PRESETS.some(
-        (p) => p.id === cover || `preset:${p.id}` === cover
-      );
-      if (isPreset) {
-        const cleanId = cover.replace("preset:", "");
-        setCoverPictureUrl(cleanId);
+      const cover = profile.coverPictureUrl || "awan";
+      const resolvedPreset = resolveCoverPreset(cover);
+      if (resolvedPreset && !cover.startsWith("http") && !cover.startsWith("/uploads")) {
+        setCoverPictureUrl(resolvedPreset.id);
         setIsCustomCover(false);
       } else {
         setCustomCoverUrl(cover);
@@ -209,6 +207,7 @@ export default function AccountPage() {
   }, [profile]);
 
   // Check if form is dirty
+  const resolvedProfilePresetId = resolveCoverPreset(profile?.coverPictureUrl)?.id || "awan";
   const isDirty =
     profile &&
     (fullName !== (profile.fullName || "") ||
@@ -218,7 +217,7 @@ export default function AccountPage() {
       currentAvatarUrl !== (profile.profilePictureUrl || null) ||
       (isCustomCover
         ? customCoverUrl !== (profile.coverPictureUrl || "")
-        : coverPictureUrl !== (profile.coverPictureUrl?.replace("preset:", "") || "nebula")));
+        : coverPictureUrl !== resolvedProfilePresetId));
 
   const updateProfileMutation = useMutation({
     mutationFn: async () => {
@@ -271,12 +270,10 @@ export default function AccountPage() {
       setPhoneNumber(profile.phoneNumber || "");
       setAvatarColor(profile.avatarColor || "#6366F1");
       setCurrentAvatarUrl(profile.profilePictureUrl || null);
-      const cover = profile.coverPictureUrl || "nebula";
-      const isPreset = COVER_PRESETS.some(
-        (p) => p.id === cover || `preset:${p.id}` === cover
-      );
-      if (isPreset) {
-        setCoverPictureUrl(cover.replace("preset:", ""));
+      const cover = profile.coverPictureUrl || "awan";
+      const resolvedPreset = resolveCoverPreset(cover);
+      if (resolvedPreset && !cover.startsWith("http") && !cover.startsWith("/uploads")) {
+        setCoverPictureUrl(resolvedPreset.id);
         setIsCustomCover(false);
       } else {
         setCustomCoverUrl(cover);
@@ -535,7 +532,7 @@ export default function AccountPage() {
                     Galeri Banner Cover Panoramik
                   </h3>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Pilih preset gradien atau unggah banner panoramik kustom (maks. 5MB)
+                    Pilih panorama lanskap (Awan, Gunung, Perkebunan, Pantai, Kota Modern, Gurun) atau unggah banner kustom
                   </p>
                 </div>
               </div>
@@ -590,11 +587,19 @@ export default function AccountPage() {
                         : "border-card-border hover:border-gray-400 dark:hover:border-gray-600"
                     }`}
                   >
-                    {/* Visual Preview */}
+                    {/* Visual Scenic Landscape Preview */}
                     <div
-                      className={`h-16 w-full rounded-lg bg-gradient-to-r ${preset.gradient} relative overflow-hidden flex items-end p-2 mb-2 shadow-inner`}
+                      style={{
+                        backgroundImage: `url("${preset.svgDataUri}")`,
+                        backgroundSize: "cover",
+                        backgroundPosition: "center",
+                      }}
+                      className={`h-20 w-full rounded-lg bg-gradient-to-r ${preset.gradient} relative overflow-hidden flex items-end p-2 mb-2 shadow-inner transition-transform duration-300 group-hover:scale-[1.02]`}
                     >
-                      <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:8px_8px]" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+                      <span className="relative z-10 inline-flex items-center rounded-md bg-black/45 backdrop-blur-xs px-2 py-0.5 text-[10px] font-semibold text-white border border-white/15">
+                        {preset.category}
+                      </span>
                       {isSelected && (
                         <div className="absolute top-1.5 right-1.5 size-5 rounded-full bg-white text-indigo-600 flex items-center justify-center shadow-md">
                           <Check className="h-3 w-3 stroke-[3]" />
