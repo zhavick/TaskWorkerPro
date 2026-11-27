@@ -1331,7 +1331,7 @@ public class SyncService : ISyncService
                           emailTemplates.Count + systemSettings.Count + announcements.Count +
                           projects.Count + tasks.Count + sessions.Count + attendances.Count +
                           notes.Count + attachments.Count + documents.Count + messages.Count +
-                          issueTickets.Count + issueTicketComments.Count + invoices.Count + invoiceItems.Count +
+                          issueTickets.Count + issueTicketComments.Count + invoices.Count + invoiceItems.Count + invoicePayments.Count +
                           masterInvoiceItems.Count + masterItemCategories.Count + timesheetPeriods.Count + companyTimesheetConfigs.Count + holidays.Count;
 
         string? filesZipBase64 = null;
@@ -1377,8 +1377,8 @@ public class SyncService : ISyncService
                 "daily_check_ins", "reward_items", "reward_claims",
                 "email_templates", "system_settings", "announcements", "projects", "tasks",
                 "sessions", "attendances", "notes", "note_attachments", "documents",
-                "issue_tickets", "issue_ticket_comments", "invoices", "invoice_items",
-                "master_invoice_items", "user_messages", "timesheet_periods", "company_timesheet_configs", "holidays"
+                "issue_tickets", "issue_ticket_comments", "invoices", "invoice_items", "invoice_payments",
+                "master_invoice_items", "master_item_categories", "user_messages", "timesheet_periods", "company_timesheet_configs", "holidays"
             }
         };
 
@@ -4984,6 +4984,22 @@ public class SyncService : ISyncService
             sb.AppendLine();
         }
 
+        if (data.InvoicePayments != null && data.InvoicePayments.Count > 0)
+        {
+            sb.AppendLine("-- 19b2. Invoice Payments");
+            foreach (var ip in data.InvoicePayments)
+            {
+                AppendUpsert(
+                    sb,
+                    "invoice_payments",
+                    "id, invoice_id, client_id, client_name, company_id, payment_date, payment_method, amount, notes, payment_proof_url, created_by_user_id, created_at, updated_at",
+                    $"{ip.Id}, {SqlNullableInt(ip.InvoiceId)}, {SqlNullableInt(ip.ClientId)}, {SqlEscape(ip.ClientName)}, {ip.CompanyId}, {SqlDate(ip.PaymentDate)}, {SqlEscape(ip.PaymentMethod)}, {ip.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {SqlEscape(ip.Notes)}, {SqlEscape(ip.PaymentProofUrl)}, {SqlEscape(ip.CreatedByUserId)}, {SqlDate(ip.CreatedAt)}, {SqlDate(ip.UpdatedAt)}",
+                    new[] { "invoice_id", "client_id", "client_name", "company_id", "payment_date", "payment_method", "amount", "notes", "payment_proof_url", "created_by_user_id", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
         if (data.MasterInvoiceItems != null && data.MasterInvoiceItems.Count > 0)
         {
             sb.AppendLine("-- 19c. Master Invoice Items");
@@ -4995,6 +5011,22 @@ public class SyncService : ISyncService
                     "id, company_id, code, name, description, category, unit, unit_price, is_active, created_at, updated_at",
                     $"{mi.Id}, {mi.CompanyId}, {SqlEscape(mi.Code)}, {SqlEscape(mi.Name)}, {SqlEscape(mi.Description)}, {SqlEscape(mi.Category)}, {SqlEscape(mi.Unit)}, {mi.UnitPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {SqlBool(mi.IsActive, isPostgres)}, {SqlDate(mi.CreatedAt)}, {SqlDate(mi.UpdatedAt)}",
                     new[] { "company_id", "code", "name", "description", "category", "unit", "unit_price", "is_active", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.MasterItemCategories != null && data.MasterItemCategories.Count > 0)
+        {
+            sb.AppendLine("-- 19d. Master Item Categories");
+            foreach (var mic in data.MasterItemCategories)
+            {
+                AppendUpsert(
+                    sb,
+                    "master_item_categories",
+                    "id, name, code, description, color, icon, order_index, is_active, company_id, created_at, updated_at",
+                    $"{mic.Id}, {SqlEscape(mic.Name)}, {SqlEscape(mic.Code)}, {SqlEscape(mic.Description)}, {SqlEscape(mic.Color)}, {SqlEscape(mic.Icon)}, {mic.OrderIndex}, {SqlBool(mic.IsActive, isPostgres)}, {SqlNullableInt(mic.CompanyId)}, {SqlDate(mic.CreatedAt)}, {SqlDate(mic.UpdatedAt)}",
+                    new[] { "name", "code", "description", "color", "icon", "order_index", "is_active", "company_id", "updated_at" },
                     isPostgres);
             }
             sb.AppendLine();
