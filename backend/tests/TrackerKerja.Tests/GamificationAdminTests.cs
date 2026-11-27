@@ -166,6 +166,45 @@ public class GamificationAdminTests
     }
 
     [Fact]
+    public async Task Admin_DeleteReward_ForceTrue_ShouldHardDeleteRewardAndRelatedClaims()
+    {
+        // Arrange
+        var controller = new GamificationController(_context, _tenantService);
+        var reward = new RewardItem
+        {
+            Name = "Hadiah Untuk Dihapus Permanen",
+            PointCost = 150,
+            Stock = 3,
+            IsActive = true
+        };
+        _context.RewardItems.Add(reward);
+        await _context.SaveChangesAsync();
+
+        _context.RewardClaims.Add(new RewardClaim
+        {
+            UserId = "user-staf",
+            RewardItemId = reward.Id,
+            PointsSpent = 150,
+            Status = ClaimStatus.Approved,
+            ClaimedAt = DateTimeOffset.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
+        // Act
+        var result = await controller.DeleteReward(reward.Id, force: true) as OkObjectResult;
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(200);
+
+        var deletedReward = await _context.RewardItems.FindAsync(reward.Id);
+        deletedReward.Should().BeNull();
+
+        var remainingClaims = await _context.RewardClaims.Where(c => c.RewardItemId == reward.Id).ToListAsync();
+        remainingClaims.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Admin_AwardBadge_ShouldAddUserBadge_AndRevokeBadge_ShouldRemove()
     {
         // Arrange
