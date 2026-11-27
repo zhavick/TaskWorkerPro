@@ -22,17 +22,20 @@ public class SyncController : ControllerBase
     private readonly ICurrentTenantService _tenantService;
     private readonly IConfiguration _configuration;
     private readonly AppDbContext? _context;
+    private readonly IServiceScopeFactory? _scopeFactory;
 
     public SyncController(
         ISyncService syncService,
         ICurrentTenantService tenantService,
         IConfiguration configuration,
-        AppDbContext? context = null)
+        AppDbContext? context = null,
+        IServiceScopeFactory? scopeFactory = null)
     {
         _syncService = syncService;
         _tenantService = tenantService;
         _configuration = configuration;
         _context = context;
+        _scopeFactory = scopeFactory;
     }
 
     [HttpGet("ping")]
@@ -184,7 +187,7 @@ public class SyncController : ControllerBase
     [Authorize]
     [DisableRequestSizeLimit]
     [RequestFormLimits(MultipartBodyLengthLimit = 524_288_000)]
-    public async Task<IActionResult> ImportPackage(IFormFile file)
+    public async Task<IActionResult> ImportPackage(IFormFile file, [FromQuery] bool background = false)
     {
         if (!IsAdmin())
         {
@@ -202,11 +205,59 @@ public class SyncController : ControllerBase
             return BadRequest(new { success = false, message = "Hanya berkas berekstensi .zip atau .sql yang diizinkan." });
         }
 
+        var triggeredByUserId = _tenantService.UserId;
+
+        if (background && _scopeFactory != null)
+        {
+            using var bufferStream = new MemoryStream();
+            await file.CopyToAsync(bufferStream);
+            var fileBytes = bufferStream.ToArray();
+            var job = SyncImportJobTracker.StartNewJob(file.FileName, file.Length);
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var scope = _scopeFactory.CreateScope();
+                    var scopedSyncService = scope.ServiceProvider.GetRequiredService<ISyncService>();
+                    SyncOperationResult result;
+                    if (ext == ".sql")
+                    {
+                        var sqlContent = System.Text.Encoding.UTF8.GetString(fileBytes);
+                        result = await scopedSyncService.ImportSqlScriptAsync(sqlContent, triggeredByUserId);
+                    }
+                    else
+                    {
+                        using var ms = new MemoryStream(fileBytes);
+                        result = await scopedSyncService.ImportPackageZipAsync(ms, triggeredByUserId);
+                    }
+                    SyncImportJobTracker.CompleteJob(job.JobId, result);
+                }
+                catch (Exception ex)
+                {
+                    SyncImportJobTracker.FailJob(job.JobId, $"Gagal mengimpor paket: {ex.Message}");
+                }
+            });
+
+            return Ok(new
+            {
+                success = true,
+                isBackground = true,
+                jobId = job.JobId,
+                status = job.Status,
+                progressPercent = job.ProgressPercent,
+                currentPhase = job.CurrentPhase,
+                message = job.Message
+            });
+        }
+
+        var syncJob = SyncImportJobTracker.StartNewJob(file.FileName, file.Length);
         if (ext == ".sql")
         {
             using var reader = new StreamReader(file.OpenReadStream(), System.Text.Encoding.UTF8);
             var sqlContent = await reader.ReadToEndAsync();
-            var result = await _syncService.ImportSqlScriptAsync(sqlContent, _tenantService.UserId);
+            var result = await _syncService.ImportSqlScriptAsync(sqlContent, triggeredByUserId);
+            SyncImportJobTracker.CompleteJob(syncJob.JobId, result);
             if (!result.Success)
             {
                 return BadRequest(result);
@@ -216,13 +267,38 @@ public class SyncController : ControllerBase
         else
         {
             using var stream = file.OpenReadStream();
-            var result = await _syncService.ImportPackageZipAsync(stream, _tenantService.UserId);
+            var result = await _syncService.ImportPackageZipAsync(stream, triggeredByUserId);
+            SyncImportJobTracker.CompleteJob(syncJob.JobId, result);
             if (!result.Success)
             {
                 return BadRequest(result);
             }
             return Ok(result);
         }
+    }
+
+    [HttpGet("import-status")]
+    [Authorize]
+    public IActionResult GetImportStatus([FromQuery] string? jobId = null)
+    {
+        if (!IsAdmin())
+        {
+            return Forbid();
+        }
+        var status = SyncImportJobTracker.GetStatus(jobId);
+        return Ok(new { success = true, data = status });
+    }
+
+    [HttpPost("import-status/dismiss")]
+    [Authorize]
+    public IActionResult DismissImportStatus([FromQuery] string? jobId = null)
+    {
+        if (!IsAdmin())
+        {
+            return Forbid();
+        }
+        SyncImportJobTracker.ClearCompletedStatus(jobId);
+        return Ok(new { success = true });
     }
 
     [HttpGet("history")]

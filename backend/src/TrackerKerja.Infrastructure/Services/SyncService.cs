@@ -349,6 +349,7 @@ public class SyncService : ISyncService
             }
 
             // Extract file attachments if present (avatars, covers, note attachments, documents, etc.)
+            SyncImportJobTracker.UpdateCurrentProgress(10, "Mengekstrak lampiran berkas fisik dari paket ZIP...");
             var extractedFilesCount = 0;
             foreach (var entry in archive.Entries)
             {
@@ -385,6 +386,7 @@ public class SyncService : ISyncService
                 MirrorExtractedFile(relPath, destinationPath);
             }
 
+            SyncImportJobTracker.UpdateCurrentProgress(15, "Membaca struktur data JSON/SQL dari paket...", null, extractedFilesCount);
             var mergedCount = 0;
             if (dataEntry != null)
             {
@@ -2096,6 +2098,7 @@ public class SyncService : ISyncService
         var isPostgres = _context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
 
         // 1. Merge Companies
+        SyncImportJobTracker.UpdateCurrentProgress(20, "Memulihkan data Perusahaan (Companies)...", totalMerged);
         var duplicateMockUserIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "usr-syafix", "usr-haviz", "usr-danang", "usr-athallah",
@@ -2175,6 +2178,7 @@ public class SyncService : ISyncService
         }
 
         // 2. Merge Users
+        SyncImportJobTracker.UpdateCurrentProgress(30, "Memulihkan akun Pengguna & Hak Akses (Users)...", totalMerged);
         var maktabItLocal = await _context.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.Code == "MAKTABIT" || c.Name.Contains("MaktabIT"));
         var maktabItId = maktabItLocal?.Id ?? 4;
 
@@ -2674,6 +2678,7 @@ public class SyncService : ISyncService
         }
 
         // 4. Merge Projects
+        SyncImportJobTracker.UpdateCurrentProgress(45, "Memulihkan data Proyek (Projects)...", totalMerged);
         var projectIdLookup = new Dictionary<int, int>();
         var allLocalProjects = await _context.Projects.IgnoreQueryFilters().ToListAsync();
         foreach (var lp in allLocalProjects)
@@ -2746,6 +2751,7 @@ public class SyncService : ISyncService
         await _context.SaveChangesAsync();
 
         // 5. Merge Tasks
+        SyncImportJobTracker.UpdateCurrentProgress(55, "Memulihkan data Tugas & Sub-tugas (Tasks)...", totalMerged);
         var allLocalTasks = await _context.Tasks.IgnoreQueryFilters().ToListAsync();
         var taskIdLookup = new Dictionary<int, int>();
         foreach (var lt in allLocalTasks)
@@ -2904,6 +2910,7 @@ public class SyncService : ISyncService
         await _context.SaveChangesAsync();
 
         // 6. Merge Sessions (Timesheets)
+        SyncImportJobTracker.UpdateCurrentProgress(68, "Memulihkan Sesi Timesheet & Presensi...", totalMerged);
         foreach (var s in data.Sessions)
         {
             var resolvedUserId = (!string.IsNullOrEmpty(s.UserId) && userLookup.TryGetValue(s.UserId, out var uid))
@@ -3026,6 +3033,7 @@ public class SyncService : ISyncService
         await _context.SaveChangesAsync();
 
         // 8. Merge Notes (Catatan Kerja)
+        SyncImportJobTracker.UpdateCurrentProgress(76, "Memulihkan Catatan Kerja, Lampiran & Gamifikasi...", totalMerged);
         var noteIdLookup = new Dictionary<int, int>();
         foreach (var n in data.Notes)
         {
@@ -3813,6 +3821,7 @@ public class SyncService : ISyncService
         }
 
         // 16. Merge Invoices, InvoiceItems, MasterInvoiceItems (Invoice & Tagihan)
+        SyncImportJobTracker.UpdateCurrentProgress(88, "Memulihkan Tagihan (Invoice), Item & Pembayaran...", totalMerged);
         var invoiceIdLookup = new Dictionary<int, int>();
         if (data.Invoices != null && data.Invoices.Count > 0)
         {

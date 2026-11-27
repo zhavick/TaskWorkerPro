@@ -3,6 +3,7 @@
 import Header from "@/components/common/header";
 import Sidebar from "@/components/common/sidebar";
 import { FloatingTimerBar } from "@/components/common/floating-timer-bar";
+import { FloatingSyncImportBar } from "@/components/common/floating-sync-import-bar";
 import { AnnouncementModal } from "@/components/common/announcement-modal";
 import { UserGuideModal } from "@/components/common/user-guide-modal";
 import { useIsMobileDevice } from "@/hooks/use-is-mobile";
@@ -88,6 +89,9 @@ export default function WithLayout({ children }: { children: ReactNode }) {
 
       {/* Floating Active Multi-Timer Bar */}
       <FloatingTimerBar />
+
+      {/* Floating Background ZIP/SQL Import Progress Toast Menu */}
+      <FloatingSyncImportBar />
 
       {/* Global User-Facing Announcement Modal (FSD 5.23.3) */}
       <AnnouncementModal />

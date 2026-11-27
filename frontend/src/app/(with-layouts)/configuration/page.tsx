@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
+import { setSyncImportToastState } from "@/components/common/floating-sync-import-bar";
 import { cn } from "@/utils/cn";
 import {
   Settings,
@@ -728,46 +729,106 @@ export default function ConfigurationPage() {
 
   const importPackageMutation = useMutation({
     mutationFn: async (file: File) => {
-      setSyncModalType("import-package");
-      setSyncModalStatus("running");
-      setSyncModalError(null);
-      setSyncResultData(null);
-      setSyncModalOpen(true);
+      const startedAt = Date.now();
+      setSyncImportToastState({
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        phase: "uploading",
+        uploadPercent: 0,
+        progressPercent: 2,
+        currentPhase: "Mengunggah berkas paket ke server...",
+        startedAt,
+      });
 
       const formData = new FormData();
       formData.append("file", file);
-      const res = await apiClient.post("/sync/import-package", formData, {
+      const res = await apiClient.post("/sync/import-package?background=true", formData, {
         headers: { "Content-Type": "multipart/form-data" },
-        timeout: 300_000,
+        timeout: 600_000,
         maxBodyLength: Infinity,
         maxContentLength: Infinity,
+        onUploadProgress: (progressEvent) => {
+          if (progressEvent.total && progressEvent.total > 0) {
+            const upPct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            // Map upload 0..100% into overall 2..10%, or show upload % directly while uploading
+            setSyncImportToastState({
+              fileName: file.name,
+              fileSizeBytes: file.size,
+              phase: "uploading",
+              uploadPercent: upPct,
+              progressPercent: Math.min(95, upPct),
+              currentPhase:
+                upPct < 100
+                  ? `Mengunggah paket ke server (${upPct}%)...`
+                  : "Berkas diterima, memulai pemulihan di latar belakang...",
+              startedAt,
+            });
+          }
+        },
       });
-      return res.data;
+      return { responseData: res.data, file, startedAt };
     },
-    onSuccess: (data: any) => {
+    onSuccess: ({ responseData: data, file, startedAt }: any) => {
       if (data?.success === false) {
-        setSyncModalStatus("error");
         const errMsg = data?.message || "Gagal menerapkan paket sinkronisasi.";
-        setSyncModalError(errMsg);
+        setSyncImportToastState({
+          fileName: file.name,
+          fileSizeBytes: file.size,
+          phase: "Failed",
+          progressPercent: 100,
+          currentPhase: "Proses Impor Gagal",
+          errorMessage: errMsg,
+          startedAt,
+        });
         toast.error(errMsg);
         return;
       }
-      setSyncModalStatus("success");
-      setSyncResultData({
-        recordsProcessed: data?.recordsProcessed,
-        filesExtracted: data?.details?.length,
-        fileSizeBytes: data?.fileSizeBytes,
-        details: data?.details,
+
+      if (data?.isBackground && data?.jobId) {
+        setSyncImportToastState({
+          jobId: data.jobId,
+          fileName: file.name,
+          fileSizeBytes: file.size,
+          phase: "Running",
+          progressPercent: data.progressPercent ?? 10,
+          currentPhase: data.currentPhase || "Memproses ekstraksi & pemulihan data di latar belakang...",
+          message: data.message,
+          startedAt,
+        });
+        toast.info(
+          "Proses impor & pemulihan paket berjalan di latar belakang. Anda dapat berpindah halaman dan mengecek data lain.",
+          { duration: 5000 }
+        );
+        setImportFile(null);
+        return;
+      }
+
+      // Synchronous fallback completion
+      setSyncImportToastState({
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        phase: "Completed",
+        progressPercent: 100,
+        currentPhase: "Impor & Pemulihan Data Selesai!",
         message: data?.message || "Paket sinkronisasi berhasil diterapkan!",
+        recordsProcessed: data?.recordsProcessed,
+        startedAt,
       });
-      toast.success(data.message || "Paket sinkronisasi berhasil diterapkan!");
+      toast.success(data?.message || "Paket sinkronisasi berhasil diterapkan!");
       setImportFile(null);
       handleSyncSuccess(data);
     },
     onError: (err: any) => {
-      setSyncModalStatus("error");
       const errMsg = err.response?.data?.message || err.message || "Gagal mengimpor berkas paket";
-      setSyncModalError(errMsg);
+      setSyncImportToastState({
+        fileName: importFile?.name || "Paket Sinkronisasi",
+        fileSizeBytes: importFile?.size || 0,
+        phase: "Failed",
+        progressPercent: 100,
+        currentPhase: "Proses Impor Gagal",
+        errorMessage: errMsg,
+        startedAt: Date.now(),
+      });
       toast.error(errMsg);
     },
   });

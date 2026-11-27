@@ -648,3 +648,95 @@ public record SyncHistoryDto(
     DateTimeOffset CreatedAt,
     string? TriggeredByUserId
 );
+
+public class SyncImportJobStatus
+{
+    public string JobId { get; set; } = string.Empty;
+    public string FileName { get; set; } = string.Empty;
+    public long FileSizeBytes { get; set; }
+    public string Status { get; set; } = "Running"; // "Running" | "Completed" | "Failed"
+    public bool IsRunning => Status == "Running";
+    public int ProgressPercent { get; set; }
+    public string CurrentPhase { get; set; } = "Memulai proses impor paket...";
+    public string Message { get; set; } = string.Empty;
+    public int RecordsProcessed { get; set; }
+    public int FilesExtracted { get; set; }
+    public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? CompletedAt { get; set; }
+    public string? ErrorMessage { get; set; }
+}
+
+public static class SyncImportJobTracker
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SyncImportJobStatus> _jobs = new();
+    private static string? _latestJobId;
+
+    public static SyncImportJobStatus StartNewJob(string fileName, long fileSizeBytes)
+    {
+        var jobId = $"imp_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}_{Guid.NewGuid().ToString("N")[..6]}";
+        var status = new SyncImportJobStatus
+        {
+            JobId = jobId,
+            FileName = fileName,
+            FileSizeBytes = fileSizeBytes,
+            Status = "Running",
+            ProgressPercent = 5,
+            CurrentPhase = "Menyiapkan dan memvalidasi paket sinkronisasi...",
+            Message = $"Sedang memproses berkas {fileName} di latar belakang...",
+            StartedAt = DateTimeOffset.UtcNow
+        };
+        _jobs[jobId] = status;
+        _latestJobId = jobId;
+        return status;
+    }
+
+    public static void UpdateCurrentProgress(int percent, string currentPhase, int? recordsProcessed = null, int? filesExtracted = null)
+    {
+        var id = _latestJobId;
+        if (string.IsNullOrEmpty(id) || !_jobs.TryGetValue(id, out var job) || job.Status != "Running") return;
+        job.ProgressPercent = Math.Clamp(percent, job.ProgressPercent, 99);
+        job.CurrentPhase = currentPhase;
+        if (recordsProcessed.HasValue) job.RecordsProcessed = recordsProcessed.Value;
+        if (filesExtracted.HasValue) job.FilesExtracted = filesExtracted.Value;
+    }
+
+    public static void CompleteJob(string jobId, SyncOperationResult result)
+    {
+        if (!_jobs.TryGetValue(jobId, out var job)) return;
+        job.Status = result.Success ? "Completed" : "Failed";
+        job.ProgressPercent = 100;
+        job.CurrentPhase = result.Success ? "Impor & Pemulihan Data Selesai!" : "Proses Impor Gagal";
+        job.Message = result.Message;
+        job.RecordsProcessed = result.RecordsProcessed;
+        job.CompletedAt = DateTimeOffset.UtcNow;
+        if (!result.Success) job.ErrorMessage = result.Message;
+    }
+
+    public static void FailJob(string jobId, string errorMessage)
+    {
+        if (!_jobs.TryGetValue(jobId, out var job)) return;
+        job.Status = "Failed";
+        job.ProgressPercent = 100;
+        job.CurrentPhase = "Proses Impor Gagal";
+        job.Message = errorMessage;
+        job.ErrorMessage = errorMessage;
+        job.CompletedAt = DateTimeOffset.UtcNow;
+    }
+
+    public static SyncImportJobStatus? GetStatus(string? jobId = null)
+    {
+        var targetId = !string.IsNullOrWhiteSpace(jobId) ? jobId : _latestJobId;
+        if (string.IsNullOrEmpty(targetId)) return null;
+        return _jobs.TryGetValue(targetId, out var job) ? job : null;
+    }
+
+    public static void ClearCompletedStatus(string? jobId = null)
+    {
+        var targetId = !string.IsNullOrWhiteSpace(jobId) ? jobId : _latestJobId;
+        if (!string.IsNullOrEmpty(targetId))
+        {
+            _jobs.TryRemove(targetId, out _);
+            if (_latestJobId == targetId) _latestJobId = null;
+        }
+    }
+}
