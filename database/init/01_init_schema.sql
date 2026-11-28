@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS companies (
     enable_dms BOOLEAN NOT NULL DEFAULT TRUE,
     enable_ticketing BOOLEAN NOT NULL DEFAULT TRUE,
     enable_invoicing BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    created_by_user_id VARCHAR(450),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -204,6 +206,8 @@ CREATE TABLE IF NOT EXISTS projects (
     color VARCHAR(7) NOT NULL DEFAULT '#6366F1',
     status INTEGER NOT NULL DEFAULT 0, -- 0=Active, 1=Completed, 2=Archived
     company_id INTEGER REFERENCES companies(id) ON DELETE CASCADE,
+    client_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    is_shared_with_client BOOLEAN NOT NULL DEFAULT FALSE,
     client_name VARCHAR(150),
     project_manager_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
     budget NUMERIC(18,2) NOT NULL DEFAULT 0.00,
@@ -213,6 +217,17 @@ CREATE TABLE IF NOT EXISTS projects (
     deadline TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS project_shared_companies (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    shared_by_user_id VARCHAR(450),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_project_shared_company UNIQUE (project_id, company_id)
+);
+CREATE INDEX IF NOT EXISTS ix_project_shared_companies_project_id ON project_shared_companies(project_id);
+CREATE INDEX IF NOT EXISTS ix_project_shared_companies_company_id ON project_shared_companies(company_id);
 
 -- ============================================================================
 -- 6. TABEL TASKS (MANAJEMEN TUGAS & SUB-TUGAS)
@@ -573,6 +588,8 @@ CREATE TABLE IF NOT EXISTS invoices (
     sub_total NUMERIC(18,2) NOT NULL DEFAULT 0.00,
     tax_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
     total_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+    paid_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+    shortfall_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
     notes TEXT,
     created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
     paid_at TIMESTAMPTZ,

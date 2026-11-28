@@ -7,6 +7,7 @@ using TrackerKerja.Application.Common.Interfaces;
 using TrackerKerja.Application.DTOs;
 using TrackerKerja.Domain.Entities;
 using TrackerKerja.Infrastructure.Persistence;
+using TrackerKerja.Infrastructure.Services;
 
 namespace TrackerKerja.WebApi.Controllers;
 
@@ -137,6 +138,12 @@ public class MessagesController : ControllerBase
             return true;
         }
 
+        // Aturan 4: Perusahaan pembuat & perusahaan client (serta mitra proyek shared) boleh saling berkomunikasi lintas role
+        if (await CompanyRelationshipHelper.AreCompaniesConnectedAsync(_context, senderCompanyId, receiverCompanyId))
+        {
+            return true;
+        }
+
         return false;
     }
 
@@ -213,6 +220,7 @@ public class MessagesController : ControllerBase
 
         var currentUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == currentUserId);
         var senderCompanyId = _tenantService.CompanyId ?? currentUser?.CompanyId;
+        var rel = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, senderCompanyId);
 
         var isAdmin = await IsUserSystemAdminAsync(currentUserId);
         var isPm = await IsUserProjectManagerAsync(currentUserId);
@@ -222,13 +230,15 @@ public class MessagesController : ControllerBase
             .AsNoTracking()
             .Where(u => u.Id != currentUserId && u.IsApproved && u.IsActive);
 
-        // Filter daftar kontak berdasarkan hak komunikasi RBAC
+        // Filter daftar kontak berdasarkan hak komunikasi RBAC & relasi client-pembuat / proyek shared
         if (!isAdmin && !isPm)
         {
-            // User reguler hanya boleh melihat user sesama perusahaan
             if (senderCompanyId.HasValue)
             {
-                query = query.Where(u => u.CompanyId == senderCompanyId.Value);
+                var connectedIds = rel.AllConnectedCompanyIds;
+                query = query.Where(u =>
+                    u.CompanyId == senderCompanyId.Value ||
+                    (u.CompanyId.HasValue && connectedIds.Contains(u.CompanyId.Value)));
             }
             else
             {
@@ -272,7 +282,8 @@ public class MessagesController : ControllerBase
             u.Company?.Name,
             senderCompanyId.HasValue && u.CompanyId == senderCompanyId.Value,
             unreadCounts.TryGetValue(u.Id, out var count) ? count : 0,
-            lastMessageAts.TryGetValue(u.Id, out var lastAt) ? lastAt : null
+            lastMessageAts.TryGetValue(u.Id, out var lastAt) ? lastAt : null,
+            CompanyRelationshipHelper.GetRelationshipLabel(senderCompanyId, u.CompanyId, rel)
         ))
         .OrderByDescending(c => c.UnreadCount > 0)
         .ThenByDescending(c => c.LastMessageAt ?? DateTimeOffset.MinValue)
@@ -292,6 +303,7 @@ public class MessagesController : ControllerBase
 
         var currentUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == currentUserId);
         var senderCompanyId = _tenantService.CompanyId ?? currentUser?.CompanyId;
+        var rel = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, senderCompanyId);
 
         // Ambil pesan terkait user ini
         var messages = await _context.Messages
@@ -337,7 +349,8 @@ public class MessagesController : ControllerBase
                 latestMessage.Subject,
                 snippet,
                 latestMessage.CreatedAt,
-                latestMessage.SenderId == currentUserId
+                latestMessage.SenderId == currentUserId,
+                CompanyRelationshipHelper.GetRelationshipLabel(senderCompanyId, contactUser?.CompanyId, rel)
             ));
         }
 

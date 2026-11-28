@@ -129,6 +129,12 @@ public class Invoice
     [Column(TypeName = "decimal(18,2)")]
     public decimal TotalAmount { get; set; } = 0.00m;
 
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal PaidAmount { get; set; } = 0.00m;
+
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal ShortfallAmount { get; set; } = 0.00m;
+
     public string? Notes { get; set; }
 
     [MaxLength(450)]

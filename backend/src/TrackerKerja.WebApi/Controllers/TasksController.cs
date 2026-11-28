@@ -67,7 +67,13 @@ public class TasksController : ControllerBase
 
         if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue)
         {
-            query = query.Where(t => t.CompanyId == _tenantService.CompanyId.Value);
+            var myCompId = _tenantService.CompanyId.Value;
+            query = query.Where(t =>
+                t.CompanyId == myCompId ||
+                (t.Project != null && (
+                    t.Project.CompanyId == myCompId ||
+                    (t.Project.IsSharedWithClient && t.Project.ClientCompanyId == myCompId) ||
+                    t.Project.SharedCompanies.Any(sc => sc.CompanyId == myCompId))));
         }
 
         // RBAC Scoping (User Requirement 4): Show all company tasks; only filter by user if filter == "mine"
@@ -246,7 +252,13 @@ public class TasksController : ControllerBase
 
         if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue)
         {
-            query = query.Where(t => t.CompanyId == _tenantService.CompanyId.Value);
+            var myCompId = _tenantService.CompanyId.Value;
+            query = query.Where(t =>
+                t.CompanyId == myCompId ||
+                (t.Project != null && (
+                    t.Project.CompanyId == myCompId ||
+                    (t.Project.IsSharedWithClient && t.Project.ClientCompanyId == myCompId) ||
+                    t.Project.SharedCompanies.Any(sc => sc.CompanyId == myCompId))));
         }
 
         // RBAC Scoping (User Requirement 4): Show all company tasks; only filter by user if filter == "mine"
@@ -384,8 +396,12 @@ public class TasksController : ControllerBase
         }
         else if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue)
         {
-            query = query.Where(t => t.CompanyId == _tenantService.CompanyId.Value ||
-                                     (t.Project != null && t.Project.CompanyId == _tenantService.CompanyId.Value));
+            var myCompId = _tenantService.CompanyId.Value;
+            query = query.Where(t => t.CompanyId == myCompId ||
+                                     (t.Project != null && (
+                                         t.Project.CompanyId == myCompId ||
+                                         (t.Project.IsSharedWithClient && t.Project.ClientCompanyId == myCompId) ||
+                                         t.Project.SharedCompanies.Any(sc => sc.CompanyId == myCompId))));
         }
 
         var allTasks = await query.ToListAsync();
@@ -485,21 +501,30 @@ public class TasksController : ControllerBase
         var cleanTitle = request.Title.Trim();
         var assignedUserId = string.IsNullOrWhiteSpace(request.AssignedToUserId) ? null : request.AssignedToUserId.Trim();
 
+        Project? selectedProject = null;
+        if (request.ProjectId.HasValue)
+        {
+            selectedProject = await _context.Projects
+                .Include(p => p.SharedCompanies)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.ProjectId.Value);
+            if (selectedProject != null && !TrackerKerja.Infrastructure.Services.CompanyRelationshipHelper.IsProjectSharedWithCompany(selectedProject, targetCompanyId))
+            {
+                return BadRequest(new { success = false, message = "Proyek yang dipilih bukan bagian dari perusahaan atau proyek shared perusahaan ini." });
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(assignedUserId))
         {
             var assignedUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == assignedUserId);
             if (assignedUser != null && assignedUser.CompanyId.HasValue && assignedUser.CompanyId.Value != targetCompanyId)
             {
-                return BadRequest(new { success = false, message = "Anggota yang ditugaskan bukan bagian dari perusahaan ini." });
-            }
-        }
-
-        if (request.ProjectId.HasValue)
-        {
-            var project = await _context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == request.ProjectId.Value);
-            if (project != null && project.CompanyId.HasValue && project.CompanyId.Value != targetCompanyId)
-            {
-                return BadRequest(new { success = false, message = "Proyek yang dipilih bukan bagian dari perusahaan ini." });
+                bool allowedViaSharedProject = selectedProject != null &&
+                    TrackerKerja.Infrastructure.Services.CompanyRelationshipHelper.IsProjectSharedWithCompany(selectedProject, assignedUser.CompanyId.Value);
+                if (!allowedViaSharedProject)
+                {
+                    return BadRequest(new { success = false, message = "Anggota yang ditugaskan bukan bagian dari perusahaan ini." });
+                }
             }
         }
 
@@ -578,21 +603,32 @@ public class TasksController : ControllerBase
 
         var previousAssignedUserId = task.AssignedToUserId;
 
+        var allowedCompanyId = task.CompanyId ?? _tenantService.CompanyId;
+        Project? selectedUpdateProject = null;
+        if (request.ProjectId.HasValue)
+        {
+            selectedUpdateProject = await _context.Projects
+                .Include(p => p.SharedCompanies)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.ProjectId.Value);
+            if (selectedUpdateProject != null && allowedCompanyId.HasValue &&
+                !TrackerKerja.Infrastructure.Services.CompanyRelationshipHelper.IsProjectSharedWithCompany(selectedUpdateProject, allowedCompanyId.Value))
+            {
+                return BadRequest(new { success = false, message = "Proyek yang dipilih bukan bagian dari perusahaan atau proyek shared tugas ini." });
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(request.AssignedToUserId))
         {
             var assignedUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == request.AssignedToUserId.Trim());
             if (assignedUser != null && assignedUser.CompanyId.HasValue && task.CompanyId.HasValue && assignedUser.CompanyId.Value != task.CompanyId.Value)
             {
-                return BadRequest(new { success = false, message = "Anggota yang ditugaskan bukan bagian dari perusahaan tugas ini." });
-            }
-        }
-
-        if (request.ProjectId.HasValue)
-        {
-            var project = await _context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == request.ProjectId.Value);
-            if (project != null && project.CompanyId.HasValue && task.CompanyId.HasValue && project.CompanyId.Value != task.CompanyId.Value)
-            {
-                return BadRequest(new { success = false, message = "Proyek yang dipilih bukan bagian dari perusahaan tugas ini." });
+                bool allowedViaSharedProject = selectedUpdateProject != null &&
+                    TrackerKerja.Infrastructure.Services.CompanyRelationshipHelper.IsProjectSharedWithCompany(selectedUpdateProject, assignedUser.CompanyId.Value);
+                if (!allowedViaSharedProject)
+                {
+                    return BadRequest(new { success = false, message = "Anggota yang ditugaskan bukan bagian dari perusahaan tugas ini." });
+                }
             }
         }
 
@@ -656,21 +692,32 @@ public class TasksController : ControllerBase
 
                 var previousAssignedUserId = task.AssignedToUserId;
 
+        var allowedCompanyId = task.CompanyId ?? _tenantService.CompanyId;
+        Project? selectedUpdateProject = null;
+        if (request.ProjectId.HasValue)
+        {
+            selectedUpdateProject = await _context.Projects
+                .Include(p => p.SharedCompanies)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.ProjectId.Value);
+            if (selectedUpdateProject != null && allowedCompanyId.HasValue &&
+                !TrackerKerja.Infrastructure.Services.CompanyRelationshipHelper.IsProjectSharedWithCompany(selectedUpdateProject, allowedCompanyId.Value))
+            {
+                return BadRequest(new { success = false, message = "Proyek yang dipilih bukan bagian dari perusahaan atau proyek shared tugas ini." });
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(request.AssignedToUserId))
         {
             var assignedUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == request.AssignedToUserId.Trim());
             if (assignedUser != null && assignedUser.CompanyId.HasValue && task.CompanyId.HasValue && assignedUser.CompanyId.Value != task.CompanyId.Value)
             {
-                return BadRequest(new { success = false, message = "Anggota yang ditugaskan bukan bagian dari perusahaan tugas ini." });
-            }
-        }
-
-        if (request.ProjectId.HasValue)
-        {
-            var project = await _context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == request.ProjectId.Value);
-            if (project != null && project.CompanyId.HasValue && task.CompanyId.HasValue && project.CompanyId.Value != task.CompanyId.Value)
-            {
-                return BadRequest(new { success = false, message = "Proyek yang dipilih bukan bagian dari perusahaan tugas ini." });
+                bool allowedViaSharedProject = selectedUpdateProject != null &&
+                    TrackerKerja.Infrastructure.Services.CompanyRelationshipHelper.IsProjectSharedWithCompany(selectedUpdateProject, assignedUser.CompanyId.Value);
+                if (!allowedViaSharedProject)
+                {
+                    return BadRequest(new { success = false, message = "Anggota yang ditugaskan bukan bagian dari perusahaan tugas ini." });
+                }
             }
         }
                 var previousStatus = task.Status;
@@ -1391,7 +1438,24 @@ public class TasksController : ControllerBase
 
         if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && taskCompanyId.HasValue && taskCompanyId.Value != _tenantService.CompanyId.Value)
         {
-            return false;
+            bool allowedSharedTask = false;
+            if (task.ProjectId.HasValue)
+            {
+                var proj = _context.Projects
+                    .IgnoreQueryFilters()
+                    .Include(p => p.SharedCompanies)
+                    .AsNoTracking()
+                    .FirstOrDefault(p => p.Id == task.ProjectId.Value);
+                if (proj != null && TrackerKerja.Infrastructure.Services.CompanyRelationshipHelper.IsProjectSharedWithCompany(proj, _tenantService.CompanyId.Value))
+                {
+                    allowedSharedTask = _tenantService.IsAdmin ||
+                                        _tenantService.IsProjectManager ||
+                                        task.CreatedByUserId == _tenantService.UserId ||
+                                        task.AssignedToUserId == _tenantService.UserId;
+                }
+            }
+            if (!allowedSharedTask) return false;
+            return true;
         }
 
         if (_tenantService.IsAdmin) return true;

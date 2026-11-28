@@ -47,7 +47,8 @@ public record MemberListItemDto(
     bool IsActive = true,
     DateTimeOffset? ResignedAt = null,
     string? ResignationReason = null,
-    string? RejectionReason = null
+    string? RejectionReason = null,
+    string? RelationshipType = null
 );
 
 public record CreateMemberRequest(

@@ -30,19 +30,36 @@ public class CompaniesController : ControllerBase
                (User?.Identity?.IsAuthenticated == true && (User?.IsInRole("Administrator") ?? false));
     }
 
+    private async Task<int?> ResolveUserCompanyIdAsync()
+    {
+        if (_tenantService.CompanyId.HasValue) return _tenantService.CompanyId.Value;
+        if (!string.IsNullOrEmpty(_tenantService.UserId))
+        {
+            var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _tenantService.UserId);
+            return user?.CompanyId;
+        }
+        return null;
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetCompanies([FromQuery] string? search = null)
     {
         var query = _context.Companies
+            .Include(c => c.CreatedByCompany)
             .Include(c => c.Users)
             .Include(c => c.Projects)
             .Include(c => c.Tasks)
             .AsNoTracking()
             .AsQueryable();
 
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue)
+        var userCompanyId = await ResolveUserCompanyIdAsync();
+        CompanyRelationshipSummary? rel = null;
+
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue)
         {
-            query = query.Where(c => c.Id == _tenantService.CompanyId.Value);
+            rel = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, userCompanyId.Value);
+            var allowedIds = new HashSet<int>(rel.AllConnectedCompanyIds) { userCompanyId.Value };
+            query = query.Where(c => allowedIds.Contains(c.Id));
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -51,9 +68,8 @@ public class CompaniesController : ControllerBase
             query = query.Where(c => c.Name.ToLower().Contains(s) || c.Code.ToLower().Contains(s));
         }
 
-        var companies = await query
-            .OrderBy(c => c.Name)
-            .Select(c => new CompanyDto(
+        var rawCompanies = await query.OrderBy(c => c.Name).ToListAsync();
+        var companies = rawCompanies.Select(c => new CompanyDto(
                 c.Id,
                 c.Name,
                 c.Code,
@@ -68,9 +84,14 @@ public class CompaniesController : ControllerBase
                 c.EnableTicketing,
                 c.EnableInvoicing,
                 c.MaxStorageSizeBytes,
-                c.MaxUploadFileSizeBytes
+                c.MaxUploadFileSizeBytes,
+                c.CreatedByCompanyId,
+                c.CreatedByCompany?.Name,
+                userCompanyId.HasValue
+                    ? (c.Id == userCompanyId.Value ? "Own" : CompanyRelationshipHelper.GetRelationshipLabel(userCompanyId, c.Id, rel))
+                    : "Own"
             ))
-            .ToListAsync();
+            .ToList();
 
         return Ok(new { success = true, data = companies });
     }
@@ -79,6 +100,7 @@ public class CompaniesController : ControllerBase
     public async Task<IActionResult> GetCompanyById(int id)
     {
         var company = await _context.Companies
+            .Include(c => c.CreatedByCompany)
             .Include(c => c.Users)
             .Include(c => c.Projects)
             .Include(c => c.Tasks)
@@ -90,9 +112,15 @@ public class CompaniesController : ControllerBase
             return NotFound(new { success = false, message = "Perusahaan tidak ditemukan." });
         }
 
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && id != _tenantService.CompanyId.Value)
+        var userCompanyId = await ResolveUserCompanyIdAsync();
+        CompanyRelationshipSummary? rel = null;
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && id != userCompanyId.Value)
         {
-            return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses data perusahaan lain." });
+            rel = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, userCompanyId.Value);
+            if (!rel.AllConnectedCompanyIds.Contains(id))
+            {
+                return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses data perusahaan lain." });
+            }
         }
 
         var dto = new CompanyDto(
@@ -110,7 +138,12 @@ public class CompaniesController : ControllerBase
             company.EnableTicketing,
             company.EnableInvoicing,
             company.MaxStorageSizeBytes,
-            company.MaxUploadFileSizeBytes
+            company.MaxUploadFileSizeBytes,
+            company.CreatedByCompanyId,
+            company.CreatedByCompany?.Name,
+            userCompanyId.HasValue
+                ? (company.Id == userCompanyId.Value ? "Own" : CompanyRelationshipHelper.GetRelationshipLabel(userCompanyId, company.Id, rel))
+                : "Own"
         );
 
         return Ok(new { success = true, data = dto });
@@ -142,6 +175,9 @@ public class CompaniesController : ControllerBase
             return BadRequest(new { success = false, message = $"Perusahaan dengan kode '{cleanCode}' atau nama tersebut sudah terdaftar." });
         }
 
+        var creatorUserId = _tenantService.UserId;
+        var creatorCompanyId = await ResolveUserCompanyIdAsync();
+
         var company = new Company
         {
             Name = request.Name.Trim(),
@@ -154,6 +190,8 @@ public class CompaniesController : ControllerBase
             EnableInvoicing = request.EnableInvoicing,
             MaxStorageSizeBytes = request.MaxStorageSizeBytes ?? 1073741824,
             MaxUploadFileSizeBytes = request.MaxUploadFileSizeBytes ?? 52428800,
+            CreatedByCompanyId = creatorCompanyId,
+            CreatedByUserId = creatorUserId,
             CreatedAt = DateTimeOffset.UtcNow
         };
 
@@ -216,6 +254,8 @@ public class CompaniesController : ControllerBase
                 Color = "#6366F1",
                 Status = ProjectStatus.Active,
                 CompanyId = userCompanyId ?? company.Id,
+                ClientCompanyId = company.Id,
+                IsSharedWithClient = true,
                 ClientName = company.Name,
                 ProjectManagerId = currentUserId,
                 Budget = request.NewProjectBudget ?? 0.00m,
@@ -224,13 +264,45 @@ public class CompaniesController : ControllerBase
             };
             _context.Projects.Add(targetProject);
             await _context.SaveChangesAsync();
+
+            if (targetProject.CompanyId != company.Id)
+            {
+                _context.ProjectSharedCompanies.Add(new ProjectSharedCompany
+                {
+                    ProjectId = targetProject.Id,
+                    CompanyId = company.Id,
+                    SharedByUserId = currentUserId,
+                    CreatedAt = DateTimeOffset.UtcNow
+                });
+                await _context.SaveChangesAsync();
+            }
         }
         else if (request.AssociateProjectId.HasValue)
         {
-            targetProject = await _context.Projects.FirstOrDefaultAsync(p => p.Id == request.AssociateProjectId.Value);
-            if (targetProject != null && string.IsNullOrEmpty(targetProject.ClientName))
+            targetProject = await _context.Projects
+                .Include(p => p.SharedCompanies)
+                .FirstOrDefaultAsync(p => p.Id == request.AssociateProjectId.Value);
+            if (targetProject != null)
             {
-                targetProject.ClientName = company.Name;
+                if (string.IsNullOrEmpty(targetProject.ClientName))
+                {
+                    targetProject.ClientName = company.Name;
+                }
+                if (targetProject.CompanyId != company.Id)
+                {
+                    targetProject.ClientCompanyId ??= company.Id;
+                    targetProject.IsSharedWithClient = true;
+                    if (!targetProject.SharedCompanies.Any(sc => sc.CompanyId == company.Id))
+                    {
+                        _context.ProjectSharedCompanies.Add(new ProjectSharedCompany
+                        {
+                            ProjectId = targetProject.Id,
+                            CompanyId = company.Id,
+                            SharedByUserId = currentUserId,
+                            CreatedAt = DateTimeOffset.UtcNow
+                        });
+                    }
+                }
                 await _context.SaveChangesAsync();
             }
         }
@@ -336,7 +408,10 @@ public class CompaniesController : ControllerBase
             company.EnableTicketing,
             company.EnableInvoicing,
             company.MaxStorageSizeBytes,
-            company.MaxUploadFileSizeBytes
+            company.MaxUploadFileSizeBytes,
+            company.CreatedByCompanyId,
+            creatorCompanyId.HasValue ? (await _context.Companies.AsNoTracking().Where(x => x.Id == creatorCompanyId.Value).Select(x => x.Name).FirstOrDefaultAsync()) : null,
+            creatorCompanyId.HasValue && company.Id != creatorCompanyId.Value ? "Perusahaan Client" : "Own"
         );
 
         return CreatedAtAction(nameof(GetCompanyById), new { id = company.Id }, new
@@ -424,7 +499,14 @@ public class CompaniesController : ControllerBase
             company.EnableTicketing,
             company.EnableInvoicing,
             company.MaxStorageSizeBytes,
-            company.MaxUploadFileSizeBytes
+            company.MaxUploadFileSizeBytes,
+            company.CreatedByCompanyId,
+            company.CreatedByCompanyId.HasValue
+                ? (await _context.Companies.AsNoTracking().Where(x => x.Id == company.CreatedByCompanyId.Value).Select(x => x.Name).FirstOrDefaultAsync())
+                : null,
+            company.CreatedByCompanyId.HasValue && _tenantService.CompanyId == company.CreatedByCompanyId.Value
+                ? "Perusahaan Client"
+                : (company.CreatedByCompanyId.HasValue && _tenantService.CompanyId == company.Id ? "Perusahaan Pembuat" : "Own")
         );
 
         return Ok(new { success = true, data = dto, message = "Data perusahaan berhasil diperbarui." });

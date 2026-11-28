@@ -50,6 +50,7 @@ public class AppDbContext : DbContext
     public DbSet<CompanyTimesheetConfig> CompanyTimesheetConfigs => Set<CompanyTimesheetConfig>();
     public DbSet<Holiday> Holidays => Set<Holiday>();
     public DbSet<Client> Clients => Set<Client>();
+    public DbSet<ProjectSharedCompany> ProjectSharedCompanies => Set<ProjectSharedCompany>();
     public DbSet<IssueTicket> IssueTickets => Set<IssueTicket>();
     public DbSet<IssueTicketComment> IssueTicketComments => Set<IssueTicketComment>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
@@ -85,6 +86,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<SystemSetting>().ToTable("system_settings");
         modelBuilder.Entity<EmailTemplate>().ToTable("email_templates");
         modelBuilder.Entity<Project>().ToTable("projects");
+        modelBuilder.Entity<ProjectSharedCompany>().ToTable("project_shared_companies");
         modelBuilder.Entity<WorkTask>().ToTable("tasks");
         modelBuilder.Entity<WorkSession>().ToTable("sessions");
         modelBuilder.Entity<Attendance>().ToTable("attendances");
@@ -153,6 +155,40 @@ public class AppDbContext : DbContext
             .WithMany()
             .HasForeignKey(p => p.ProjectManagerId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<Company>()
+            .HasOne(c => c.CreatedByCompany)
+            .WithMany(c => c.ClientCompanies)
+            .HasForeignKey(c => c.CreatedByCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<Project>()
+            .HasOne(p => p.Company)
+            .WithMany(c => c.Projects)
+            .HasForeignKey(p => p.CompanyId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<Project>()
+            .HasOne(p => p.ClientCompany)
+            .WithMany(c => c.ClientProjects)
+            .HasForeignKey(p => p.ClientCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<ProjectSharedCompany>()
+            .HasIndex(psc => new { psc.ProjectId, psc.CompanyId })
+            .IsUnique();
+
+        modelBuilder.Entity<ProjectSharedCompany>()
+            .HasOne(psc => psc.Project)
+            .WithMany(p => p.SharedCompanies)
+            .HasForeignKey(psc => psc.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<ProjectSharedCompany>()
+            .HasOne(psc => psc.Company)
+            .WithMany(c => c.SharedProjects)
+            .HasForeignKey(psc => psc.CompanyId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<WorkSession>()
             .HasOne(s => s.Task)
@@ -309,10 +345,13 @@ public class AppDbContext : DbContext
         // SuperAdmin can see across companies when CurrentCompanyId == null,
         // but any user with an assigned corporation (including Corporate Admin) is strictly restricted to their own corporation!
         modelBuilder.Entity<WorkTask>().HasQueryFilter(t =>
-            IsCurrentUserSuperAdmin || CurrentCompanyId == null || t.CompanyId == CurrentCompanyId);
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || t.CompanyId == CurrentCompanyId ||
+            (t.Project != null && ((t.Project.IsSharedWithClient && t.Project.ClientCompanyId == CurrentCompanyId) || t.Project.SharedCompanies.Any(sc => sc.CompanyId == CurrentCompanyId))));
 
         modelBuilder.Entity<Project>().HasQueryFilter(p =>
-            IsCurrentUserSuperAdmin || CurrentCompanyId == null || p.CompanyId == CurrentCompanyId);
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || p.CompanyId == CurrentCompanyId ||
+            (p.IsSharedWithClient && p.ClientCompanyId == CurrentCompanyId) ||
+            p.SharedCompanies.Any(sc => sc.CompanyId == CurrentCompanyId));
 
         modelBuilder.Entity<WorkNote>().HasQueryFilter(n =>
             IsCurrentUserSuperAdmin || IsCurrentUserAdmin || n.CompanyId == null || CurrentCompanyId == null || n.CompanyId == CurrentCompanyId || n.Category == "SOP");

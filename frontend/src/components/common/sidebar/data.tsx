@@ -114,6 +114,7 @@ export const NAV_DATA = [
         id: "tour-invoices",
         title: "Invoice & Tagihan",
         icon: <Receipt className="h-5 w-5" />,
+        companyAdminOnly: true,
         items: [
           { title: "Daftar Tagihan", url: "/invoices" },
           { title: "Pembayaran / Payment", url: "/invoices/payments" },

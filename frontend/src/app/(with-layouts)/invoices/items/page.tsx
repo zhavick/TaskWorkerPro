@@ -75,7 +75,7 @@ const UNIT_PRESETS = [
 
 export default function MasterInvoiceItemsPage() {
   const queryClient = useQueryClient();
-  const { user, isAdmin, isProjectManager, enableInvoicing } = useCurrentUser();
+  const { user, isAdmin, isProjectManager, canManageCompany, enableInvoicing, isLoading: isUserLoading } = useCurrentUser();
 
   // Search & Filter States
   const [search, setSearch] = useState("");
@@ -114,7 +114,7 @@ export default function MasterInvoiceItemsPage() {
       const res = await apiClient.get(url);
       return res.data.data || [];
     },
-    enabled: enableInvoicing,
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   // 2. Fetch Companies (for SuperAdmin selector)
@@ -134,7 +134,7 @@ export default function MasterInvoiceItemsPage() {
       const res = await apiClient.get("/master/item-categories?onlyActive=true");
       return res.data?.data || [];
     },
-    enabled: enableInvoicing,
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   // Dynamic available categories from Master Data + fallbacks + existing items
@@ -286,6 +286,20 @@ export default function MasterInvoiceItemsPage() {
   };
 
   const canManage = isAdmin || isProjectManager;
+
+  if (!isUserLoading && !canManageCompany) {
+    return (
+      <div className="flex h-[60vh] flex-col items-center justify-center p-6 text-center">
+        <div className="mb-4 rounded-full bg-rose-50 p-4 text-rose-500 dark:bg-rose-950/40">
+          <AlertTriangle className="h-10 w-10" />
+        </div>
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white">Akses Ditolak</h2>
+        <p className="mt-2 max-w-md text-sm text-gray-600 dark:text-gray-400">
+          Halaman <strong>Rincian Item Jasa & Produk</strong> hanya dapat diakses oleh pengguna dengan role <strong>Project Manager ke atas</strong>.
+        </p>
+      </div>
+    );
+  }
 
   if (!enableInvoicing && !isAdmin) {
     return (

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { apiClient } from "@/services/api/client";
@@ -426,8 +427,8 @@ export default function MessagesPage() {
               <strong>Hak Akses Anggota Tim:</strong>
             )}{" "}
             {isPrivilegedUser
-              ? "Anda memiliki otoritas penuh untuk berkomunikasi dengan anggota tim sesama perusahaan dan lintas perusahaan mitra."
-              : "Anda dapat berkomunikasi secara langsung dengan sesama anggota di dalam perusahaan Anda."}
+              ? "Anda memiliki otoritas penuh untuk berkomunikasi dengan anggota tim sesama perusahaan, perusahaan client/pembuat, dan lintas perusahaan mitra."
+              : "Anda dapat berkomunikasi dengan sesama anggota perusahaan maupun pengguna dari perusahaan pembuat, perusahaan client, dan proyek bersama (shared) yang terhubung."}
           </span>
         </div>
         <div className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
@@ -549,7 +550,7 @@ export default function MessagesPage() {
                         >
                           <Building2 className="h-2.5 w-2.5" />
                           {conv.contactCompanyName || "Perusahaan Mitra"}
-                          {!conv.isSameCompany && " (Lintas)"}
+                          {!conv.isSameCompany && ` (${conv.relationshipLabel || "Mitra"})`}
                         </span>
                       </div>
 
@@ -598,7 +599,7 @@ export default function MessagesPage() {
                       >
                         <Building2 className="h-3 w-3" />
                         {activeContact?.companyName || activeContact?.contactCompanyName || "Perusahaan Mitra"}
-                        {!activeContact?.isSameCompany && " (Lintas Perusahaan)"}
+                        {!activeContact?.isSameCompany && ` (${activeContact?.relationshipLabel || "Mitra Terhubung"})`}
                       </span>
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -608,6 +609,13 @@ export default function MessagesPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <Link
+                    href={`/members/${selectedContactId}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/60 dark:bg-indigo-950/50 dark:text-indigo-300 transition"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>Lihat Profil</span>
+                  </Link>
                   <Button
                     size="sm"
                     variant="outline"
@@ -921,7 +929,7 @@ export default function MessagesPage() {
                 {contacts.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.fullName} — {c.jobTitle || "Member"} ({c.companyName || "Perusahaan"}{" "}
-                    {c.isSameCompany ? "[Internal]" : "[Lintas Perusahaan]"})
+                    [{c.relationshipLabel || (c.isSameCompany ? "Internal" : "Lintas Perusahaan")}])
                   </option>
                 ))}
               </select>

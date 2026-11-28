@@ -32,6 +32,9 @@ import {
   ShieldCheck,
   Activity,
   Code,
+  Users,
+  Building2,
+  Share2,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
@@ -159,6 +162,8 @@ export default function ProjectStudioDetailPage() {
 
   // Workbench tab selector (Tasks vs Audit Trail)
   const [activeTab, setActiveTab] = useState<"tasks" | "audit">("tasks");
+  const [clientCompanyId, setClientCompanyId] = useState<string>("");
+  const [isSharedWithClient, setIsSharedWithClient] = useState<boolean>(false);
 
   // Delete project confirmation modal
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -180,9 +185,22 @@ export default function ProjectStudioDetailPage() {
     enabled: !isNaN(projectId) && projectId > 0,
   });
 
-  // Project Manager perusahaan atau pemilik PM proyek yang berwenang mengelola proyek
-  const canManage = isProjectManager || (user?.id && project?.projectManagerId === user.id);
+  // Project Manager atau Administrator perusahaan PEMILIK proyek yang berwenang mengelola proyek
+  const isOwnerCompany = !project?.companyId || !user?.companyId || project.companyId === user.companyId || isSystemAdmin;
+  const canManage = isOwnerCompany && (isSystemAdmin || isProjectManager || (user?.id && project?.projectManagerId === user.id));
   const isAdmin = canManage;
+
+  const { data: companies = [] } = useQuery<any[]>({
+    queryKey: ["companiesForProjectDetail"],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get("/companies");
+        return Array.isArray(res.data?.data) ? res.data.data : [];
+      } catch {
+        return [];
+      }
+    },
+  });
 
   // 2b. Fetch Project Audit Logs Timeline
   const { data: projectAuditLogs = [], isLoading: loadingProjectAudit } = useQuery<any[]>({
@@ -225,18 +243,24 @@ export default function ProjectStudioDetailPage() {
       setBudget(String(project.budget ?? 0));
       setActualCost(String(project.actualCost ?? 0));
       setDeadline(project.deadline ? project.deadline.split("T")[0] : "");
+      setClientCompanyId(project.clientCompanyId ? String(project.clientCompanyId) : "");
+      setIsSharedWithClient(Boolean(project.isSharedWithClient));
     }
   }, [project]);
 
   // Update Project Mutation
   const updateProjectMutation = useMutation({
     mutationFn: async () => {
+      const targetClientCompId = clientCompanyId ? Number(clientCompanyId) : null;
       const payload = {
         name: name.trim(),
         description: description.trim(),
         color,
         status: Number(status),
         clientName: clientName.trim(),
+        clientCompanyId: targetClientCompId,
+        isSharedWithClient: Boolean(targetClientCompId && isSharedWithClient),
+        sharedCompanyIds: targetClientCompId && isSharedWithClient ? [targetClientCompId] : [],
         projectManagerId: projectManagerId || null,
         budget: parseFloat(budget) || 0,
         actualCost: parseFloat(actualCost) || 0,
@@ -252,6 +276,26 @@ export default function ProjectStudioDetailPage() {
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.message || err.message || "Gagal memperbarui data proyek.");
+    },
+  });
+
+  const shareProjectMutation = useMutation({
+    mutationFn: async () => {
+      const targetClientCompId = clientCompanyId ? Number(clientCompanyId) : null;
+      const res = await apiClient.put(`/projects/${projectId}/share`, {
+        clientCompanyId: targetClientCompId,
+        isSharedWithClient: Boolean(targetClientCompId && isSharedWithClient),
+        sharedCompanyIds: targetClientCompId && isSharedWithClient ? [targetClientCompId] : [],
+      });
+      return res.data;
+    },
+    onSuccess: (res: any) => {
+      toast.success(res?.message || "Pengaturan sharing proyek berhasil diperbarui!");
+      queryClient.invalidateQueries({ queryKey: ["projectDetail", projectId] });
+      queryClient.invalidateQueries({ queryKey: ["projectsList"] });
+    },
+    onError: (err: any) => {
+      toast.error(err.response?.data?.message || err.message || "Gagal memperbarui sharing proyek.");
     },
   });
 
@@ -418,6 +462,14 @@ export default function ProjectStudioDetailPage() {
               {project.clientName && (
                 <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-gray-800 dark:text-gray-300">
                   {project.clientName}
+                </span>
+              )}
+              {(project.isSharedWithClient || project.isSharedToCurrentUser || (project.sharedCompanies && project.sharedCompanies.length > 0)) && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                  <Share2 className="h-3 w-3" />
+                  {project.isSharedToCurrentUser
+                    ? `Proyek Shared dari ${project.companyName || "Perusahaan Pembuat"}`
+                    : `Shared ke ${project.clientCompanyName || project.sharedCompanies?.[0]?.companyName || "Perusahaan Client"}`}
                 </span>
               )}
             </div>
@@ -1230,6 +1282,80 @@ export default function ProjectStudioDetailPage() {
                 />
               </div>
             </div>
+          </div>
+
+          {/* Sharing & Kolaborasi Client Card */}
+          <div className="rounded-2xl border border-indigo-200/70 bg-white p-5 shadow-xs dark:border-indigo-900/40 dark:bg-gray-900 space-y-3">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+              <Share2 className="h-3.5 w-3.5" />
+              Kolaborasi & Sharing Client
+            </h3>
+
+            {project.isSharedToCurrentUser ? (
+              <div className="rounded-xl bg-indigo-50/70 p-3 text-xs text-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200 space-y-1">
+                <p className="font-bold">Proyek Shared Lintas Perusahaan</p>
+                <p className="text-[11px] text-indigo-700 dark:text-indigo-300">
+                  Dibuat oleh <strong>{project.companyName || "Perusahaan Pembuat"}</strong> dan dibagikan ke perusahaan Anda.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Perusahaan Client
+                  </label>
+                  <select
+                    value={clientCompanyId}
+                    disabled={!isAdmin}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setClientCompanyId(val);
+                      if (val) {
+                        const comp = companies.find((c: any) => String(c.id) === val);
+                        if (comp && !clientName.trim()) setClientName(comp.name);
+                      } else {
+                        setIsSharedWithClient(false);
+                      }
+                    }}
+                    className="w-full rounded-xl border border-gray-200 bg-transparent p-2.5 text-xs text-gray-900 dark:border-gray-800 dark:text-white disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    <option value="">-- Belum dihubungkan ke perusahaan client --</option>
+                    {companies
+                      .filter((c: any) => String(c.id) !== String(project?.companyId || ""))
+                      .map((c: any) => (
+                        <option key={c.id} value={String(c.id)}>
+                          [{c.code}] {c.name}{c.relationshipRole && c.relationshipRole !== "Own" ? ` (${c.relationshipRole})` : ""}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {clientCompanyId && (
+                  <Checkbox
+                    checked={isSharedWithClient}
+                    disabled={!isAdmin}
+                    onChange={(checked: boolean) => isAdmin && setIsSharedWithClient(checked)}
+                    className="text-xs text-gray-700 dark:text-gray-300 cursor-pointer"
+                  >
+                    <span>Izinkan perusahaan client mengakses proyek ini</span>
+                  </Checkbox>
+                )}
+
+                {isAdmin && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={shareProjectMutation.isPending}
+                    onClick={() => shareProjectMutation.mutate()}
+                    className="w-full gap-1.5 border-indigo-200 text-xs font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900/50 dark:text-indigo-300"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    {shareProjectMutation.isPending ? "Menyimpan..." : "Simpan Pengaturan Sharing"}
+                  </Button>
+                )}
+              </>
+            )}
           </div>
 
           {/* Primary Action Buttons */}

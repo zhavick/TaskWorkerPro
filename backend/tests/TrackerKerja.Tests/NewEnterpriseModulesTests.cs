@@ -952,6 +952,115 @@ public class NewEnterpriseModulesTests : IDisposable
         updatedUser.ResignationReason.Should().BeNull();
     }
 
+    [Fact]
+    public async Task InvoicesItemsAndPayments_NonPmOrNonAdminRole_ShouldReturn403Forbidden_WhilePmAndAdminSucceed()
+    {
+        var staffUser = new AppUser
+        {
+            Id = "usr-staff-inv-test",
+            FullName = "Staff Biasa",
+            Email = "staff.inv@wahanainsurance.com",
+            JobTitle = "Staff Operasional",
+            CompanyId = 1,
+            IsApproved = true,
+            IsActive = true
+        };
+        _context.Users.Add(staffUser);
+        await _context.SaveChangesAsync();
+
+        var staffTenant = new FakeTenantService(1, "WCH", staffUser.Id, isAdmin: false, isProjectManager: false);
+        var staffController = new InvoicesController(_context, staffTenant, _env);
+
+        (await staffController.GetInvoices() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetSummary() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetClientOptions() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetInvoiceById(1) as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetInvoiceItems() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetItemOptions() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetInvoiceItemById(1) as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetPayments() as ObjectResult)!.StatusCode.Should().Be(403);
+
+        var pmController = new InvoicesController(_context, _pmTenantService, _env);
+        (await pmController.GetInvoices() as OkObjectResult)!.StatusCode.Should().Be(200);
+        (await pmController.GetInvoiceItems() as OkObjectResult)!.StatusCode.Should().Be(200);
+        (await pmController.GetPayments() as OkObjectResult)!.StatusCode.Should().Be(200);
+
+        var adminController = new InvoicesController(_context, _adminTenantService, _env);
+        (await adminController.GetInvoices() as OkObjectResult)!.StatusCode.Should().Be(200);
+        (await adminController.GetInvoiceItems() as OkObjectResult)!.StatusCode.Should().Be(200);
+        (await adminController.GetPayments() as OkObjectResult)!.StatusCode.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task PartialPayment_WhenAmountLessThanTotal_ShouldSucceedAndRecordShortfallInSummary()
+    {
+        var inv = new Invoice
+        {
+            InvoiceNumber = "INV-SHORT-001",
+            CompanyId = 1,
+            ClientName = "PT Cicil Amanah",
+            SubTotal = 10000000m,
+            TotalAmount = 10000000m,
+            Status = InvoiceStatus.Sent,
+            CreatedByUserId = "usr-pm"
+        };
+        _context.Invoices.Add(inv);
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+
+        // 1. Pembayaran pertama kurang dari total tagihan (6 jt dari 10 jt) via RecordPayment
+        var req1 = new RecordInvoicePaymentRequest
+        {
+            PaymentDate = DateTimeOffset.UtcNow,
+            PaymentMethod = "BANK TRANSFER",
+            PaymentNotes = "Termin 1",
+            Amount = 6000000m
+        };
+        var res1 = await controller.RecordPayment(inv.Id, req1) as OkObjectResult;
+        res1.Should().NotBeNull();
+        res1!.StatusCode.Should().Be(200);
+
+        var afterFirst = await _context.Invoices.FindAsync(inv.Id);
+        afterFirst.Should().NotBeNull();
+        afterFirst!.PaidAmount.Should().Be(6000000m);
+        afterFirst.ShortfallAmount.Should().Be(4000000m);
+        afterFirst.Status.Should().Be(InvoiceStatus.Sent);
+
+        // Pastikan summary mencatat paidAmount = 6 jt dan shortfallAmount = 4 jt
+        var sumRes1 = await controller.GetSummary() as OkObjectResult;
+        var sumJson1 = System.Text.Json.JsonSerializer.Serialize(sumRes1!.Value);
+        sumJson1.Should().Contain("\"paidAmount\":6000000");
+        sumJson1.Should().Contain("\"shortfallAmount\":4000000");
+        sumJson1.Should().Contain("\"shortfallCount\":1");
+
+        // 2. Pelunasan sisa 4 jt via CreatePayment
+        var req2 = new CreateInvoicePaymentRecordRequest
+        {
+            PaymentDate = DateTimeOffset.UtcNow,
+            ClientName = "PT Cicil Amanah",
+            InvoiceId = inv.Id,
+            PaymentMethod = "CASH",
+            Amount = 4000000m,
+            Notes = "Pelunasan sisa selisih",
+            CompanyId = 1
+        };
+        var res2 = await controller.CreatePayment(req2) as OkObjectResult;
+        res2.Should().NotBeNull();
+        res2!.StatusCode.Should().Be(200);
+
+        var afterSecond = await _context.Invoices.FindAsync(inv.Id);
+        afterSecond!.PaidAmount.Should().Be(10000000m);
+        afterSecond.ShortfallAmount.Should().Be(0m);
+        afterSecond.Status.Should().Be(InvoiceStatus.Paid);
+
+        var sumRes2 = await controller.GetSummary() as OkObjectResult;
+        var sumJson2 = System.Text.Json.JsonSerializer.Serialize(sumRes2!.Value);
+        sumJson2.Should().Contain("\"paidAmount\":10000000");
+        sumJson2.Should().Contain("\"shortfallAmount\":0");
+        sumJson2.Should().Contain("\"shortfallCount\":0");
+    }
+
     // Helper fake classes
     private class FakeTenantService : ICurrentTenantService
     {

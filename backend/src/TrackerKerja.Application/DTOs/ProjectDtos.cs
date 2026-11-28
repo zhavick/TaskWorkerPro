@@ -2,6 +2,18 @@ using TrackerKerja.Domain.Enums;
 
 namespace TrackerKerja.Application.DTOs;
 
+public record SharedCompanyInfoDto(
+    int CompanyId,
+    string CompanyName,
+    string CompanyCode
+);
+
+public record ProjectShareRequest(
+    List<int> SharedCompanyIds,
+    int? ClientCompanyId = null,
+    bool IsSharedWithClient = true
+);
+
 public record ProjectListDto(
     int Id,
     string Name,
@@ -22,7 +34,13 @@ public record ProjectListDto(
     DateTimeOffset CreatedAt,
     int? CompanyId = null,
     string? CompanyName = null,
-    string? CompanyCode = null
+    string? CompanyCode = null,
+    int? ClientCompanyId = null,
+    string? ClientCompanyName = null,
+    bool IsSharedWithClient = false,
+    List<int>? SharedCompanyIds = null,
+    List<SharedCompanyInfoDto>? SharedCompanies = null,
+    bool IsSharedToCurrentUser = false
 );
 
 public record CreateProjectRequest(
@@ -35,7 +53,10 @@ public record CreateProjectRequest(
     decimal Budget,
     decimal ActualCost,
     DateTimeOffset? Deadline,
-    int? CompanyId = null
+    int? CompanyId = null,
+    int? ClientCompanyId = null,
+    bool IsSharedWithClient = false,
+    List<int>? SharedCompanyIds = null
 );
 
 public record UpdateProjectRequest(
@@ -48,7 +69,10 @@ public record UpdateProjectRequest(
     decimal Budget,
     decimal ActualCost,
     DateTimeOffset? Deadline,
-    int? CompanyId = null
+    int? CompanyId = null,
+    int? ClientCompanyId = null,
+    bool IsSharedWithClient = false,
+    List<int>? SharedCompanyIds = null
 );
 
 public record BulkAssignTasksRequest(
@@ -97,5 +121,11 @@ public record ProjectDetailDto(
     List<ProjectTaskItemDto> Tasks,
     int? CompanyId = null,
     string? CompanyName = null,
-    string? CompanyCode = null
+    string? CompanyCode = null,
+    int? ClientCompanyId = null,
+    string? ClientCompanyName = null,
+    bool IsSharedWithClient = false,
+    List<int>? SharedCompanyIds = null,
+    List<SharedCompanyInfoDto>? SharedCompanies = null,
+    bool IsSharedToCurrentUser = false
 );

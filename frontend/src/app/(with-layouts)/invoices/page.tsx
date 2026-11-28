@@ -91,7 +91,7 @@ interface InvoiceItemRow {
 
 export default function InvoicesPage() {
   const queryClient = useQueryClient();
-  const { user, isAdmin, isProjectManager, enableInvoicing } = useCurrentUser();
+  const { user, isAdmin, isProjectManager, canManageCompany, enableInvoicing, isLoading: isUserLoading } = useCurrentUser();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -184,6 +184,7 @@ export default function InvoicesPage() {
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentTargetInvoice, setPaymentTargetInvoice] = useState<any | null>(null);
   const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [paymentAmount, setPaymentAmount] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "BANK TRANSFER" | "CREDIT" | "OTHERS">("BANK TRANSFER");
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
   const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
@@ -203,6 +204,7 @@ export default function InvoicesPage() {
       const res = await apiClient.get(`/invoices?${params.toString()}`);
       return res.data.data;
     },
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   // 2. Fetch Summary
@@ -213,6 +215,7 @@ export default function InvoicesPage() {
       const res = await apiClient.get(url);
       return res.data.data;
     },
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   // 3. Fetch Companies
@@ -222,6 +225,7 @@ export default function InvoicesPage() {
       const res = await apiClient.get("/companies");
       return res.data.data;
     },
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   // 4. Fetch Projects
@@ -231,6 +235,7 @@ export default function InvoicesPage() {
       const res = await apiClient.get("/projects");
       return res.data.data;
     },
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   // 4b. Fetch Unified Client Options (from `clients` and `companies` tables)
@@ -257,6 +262,7 @@ export default function InvoicesPage() {
         }));
       }
     },
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   // 4c. Fetch Master Item Options (for quick filling Invoice Line Items)
@@ -273,7 +279,7 @@ export default function InvoicesPage() {
         return [];
       }
     },
-    enabled: modalOpen,
+    enabled: modalOpen && canManageCompany && (isAdmin || enableInvoicing),
   });
 
   const masterClientList = useMemo(
@@ -475,6 +481,8 @@ export default function InvoicesPage() {
       setModalOpen(false);
       queryClient.invalidateQueries({ queryKey: ["invoicesList"] });
       queryClient.invalidateQueries({ queryKey: ["invoicesSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["invoicePaymentsList"] });
+      queryClient.invalidateQueries({ queryKey: ["invoicesOptionsList"] });
     },
     onError: (err: any) => toast.error(err.response?.data?.message || err.message || "Gagal menyimpan invoice"),
   });
@@ -502,6 +510,8 @@ export default function InvoicesPage() {
       });
       queryClient.invalidateQueries({ queryKey: ["invoicesList"] });
       queryClient.invalidateQueries({ queryKey: ["invoicesSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["invoicePaymentsList"] });
+      queryClient.invalidateQueries({ queryKey: ["invoicesOptionsList"] });
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.message || "Gagal memperbarui status invoice");
@@ -519,6 +529,8 @@ export default function InvoicesPage() {
       toast.success("Invoice berhasil dihapus.");
       queryClient.invalidateQueries({ queryKey: ["invoicesList"] });
       queryClient.invalidateQueries({ queryKey: ["invoicesSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["invoicePaymentsList"] });
+      queryClient.invalidateQueries({ queryKey: ["invoicesOptionsList"] });
     },
     onError: (err: any) => toast.error(err.response?.data?.message || "Gagal menghapus invoice"),
   });
@@ -645,6 +657,8 @@ export default function InvoicesPage() {
       toast.success(resData.message || "Pembayaran berhasil dicatat dan status invoice kini LUNAS!");
       queryClient.invalidateQueries({ queryKey: ["invoicesList"] });
       queryClient.invalidateQueries({ queryKey: ["invoicesSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["invoicePaymentsList"] });
+      queryClient.invalidateQueries({ queryKey: ["invoicesOptionsList"] });
       if (previewInvoice && previewInvoice.id === paymentTargetInvoice?.id) {
         setPreviewInvoice(resData.data);
       }
@@ -660,6 +674,8 @@ export default function InvoicesPage() {
     if (!inv) return;
     setPaymentTargetInvoice(inv);
     setPaymentDate(inv.paidAt ? new Date(inv.paidAt).toISOString().split("T")[0] : new Date().toISOString().split("T")[0]);
+    const remaining = Math.max(0, Number(inv.totalAmount || 0) - Number(inv.paidAmount || 0));
+    setPaymentAmount(String(remaining > 0 ? remaining : Number(inv.totalAmount || 0)));
     setPaymentMethod((inv.paymentMethod as any) || "BANK TRANSFER");
     setPaymentNotes(inv.paymentNotes || "");
     setPaymentProofFile(null);
@@ -671,10 +687,17 @@ export default function InvoicesPage() {
     e.preventDefault();
     if (!paymentTargetInvoice) return;
 
+    const amountNum = parseFloat(paymentAmount);
+    if (isNaN(amountNum) || amountNum <= 0) {
+      toast.error("Nominal pembayaran harus lebih besar dari 0.");
+      return;
+    }
+
     const formData = new FormData();
     if (paymentDate) {
       formData.append("paymentDate", new Date(paymentDate).toISOString());
     }
+    formData.append("amount", amountNum.toString());
     formData.append("paymentMethod", paymentMethod);
     if (paymentNotes) {
       formData.append("paymentNotes", paymentNotes);
@@ -1078,6 +1101,22 @@ export default function InvoicesPage() {
     }
   };
 
+  if (!isUserLoading && !canManageCompany) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-8">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 mb-4 shadow-sm">
+          <AlertTriangle className="h-8 w-8" />
+        </div>
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+          Akses Ditolak
+        </h2>
+        <p className="mt-2 max-w-md text-sm text-gray-500 dark:text-gray-400">
+          Halaman <strong>Invoice, Items, dan Payment</strong> hanya dapat dilihat dan diakses oleh pengguna dengan role <strong>Project Manager ke atas</strong>.
+        </p>
+      </div>
+    );
+  }
+
   if (!isAdmin && !enableInvoicing) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-8">
@@ -1144,7 +1183,7 @@ export default function InvoicesPage() {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <div className="rounded-2xl border border-gray-200/80 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-gray-900">
           <p className="text-xs font-medium text-gray-400">Total Nilai Tagihan</p>
           <p className="text-xl font-mono font-extrabold text-gray-900 dark:text-white mt-1">
@@ -1165,6 +1204,15 @@ export default function InvoicesPage() {
             Rp {(summary?.pendingAmount || 0).toLocaleString("id-ID")}
           </p>
           <span className="text-[11px] text-blue-600/80">Piutang Berjalan</span>
+        </div>
+        <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 shadow-xs dark:border-amber-900/50 dark:bg-amber-950/20">
+          <p className="text-xs font-medium text-amber-600 dark:text-amber-400">Selisih</p>
+          <p className="text-xl font-mono font-extrabold text-amber-600 dark:text-amber-400 mt-1">
+            Rp {(summary?.shortfallAmount || 0).toLocaleString("id-ID")}
+          </p>
+          <span className="text-[11px] text-amber-600/80">
+            {summary?.shortfallCount || 0} Invoice Kurang Bayar
+          </span>
         </div>
         <div className="rounded-2xl border border-gray-200/80 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-gray-900">
           <p className="text-xs font-medium text-rose-500">Jatuh Tempo (Overdue)</p>
@@ -1283,10 +1331,27 @@ export default function InvoicesPage() {
                     </div>
                   </td>
                   <td className="px-4 py-4 font-mono font-bold text-gray-900 dark:text-white text-sm">
-                    Rp {Number(inv.totalAmount).toLocaleString("id-ID")}
+                    <div>Rp {Number(inv.totalAmount).toLocaleString("id-ID")}</div>
+                    {Number(inv.paidAmount || 0) > 0 && (
+                      <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-0.5">
+                        Terbayar: Rp {Number(inv.paidAmount).toLocaleString("id-ID")}
+                      </div>
+                    )}
+                    {Number(inv.shortfallAmount || 0) > 0 && (
+                      <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5">
+                        Selisih: Rp {Number(inv.shortfallAmount).toLocaleString("id-ID")}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-4">
-                    {getStatusBadge(inv.status)}
+                    <div className="flex flex-col items-start gap-1">
+                      {getStatusBadge(inv.status)}
+                      {Number(inv.shortfallAmount || 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                          Ada Selisih
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-5 py-4 text-right">
                     <div className="flex items-center justify-end gap-1.5">
@@ -2527,10 +2592,48 @@ export default function InvoicesPage() {
               <p className="text-[11px] text-gray-400 mt-1">Tanggal saat dana pembayaran diterima atau transaksi dibukukan.</p>
             </div>
 
-            {/* 2. Pembayaran Via (Dropdown) */}
+            {/* 2. Nominal Pembayaran */}
             <div>
               <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                2. Pembayaran Via (Metode Pembayaran) <span className="text-rose-500">*</span>
+                2. Nominal Pembayaran (Rp) <span className="text-rose-500">*</span>
+              </label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0.01"
+                value={paymentAmount}
+                onChange={(e) => setPaymentAmount(e.target.value)}
+                required
+                placeholder="Masukkan nominal pembayaran..."
+                className="w-full text-xs font-mono font-bold"
+              />
+              {(() => {
+                const totalTagihan = Number(paymentTargetInvoice?.totalAmount || 0);
+                const alreadyPaid = Number(paymentTargetInvoice?.paidAmount || 0);
+                const sisaTagihan = Math.max(0, totalTagihan - alreadyPaid);
+                const nominal = parseFloat(paymentAmount || "0");
+                if (!isNaN(nominal) && nominal > 0 && nominal < sisaTagihan) {
+                  const selisih = sisaTagihan - nominal;
+                  return (
+                    <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+                      Nominal kurang dari {alreadyPaid > 0 ? "sisa tagihan" : "total tagihan"} (Rp {sisaTagihan.toLocaleString("id-ID")}). Pembayaran tetap dicatat dengan <strong>selisih Rp {selisih.toLocaleString("id-ID")}</strong>.
+                    </div>
+                  );
+                }
+                return (
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    {alreadyPaid > 0
+                      ? `Sudah terbayar Rp ${alreadyPaid.toLocaleString("id-ID")} • Sisa tagihan Rp ${sisaTagihan.toLocaleString("id-ID")}.`
+                      : `Total tagihan Rp ${totalTagihan.toLocaleString("id-ID")}. Jika nominal kurang, selisih otomatis tercatat.`}
+                  </p>
+                );
+              })()}
+            </div>
+
+            {/* 3. Pembayaran Via (Dropdown) */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                3. Pembayaran Via (Metode Pembayaran) <span className="text-rose-500">*</span>
               </label>
               <select
                 value={paymentMethod}
@@ -2546,10 +2649,10 @@ export default function InvoicesPage() {
               <p className="text-[11px] text-gray-400 mt-1">Pilih metode instrumen pembayaran yang digunakan klien.</p>
             </div>
 
-            {/* 3. Upload Foto Bukti Pembayaran */}
+            {/* 4. Upload Foto Bukti Pembayaran */}
             <div>
               <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                3. Upload Foto Bukti Pembayaran
+                4. Upload Foto Bukti Pembayaran
               </label>
               <div className="relative rounded-xl border-2 border-dashed border-gray-200 p-4 text-center hover:border-emerald-400 dark:border-gray-700 dark:hover:border-emerald-500 transition">
                 {paymentProofPreview ? (
@@ -2600,10 +2703,10 @@ export default function InvoicesPage() {
               </div>
             </div>
 
-            {/* 4. Catatan Pembayaran */}
+            {/* 5. Catatan Pembayaran */}
             <div>
               <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                4. Catatan Pembayaran
+                5. Catatan Pembayaran
               </label>
               <textarea
                 rows={3}
@@ -2614,11 +2717,11 @@ export default function InvoicesPage() {
               />
             </div>
 
-            {/* Info Notice: is paid */}
+            {/* Info Notice */}
             <div className="rounded-xl bg-emerald-50/80 p-3 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 flex items-start gap-2 border border-emerald-200 dark:border-emerald-800/60">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
               <span>
-                Dengan menyimpan formulir ini, status invoice secara otomatis diperbarui menjadi <strong>Sudah Terbayar / Is Paid (Lunas)</strong>.
+                Jika nominal memenuhi sisa tagihan, status invoice otomatis menjadi <strong>Lunas (Paid)</strong>. Jika nominal lebih kecil, pembayaran tetap dicatat dan selisihnya ditampilkan pada card <strong>Selisih</strong>.
               </span>
             </div>
 

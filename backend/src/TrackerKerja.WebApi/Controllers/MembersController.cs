@@ -124,11 +124,30 @@ public class MembersController : ControllerBase
             .AsNoTracking()
             .AsQueryable();
 
-        // Isolasi multi-tenant jika bukan superadmin (1 perusahaan yang sama)
+        int? viewerCompanyId = null;
+        CompanyRelationshipSummary? relSummary = null;
+
+        // Isolasi multi-tenant jika bukan superadmin (perusahaan sendiri + perusahaan client/pembuat/mitra proyek shared)
         if (!_tenantService.IsSuperAdmin)
         {
-            var userCompanyId = await GetUserCompanyIdAsync();
-            query = query.Where(u => u.CompanyId == userCompanyId);
+            viewerCompanyId = await GetUserCompanyIdAsync();
+            relSummary = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, viewerCompanyId);
+            if (viewerCompanyId.HasValue)
+            {
+                var connectedIds = relSummary.AllConnectedCompanyIds;
+                query = query.Where(u =>
+                    u.CompanyId == viewerCompanyId.Value ||
+                    (u.CompanyId.HasValue && connectedIds.Contains(u.CompanyId.Value)));
+            }
+            else
+            {
+                query = query.Where(u => u.CompanyId == viewerCompanyId);
+            }
+
+            if (companyId.HasValue)
+            {
+                query = query.Where(u => u.CompanyId == companyId.Value);
+            }
         }
         else if (companyId.HasValue)
         {
@@ -224,7 +243,10 @@ public class MembersController : ControllerBase
                 IsActive: u.IsActive,
                 ResignedAt: u.ResignedAt,
                 ResignationReason: u.ResignationReason,
-                RejectionReason: u.RejectionReason
+                RejectionReason: u.RejectionReason,
+                RelationshipType: _tenantService.IsSuperAdmin
+                    ? "Internal"
+                    : CompanyRelationshipHelper.GetRelationshipLabel(viewerCompanyId, u.CompanyId, relSummary)
             );
         }).ToList();
 
@@ -264,15 +286,21 @@ public class MembersController : ControllerBase
             return NotFound(new { success = false, message = "Anggota tidak ditemukan." });
         }
 
-        // Validasi isolasi tenant
-        if (!_tenantService.IsSuperAdmin)
+        // Validasi isolasi tenant (izinkan jika sesama perusahaan atau perusahaan pembuat <-> client / mitra proyek shared)
+        var viewerCompanyId = await GetUserCompanyIdAsync();
+        var relSummary = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, viewerCompanyId);
+        bool isSameCompany = !viewerCompanyId.HasValue || !user.CompanyId.HasValue || user.CompanyId == viewerCompanyId;
+        bool isConnectedPartner = !isSameCompany && await CompanyRelationshipHelper.AreCompaniesConnectedAsync(_context, viewerCompanyId, user.CompanyId);
+
+        if (!_tenantService.IsSuperAdmin && !isSameCompany && !isConnectedPartner)
         {
-            var userCompanyId = await GetUserCompanyIdAsync();
-            if (userCompanyId.HasValue && user.CompanyId.HasValue && user.CompanyId != userCompanyId)
-            {
-                return Forbid();
-            }
+            return Forbid();
         }
+
+        var relationshipType = _tenantService.IsSuperAdmin
+            ? "Internal"
+            : CompanyRelationshipHelper.GetRelationshipLabel(viewerCompanyId, user.CompanyId, relSummary);
+        var canManage = _tenantService.IsSuperAdmin || isSameCompany;
 
         var isUserAdmin = user.Id == "usr-superadmin" ||
                           await _context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-admin" || _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == "Administrator"))) ||
@@ -382,6 +410,8 @@ public class MembersController : ControllerBase
                 isActive = user.IsActive,
                 resignedAt = user.ResignedAt,
                 resignationReason = user.ResignationReason,
+                relationshipType,
+                canManage,
                 kpi = new
                 {
                     totalTasks,

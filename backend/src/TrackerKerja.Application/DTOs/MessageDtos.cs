@@ -46,7 +46,8 @@ public record MessageContactDto(
     string? CompanyName,
     bool IsSameCompany,
     int UnreadCount,
-    DateTimeOffset? LastMessageAt
+    DateTimeOffset? LastMessageAt,
+    string? RelationshipLabel = null
 );
 
 public record MessageConversationSummaryDto(
@@ -62,5 +63,6 @@ public record MessageConversationSummaryDto(
     string LastSubject,
     string LastMessageSnippet,
     DateTimeOffset LastMessageAt,
-    bool LastMessageIsMine
+    bool LastMessageIsMine,
+    string? RelationshipLabel = null
 );

@@ -43,6 +43,7 @@ import {
   Plus,
   CheckSquare,
   Square,
+  MessageSquare,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
@@ -82,6 +83,7 @@ interface MemberItem {
   resignedAt?: string | null;
   resignationReason?: string | null;
   rejectionReason?: string | null;
+  relationshipType?: string | null;
 }
 
 interface CompanyGroup {
@@ -838,13 +840,18 @@ export default function MembersPage() {
                     <Building className="h-6 w-6" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-base font-extrabold text-gray-900 dark:text-white">
                         {group.companyName}
                       </h2>
                       <span className="rounded-md bg-indigo-100 px-2 py-0.5 font-mono text-[11px] font-black text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                         [{group.companyCode}]
                       </span>
+                      {group.members?.[0]?.relationshipType && group.members[0].relationshipType !== "Internal" && (
+                        <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-bold text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
+                          {group.members[0].relationshipType}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
                       Entitas Korporat ID: #{group.companyId} • Total Staf: {group.totalMembers ?? group.memberCount ?? group.filteredMembers?.length ?? 0} Orang
@@ -854,7 +861,7 @@ export default function MembersPage() {
 
                 {/* Company Mini KPI Metrics */}
                 <div className="flex flex-wrap items-center gap-3 text-xs">
-                  {isAdmin && (
+                  {isAdmin && (userProfile?.id === "usr-superadmin" || !userProfile?.companyId || group.companyId === userProfile.companyId) && (
                     <button
                       type="button"
                       onClick={() => handleOpenCreateMember(group.companyId)}
@@ -881,13 +888,18 @@ export default function MembersPage() {
 
               {/* Members Grid for This Company */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {group.filteredMembers.map((m) => (
+                {group.filteredMembers.map((m) => {
+                  const canManageThisCompany =
+                    userProfile?.id === "usr-superadmin" ||
+                    !userProfile?.companyId ||
+                    m.companyId === userProfile.companyId;
+                  return (
                   <MemberCard
                     key={m.id}
                     member={m}
-                    isAdmin={isAdmin}
+                    isAdmin={isAdmin && canManageThisCompany}
                     currentUserId={userProfile?.id}
-                    canDeactivate={canDeactivate}
+                    canDeactivate={canDeactivate && canManageThisCompany}
                     onOpenDetail={() => handleOpenDetail(m)}
                     onOpenEdit={() => handleStartEdit(m)}
                     onOpenAudit={() => setAuditTarget(m)}
@@ -920,7 +932,8 @@ export default function MembersPage() {
                     isDeactivatePending={deactivateMutation.isPending}
                     isActivatePending={activateMutation.isPending}
                   />
-                ))}
+                  );
+                })}
 
                 {group.filteredMembers.length === 0 && (
                   <div className="col-span-full py-8 text-center text-xs text-gray-400">
@@ -3013,11 +3026,16 @@ function MemberCard({
               <span className="truncate">{m.phoneNumber}</span>
             </div>
           )}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Building className="h-3.5 w-3.5 shrink-0 text-gray-400" />
             <span className="truncate">
               [{m.companyCode || "WCH"}] {m.companyName || "Wahana Holding"}
             </span>
+            {m.relationshipType && m.relationshipType !== "Internal" && (
+              <span className="rounded-full bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                {m.relationshipType}
+              </span>
+            )}
           </div>
           {m.isActive === false && (
             <div className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -3075,6 +3093,20 @@ function MemberCard({
             <Eye className="h-3 w-3" />
             Profil
           </button>
+          {!isSelf && m.isApproved && m.isActive !== false && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                router.push(`/messages?contactId=${m.id}`);
+              }}
+              className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 flex items-center gap-1"
+              title="Kirim Pesan Langsung"
+            >
+              <MessageSquare className="h-3 w-3" />
+              Pesan
+            </button>
+          )}
           {isAdmin && onOpenEdit && (
             <button
               type="button"

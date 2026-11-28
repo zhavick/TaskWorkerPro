@@ -119,7 +119,9 @@ public record InvoiceDto(
     int? ClientId = null,
     string? PaymentMethod = null,
     string? PaymentProofUrl = null,
-    string? PaymentNotes = null
+    string? PaymentNotes = null,
+    decimal PaidAmount = 0m,
+    decimal ShortfallAmount = 0m
 );
 
 public class RecordInvoicePaymentRequest
@@ -127,6 +129,7 @@ public class RecordInvoicePaymentRequest
     public DateTimeOffset? PaymentDate { get; set; }
     public string? PaymentMethod { get; set; } = "CASH";
     public string? PaymentNotes { get; set; }
+    public decimal? Amount { get; set; }
 }
 
 public class CreateInvoicePaymentRecordRequest

@@ -43,6 +43,8 @@ export default function ProjectsPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [clientName, setClientName] = useState("");
+  const [clientCompanyId, setClientCompanyId] = useState<string>("");
+  const [isSharedWithClient, setIsSharedWithClient] = useState<boolean>(false);
   const [color, setColor] = useState("#4680FF");
   const [budget, setBudget] = useState("50000000");
   const [actualCost, setActualCost] = useState("0");
@@ -56,6 +58,8 @@ export default function ProjectsPage() {
   const [editName, setEditName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editClientName, setEditClientName] = useState("");
+  const [editClientCompanyId, setEditClientCompanyId] = useState<string>("");
+  const [editIsSharedWithClient, setEditIsSharedWithClient] = useState<boolean>(false);
   const [editColor, setEditColor] = useState("#4680FF");
   const [editStatus, setEditStatus] = useState("0");
   const [editBudget, setEditBudget] = useState("0");
@@ -217,6 +221,8 @@ export default function ProjectsPage() {
     setName("");
     setDescription("");
     setClientName("");
+    setClientCompanyId("");
+    setIsSharedWithClient(false);
     setColor("#4680FF");
     setBudget("50000000");
     setActualCost("0");
@@ -233,6 +239,8 @@ export default function ProjectsPage() {
     setEditName(p.name || "");
     setEditDescription(p.description || "");
     setEditClientName(p.clientName || "");
+    setEditClientCompanyId(p.clientCompanyId ? String(p.clientCompanyId) : "");
+    setEditIsSharedWithClient(Boolean(p.isSharedWithClient));
     setEditColor(p.color || "#4680FF");
     const statusVal = typeof p.status === "string" ? (p.status.toLowerCase() === "completed" ? "1" : "0") : String(p.status ?? 0);
     setEditStatus(statusVal);
@@ -253,10 +261,14 @@ export default function ProjectsPage() {
       if (!selectedCompanyId) {
         throw new Error("Perusahaan wajib dipilih.");
       }
+      const targetClientCompId = clientCompanyId ? Number(clientCompanyId) : null;
       const res = await apiClient.post("/projects", {
         name: name.trim(),
         description: description.trim(),
         clientName: clientName.trim(),
+        clientCompanyId: targetClientCompId,
+        isSharedWithClient: Boolean(targetClientCompId && isSharedWithClient),
+        sharedCompanyIds: targetClientCompId && isSharedWithClient ? [targetClientCompId] : [],
         color,
         status: 0,
         companyId: Number(selectedCompanyId),
@@ -279,10 +291,14 @@ export default function ProjectsPage() {
   const updateProjectMutation = useMutation({
     mutationFn: async () => {
       if (!editingProject) return;
+      const targetEditClientCompId = editClientCompanyId ? Number(editClientCompanyId) : null;
       const res = await apiClient.put(`/projects/${editingProject.id}`, {
         name: editName.trim(),
         description: editDescription.trim(),
         clientName: editClientName.trim(),
+        clientCompanyId: targetEditClientCompId,
+        isSharedWithClient: Boolean(targetEditClientCompId && editIsSharedWithClient),
+        sharedCompanyIds: targetEditClientCompId && editIsSharedWithClient ? [targetEditClientCompId] : [],
         color: editColor,
         status: parseInt(editStatus, 10),
         companyId: editCompanyId ? Number(editCompanyId) : null,
@@ -510,6 +526,16 @@ export default function ProjectsPage() {
                               Klien: <span className="font-medium text-gray-700 dark:text-gray-300">{p.clientName}</span>
                             </p>
                           )}
+                          {(p.isSharedWithClient || p.isSharedToCurrentUser || (p.sharedCompanies && p.sharedCompanies.length > 0)) && (
+                            <div className="pt-1 flex flex-wrap gap-1">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                <Users className="h-3 w-3" />
+                                {p.isSharedToCurrentUser
+                                  ? `Proyek Shared dari ${p.companyName || "Perusahaan Pembuat"}`
+                                  : `Shared ke ${p.clientCompanyName || p.sharedCompanies?.[0]?.companyName || "Perusahaan Client"}`}
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         {p.description && (
@@ -716,6 +742,44 @@ export default function ProjectsPage() {
                 onChange={(e) => setClientName(e.target.value)}
                 className="mt-1 text-xs"
               />
+            </div>
+
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 dark:border-indigo-900/40 dark:bg-indigo-950/20 space-y-2">
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Perusahaan Client Terhubung (Opsional)
+              </label>
+              <select
+                value={clientCompanyId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setClientCompanyId(val);
+                  if (val) {
+                    const comp = safeCompanies.find((c: any) => String(c.id) === val);
+                    if (comp && !clientName.trim()) setClientName(comp.name);
+                  } else {
+                    setIsSharedWithClient(false);
+                  }
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-white p-2 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+              >
+                <option value="">-- Tidak terhubung ke perusahaan client --</option>
+                {safeCompanies
+                  .filter((c: any) => String(c.id) !== String(selectedCompanyId || user?.companyId || ""))
+                  .map((c: any) => (
+                    <option key={c.id} value={String(c.id)}>
+                      [{c.code}] {c.name}{c.relationshipRole && c.relationshipRole !== "Own" ? ` (${c.relationshipRole})` : ""}
+                    </option>
+                  ))}
+              </select>
+              {clientCompanyId && (
+                <Checkbox
+                  checked={isSharedWithClient}
+                  onChange={(checked: boolean) => setIsSharedWithClient(checked)}
+                  className="text-xs text-indigo-800 dark:text-indigo-200 cursor-pointer pt-0.5"
+                >
+                  <span>Bagikan (Share) proyek ini ke perusahaan client terpilih</span>
+                </Checkbox>
+              )}
             </div>
 
             <div>
@@ -952,6 +1016,44 @@ export default function ProjectsPage() {
                 placeholder="cth. Bank Mandiri Syariah"
                 className="mt-1 text-sm"
               />
+            </div>
+
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 dark:border-indigo-900/40 dark:bg-indigo-950/20 space-y-2">
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Perusahaan Client Terhubung (Sharing Proyek)
+              </label>
+              <select
+                value={editClientCompanyId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEditClientCompanyId(val);
+                  if (val) {
+                    const comp = safeCompanies.find((c: any) => String(c.id) === val);
+                    if (comp && !editClientName.trim()) setEditClientName(comp.name);
+                  } else {
+                    setEditIsSharedWithClient(false);
+                  }
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-white p-2 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+              >
+                <option value="">-- Tidak terhubung ke perusahaan client --</option>
+                {safeCompanies
+                  .filter((c: any) => String(c.id) !== String(editCompanyId || editingProject?.companyId || ""))
+                  .map((c: any) => (
+                    <option key={c.id} value={String(c.id)}>
+                      [{c.code}] {c.name}{c.relationshipRole && c.relationshipRole !== "Own" ? ` (${c.relationshipRole})` : ""}
+                    </option>
+                  ))}
+              </select>
+              {editClientCompanyId && (
+                <Checkbox
+                  checked={editIsSharedWithClient}
+                  onChange={(checked: boolean) => setEditIsSharedWithClient(checked)}
+                  className="text-xs text-indigo-800 dark:text-indigo-200 cursor-pointer pt-0.5"
+                >
+                  <span>Bagikan (Share) proyek ini ke perusahaan client terpilih</span>
+                </Checkbox>
+              )}
             </div>
 
             <div>

@@ -44,6 +44,8 @@ public static class DbInitializer
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'projects') THEN 
                             ALTER TABLE projects ADD COLUMN IF NOT EXISTS use_budget BOOLEAN NOT NULL DEFAULT FALSE;
                             ALTER TABLE projects ADD COLUMN IF NOT EXISTS tags VARCHAR(200);
+                            ALTER TABLE projects ADD COLUMN IF NOT EXISTS client_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL;
+                            ALTER TABLE projects ADD COLUMN IF NOT EXISTS is_shared_with_client BOOLEAN NOT NULL DEFAULT FALSE;
                         END IF;
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'attendances') THEN 
@@ -69,6 +71,8 @@ public static class DbInitializer
                             ALTER TABLE companies ADD COLUMN IF NOT EXISTS enable_invoicing BOOLEAN NOT NULL DEFAULT TRUE;
                             ALTER TABLE companies ADD COLUMN IF NOT EXISTS max_storage_size_bytes BIGINT NOT NULL DEFAULT 1073741824;
                             ALTER TABLE companies ADD COLUMN IF NOT EXISTS max_upload_file_size_bytes BIGINT NOT NULL DEFAULT 52428800;
+                            ALTER TABLE companies ADD COLUMN IF NOT EXISTS created_by_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL;
+                            ALTER TABLE companies ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(450);
                         END IF;
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'json_histories') THEN 
@@ -112,6 +116,17 @@ public static class DbInitializer
                     );
                     CREATE INDEX IF NOT EXISTS ix_user_badge_snapshots_batch_id ON user_badge_snapshots(snapshot_batch_id);
                     CREATE INDEX IF NOT EXISTS ix_user_badge_snapshots_user_id ON user_badge_snapshots(user_id);
+
+                    CREATE TABLE IF NOT EXISTS project_shared_companies (
+                        id SERIAL PRIMARY KEY,
+                        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+                        shared_by_user_id VARCHAR(450),
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        CONSTRAINT uq_project_shared_company UNIQUE (project_id, company_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_project_shared_companies_project_id ON project_shared_companies(project_id);
+                    CREATE INDEX IF NOT EXISTS ix_project_shared_companies_company_id ON project_shared_companies(company_id);
 
                     CREATE TABLE IF NOT EXISTS import_logs (
                         id SERIAL PRIMARY KEY,
@@ -344,6 +359,8 @@ public static class DbInitializer
                         sub_total NUMERIC(18,2) NOT NULL DEFAULT 0.00,
                         tax_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
                         total_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+                        paid_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+                        shortfall_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
                         notes TEXT,
                         created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
                         paid_at TIMESTAMPTZ,
@@ -357,6 +374,8 @@ public static class DbInitializer
                     ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
                     ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
                     ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS shortfall_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00;
                     CREATE INDEX IF NOT EXISTS ix_invoices_company_id ON invoices(company_id);
                     CREATE INDEX IF NOT EXISTS ix_invoices_status ON invoices(status);
 

@@ -24,6 +24,7 @@ import {
   Check,
   AlertCircle,
   Search,
+  MessageSquare,
 } from "lucide-react";
 import { Breadcrumbs } from "@/components/tailgrids/core/breadcrumbs";
 import { Button } from "@/components/tailgrids/core/button";
@@ -100,6 +101,8 @@ interface MemberDetailData {
   isActive?: boolean;
   resignedAt?: string | null;
   resignationReason?: string | null;
+  relationshipType?: string | null;
+  canManage?: boolean;
   createdAt: string;
   kpi: {
     totalTasks: number;
@@ -433,13 +436,29 @@ export default function MemberSpecialProfilePage() {
                     <Building className="h-3.5 w-3.5 text-primary-500" />
                     [{memberData.companyCode || "WCH"}] {memberData.companyName}
                   </span>
+                  {memberData.relationshipType && memberData.relationshipType !== "Internal" && (
+                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                      {memberData.relationshipType}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* Quick Actions (Admin or Self) */}
-            <div className="flex items-center justify-center sm:justify-end gap-2 shrink-0">
-              {(isAdmin || currentUser?.id === memberId) && (
+            {/* Quick Actions (Admin/Self & Kirim Pesan) */}
+            <div className="flex items-center justify-center sm:justify-end gap-2 shrink-0 flex-wrap">
+              {currentUser?.id !== memberId && memberData.isApproved && memberData.isActive !== false && (
+                <Button
+                  size="sm"
+                  onClick={() => router.push(`/messages?contactId=${memberId}`)}
+                  className="gap-1.5 text-xs bg-indigo-600 text-white hover:bg-indigo-700"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span>Kirim Pesan</span>
+                </Button>
+              )}
+
+              {(memberData.canManage ?? true) && (isAdmin || currentUser?.id === memberId) && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -451,7 +470,7 @@ export default function MemberSpecialProfilePage() {
                 </Button>
               )}
 
-              {isAdmin && (
+              {(memberData.canManage ?? true) && isAdmin && (
                 <Button
                   size="sm"
                   variant="outline"

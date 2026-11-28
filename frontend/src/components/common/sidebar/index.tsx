@@ -87,7 +87,7 @@ export default function Sidebar({
                 }
                 if (!isAdmin) {
                     if (item.url === '/issues' && !enableTicketing) return false;
-                    if ((item.url === '/invoices' || item.title === 'Invoice & Tagihan' || item.items?.some((sub: any) => sub.url?.startsWith('/invoices'))) && !enableInvoicing) return false;
+                    if ((item.url === '/invoices' || item.title === 'Invoice & Tagihan' || item.items?.some((sub: any) => sub.url?.startsWith('/invoices'))) && (!canManageCompany || !enableInvoicing)) return false;
                     if (item.url === '/documents' && !enableDms) return false;
                 }
                 return true;

@@ -78,7 +78,7 @@ const HARDCODED_PAYMENT_METHODS = [
 function PaymentsPageContent() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const { user, isAdmin, enableInvoicing } = useCurrentUser();
+  const { user, isAdmin, canManageCompany, enableInvoicing, isLoading: isUserLoading } = useCurrentUser();
 
   // Search & Filter States
   const [search, setSearch] = useState("");
@@ -120,7 +120,7 @@ function PaymentsPageContent() {
       const res = await apiClient.get(`/invoices/payments?${params.toString()}`);
       return res.data;
     },
-    enabled: enableInvoicing,
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   const payments = paymentsData?.data || [];
@@ -134,7 +134,7 @@ function PaymentsPageContent() {
       const res = await apiClient.get(`/invoices/client-options${params}`);
       return res.data.data || [];
     },
-    enabled: enableInvoicing,
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   // 3. Fetch Invoices for Auto-Linking
@@ -145,7 +145,7 @@ function PaymentsPageContent() {
       const res = await apiClient.get(`/invoices${params}`);
       return res.data.data || [];
     },
-    enabled: enableInvoicing,
+    enabled: canManageCompany && (isAdmin || enableInvoicing),
   });
 
   // 4. Fetch Companies for SuperAdmin filter
@@ -209,8 +209,9 @@ function PaymentsPageContent() {
       );
 
       if (matchingInvoice) {
+        const remaining = Math.max(0, Number(matchingInvoice.totalAmount || 0) - Number(matchingInvoice.paidAmount || 0));
         setFormInvoiceId(`${matchingInvoice.id}`);
-        setFormAmount(`${matchingInvoice.totalAmount}`);
+        setFormAmount(`${remaining > 0 ? remaining : matchingInvoice.totalAmount}`);
       }
     }
   };
@@ -226,7 +227,8 @@ function PaymentsPageContent() {
         setFormClientName(inv.clientName);
         if (inv.clientId) setFormClientId(`${inv.clientId}`);
       }
-      setFormAmount(`${inv.totalAmount}`);
+      const remaining = Math.max(0, Number(inv.totalAmount || 0) - Number(inv.paidAmount || 0));
+      setFormAmount(`${remaining > 0 ? remaining : inv.totalAmount}`);
     }
   };
 
@@ -361,6 +363,34 @@ function PaymentsPageContent() {
       </span>
     );
   };
+
+  if (!isUserLoading && !canManageCompany) {
+    return (
+      <div className="flex h-[60vh] flex-col items-center justify-center p-6 text-center">
+        <div className="mb-4 rounded-full bg-rose-50 p-4 text-rose-500 dark:bg-rose-950/40">
+          <AlertTriangle className="h-10 w-10" />
+        </div>
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white">Akses Ditolak</h2>
+        <p className="mt-2 max-w-md text-sm text-gray-600 dark:text-gray-400">
+          Halaman <strong>Pembayaran / Payment</strong> hanya dapat diakses oleh pengguna dengan role <strong>Project Manager ke atas</strong>.
+        </p>
+      </div>
+    );
+  }
+
+  if (!enableInvoicing && !isAdmin) {
+    return (
+      <div className="flex h-[60vh] flex-col items-center justify-center p-6 text-center">
+        <div className="mb-4 rounded-full bg-rose-50 p-4 text-rose-500 dark:bg-rose-950/40">
+          <AlertTriangle className="h-10 w-10" />
+        </div>
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white">Akses Modul Dinonaktifkan</h2>
+        <p className="mt-2 max-w-md text-sm text-gray-600 dark:text-gray-400">
+          Modul Invoice &amp; Tagihan saat ini tidak aktif untuk perusahaan Anda. Hubungi Administrator sistem.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 px-2 py-4 lg:px-6">
@@ -770,15 +800,19 @@ function PaymentsPageContent() {
                   className="w-full rounded-lg border border-indigo-300 dark:border-indigo-800 bg-white dark:bg-gray-900 px-2.5 py-1.5 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 >
                   <option value="">-- Pembayaran Umum / Tanpa Invoice Spesifik --</option>
-                  {clientInvoices.map((inv) => (
-                    <option key={inv.id} value={inv.id}>
-                      {inv.invoiceNumber} - Total: {formatRupiah(inv.totalAmount)}{" "}
-                      {inv.status === 2 ? "(Sudah Lunas)" : "(Belum Lunas)"}
-                    </option>
-                  ))}
+                  {clientInvoices.map((inv) => {
+                    const remaining = Math.max(0, Number(inv.totalAmount || 0) - Number(inv.paidAmount || 0));
+                    return (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.invoiceNumber} - Total: {formatRupiah(inv.totalAmount)}
+                        {Number(inv.paidAmount || 0) > 0 ? ` (Sisa: ${formatRupiah(remaining)})` : ""}{" "}
+                        {inv.status === 2 ? "(Sudah Lunas)" : Number(inv.shortfallAmount || 0) > 0 ? "(Kurang Bayar)" : "(Belum Lunas)"}
+                      </option>
+                    );
+                  })}
                 </select>
                 <p className="text-[10px] text-indigo-700 dark:text-indigo-400 mt-1">
-                  Memilih invoice akan otomatis mengisi Nominal dengan tagihan invoice tersebut dan menandai status invoice menjadi LUNAS.
+                  Memilih invoice akan otomatis mengisi Nominal dengan sisa tagihan invoice. Jika nominal kurang, pembayaran tetap dicatat dengan status selisih di halaman Invoice.
                 </p>
               </div>
             )}
@@ -833,6 +867,21 @@ function PaymentsPageContent() {
                   </span>
                 )}
               </div>
+              {(() => {
+                if (!formInvoiceId || !formAmount) return null;
+                const linked = invoices.find((i) => `${i.id}` === formInvoiceId);
+                if (!linked) return null;
+                const remaining = Math.max(0, Number(linked.totalAmount || 0) - Number(linked.paidAmount || 0));
+                const nominal = parseFloat(formAmount);
+                if (!isNaN(nominal) && nominal > 0 && nominal < remaining) {
+                  return (
+                    <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+                      Nominal kurang dari sisa tagihan ({formatRupiah(remaining)}). Pembayaran tetap dicatat dengan selisih kurang bayar sebesar <strong>{formatRupiah(remaining - nominal)}</strong> di card Selisih halaman Invoice.
+                    </div>
+                  );
+                }
+                return null;
+              })()}
             </div>
 
             {/* Field 5: Catatan (Textarea, 1500 max) */}
