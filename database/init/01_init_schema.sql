@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS asp_net_users (
     avatar_color VARCHAR(7) NOT NULL DEFAULT '#6366F1',
     profile_picture_url VARCHAR(300),
     cover_picture_url VARCHAR(300),
+    gender VARCHAR(30),
+    religion VARCHAR(50),
+    hobby VARCHAR(500),
     company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
     is_approved BOOLEAN NOT NULL DEFAULT FALSE,
     approved_at TIMESTAMPTZ,
@@ -57,8 +60,36 @@ CREATE TABLE IF NOT EXISTS asp_net_users (
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     resigned_at TIMESTAMPTZ,
     resignation_reason VARCHAR(500),
+    last_login_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS user_careers (
+    id SERIAL PRIMARY KEY,
+    user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    company_name VARCHAR(200) NOT NULL,
+    start_year INTEGER NOT NULL,
+    start_month INTEGER NOT NULL,
+    end_year INTEGER,
+    end_month INTEGER,
+    is_current BOOLEAN NOT NULL DEFAULT FALSE,
+    job_title VARCHAR(150) NOT NULL,
+    position VARCHAR(150) NOT NULL DEFAULT '',
+    description TEXT,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);
+
+CREATE TABLE IF NOT EXISTS user_skills (
+    id SERIAL PRIMARY KEY,
+    user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    percentage INTEGER NOT NULL DEFAULT 0,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_skills_user_id ON user_skills(user_id);
 
 -- ============================================================================
 -- 3. TABEL ASP_NET_ROLES, USER_ROLES & REFRESH TOKENS

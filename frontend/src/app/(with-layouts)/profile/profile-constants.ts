@@ -309,3 +309,146 @@ export function getInitials(name?: string | null): string {
   if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
+
+export interface UserCareerItem {
+  id?: number;
+  companyName: string;
+  startYear: number;
+  startMonth: number;
+  endYear?: number | null;
+  endMonth?: number | null;
+  isCurrent: boolean;
+  jobTitle: string;
+  position: string;
+  description?: string | null;
+}
+
+export interface UserSkillItem {
+  id?: number;
+  name: string;
+  percentage: number;
+}
+
+export const MAX_USER_SKILLS = 10;
+
+export const GENDER_OPTIONS = [
+  { value: "Laki-laki", label: "Laki-laki" },
+  { value: "Perempuan", label: "Perempuan" },
+] as const;
+
+export const RELIGION_OPTIONS = [
+  "Islam",
+  "Kristen Protestan",
+  "Katolik",
+  "Hindu",
+  "Buddha",
+  "Konghucu",
+  "Lainnya",
+] as const;
+
+export const MONTH_OPTIONS = [
+  { value: 1, label: "Januari", short: "Jan" },
+  { value: 2, label: "Februari", short: "Feb" },
+  { value: 3, label: "Maret", short: "Mar" },
+  { value: 4, label: "April", short: "Apr" },
+  { value: 5, label: "Mei", short: "Mei" },
+  { value: 6, label: "Juni", short: "Jun" },
+  { value: 7, label: "Juli", short: "Jul" },
+  { value: 8, label: "Agustus", short: "Agu" },
+  { value: 9, label: "September", short: "Sep" },
+  { value: 10, label: "Oktober", short: "Okt" },
+  { value: 11, label: "November", short: "Nov" },
+  { value: 12, label: "Desember", short: "Des" },
+] as const;
+
+export const SUGGESTED_SKILLS = [
+  "Project Management",
+  "TypeScript / JavaScript",
+  "React / Next.js",
+  ".NET / C#",
+  "PostgreSQL",
+  "UI/UX Design",
+  "Figma",
+  "Docker & DevOps",
+  "Python",
+  "Node.js",
+  "Data Analysis",
+  "QA & Testing",
+  "REST API Design",
+  "Leadership",
+  "Komunikasi Tim",
+] as const;
+
+export function getMonthLabel(month?: number | null, short = false): string {
+  const found = MONTH_OPTIONS.find((m) => m.value === month);
+  if (!found) return "-";
+  return short ? found.short : found.label;
+}
+
+export function formatCareerPeriod(career: UserCareerItem): string {
+  const startText = `${getMonthLabel(career.startMonth)} ${career.startYear}`;
+  if (career.isCurrent || !career.endYear || !career.endMonth) {
+    return `${startText} — Saat Ini`;
+  }
+  const endText = `${getMonthLabel(career.endMonth)} ${career.endYear}`;
+  return `${startText} — ${endText}`;
+}
+
+export function calculateCareerDuration(career: UserCareerItem): string {
+  const now = new Date();
+  const startTotal = career.startYear * 12 + (career.startMonth - 1);
+  const endYear = career.isCurrent || !career.endYear ? now.getFullYear() : career.endYear;
+  const endMonth = career.isCurrent || !career.endMonth ? now.getMonth() + 1 : career.endMonth;
+  const endTotal = endYear * 12 + (endMonth - 1);
+  const diffMonths = Math.max(1, endTotal - startTotal + 1);
+  const years = Math.floor(diffMonths / 12);
+  const months = diffMonths % 12;
+  if (years > 0 && months > 0) return `${years} thn ${months} bln`;
+  if (years > 0) return `${years} thn`;
+  return `${months} bln`;
+}
+
+export function sortCareersTimeline(careers: UserCareerItem[]): UserCareerItem[] {
+  return [...careers].sort((a, b) => {
+    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+    if (a.startYear !== b.startYear) return b.startYear - a.startYear;
+    return b.startMonth - a.startMonth;
+  });
+}
+
+export function getSkillLevelMeta(percentage: number): {
+  label: string;
+  barColor: string;
+  badgeClass: string;
+} {
+  if (percentage >= 85) {
+    return {
+      label: "Ahli",
+      barColor: "#10B981",
+      badgeClass:
+        "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+    };
+  }
+  if (percentage >= 70) {
+    return {
+      label: "Mahir",
+      barColor: "#6366F1",
+      badgeClass:
+        "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800",
+    };
+  }
+  if (percentage >= 45) {
+    return {
+      label: "Menengah",
+      barColor: "#0EA5E9",
+      badgeClass:
+        "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800",
+    };
+  }
+  return {
+    label: "Dasar",
+    barColor: "#F59E0B",
+    badgeClass:
+      "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
+  };
+}

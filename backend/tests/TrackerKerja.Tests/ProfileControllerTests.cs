@@ -248,6 +248,202 @@ public class ProfileControllerTests : IDisposable
         Assert.False(json.GetProperty("success").GetBoolean());
     }
 
+    [Fact]
+    public async Task UpdateProfile_UpdatesPersonalDataGenderReligionHobbyCorrectly()
+    {
+        // Arrange
+        var request = new UpdateProfileRequest(
+            FullName: "Ahmad Developer",
+            JobTitle: "Senior Frontend Engineer",
+            AvatarColor: "#6366F1",
+            PhoneNumber: "+6281234567890",
+            Gender: "Laki-laki",
+            Religion: "Islam",
+            Hobby: "Membaca, Coding, Bersepeda"
+        );
+
+        // Act
+        var updateResult = await _controller.UpdateProfile(request);
+        Assert.IsType<OkObjectResult>(updateResult);
+
+        var getResult = await _controller.GetProfile();
+        var okResult = Assert.IsType<OkObjectResult>(getResult);
+        var data = ToJsonElement(okResult.Value).GetProperty("data");
+
+        // Assert
+        Assert.Equal("Laki-laki", data.GetProperty("gender").GetString());
+        Assert.Equal("Islam", data.GetProperty("religion").GetString());
+        Assert.Equal("Membaca, Coding, Bersepeda", data.GetProperty("hobby").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithInvalidGender_ReturnsBadRequest()
+    {
+        var request = new UpdateProfileRequest(
+            FullName: "Ahmad Developer",
+            JobTitle: "Senior Frontend Engineer",
+            AvatarColor: "#6366F1",
+            Gender: "Tidak Diketahui"
+        );
+
+        var result = await _controller.UpdateProfile(request);
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+        var json = ToJsonElement(badRequest.Value);
+        Assert.False(json.GetProperty("success").GetBoolean());
+    }
+
+    [Fact]
+    public async Task UpdateProfileDetails_SavesSortedCareerTimelineAndSkills()
+    {
+        var request = new UpdateProfileDetailsRequest(
+            Careers: new List<UserCareerItemRequest>
+            {
+                new("PT Masa Lalu", 2019, 3, 2021, 12, false, "Junior Dev", "Full-time", "Backend"),
+                new("PT Sekarang", 2022, 1, null, null, true, "Lead Engineer", "Tech Lead", "Architecture")
+            },
+            Skills: new List<UserSkillItemRequest>
+            {
+                new("TypeScript", 90),
+                new(".NET Core", 85)
+            }
+        );
+
+        var result = await _controller.UpdateProfileDetails(request);
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var json = ToJsonElement(okResult.Value);
+        Assert.True(json.GetProperty("success").GetBoolean());
+
+        var getResult = await _controller.GetProfile();
+        var profileData = ToJsonElement(Assert.IsType<OkObjectResult>(getResult).Value).GetProperty("data");
+        var careers = profileData.GetProperty("careers");
+        var skills = profileData.GetProperty("skills");
+
+        Assert.Equal(2, careers.GetArrayLength());
+        Assert.Equal("PT Sekarang", careers[0].GetProperty("companyName").GetString());
+        Assert.True(careers[0].GetProperty("isCurrent").GetBoolean());
+        Assert.Equal("PT Masa Lalu", careers[1].GetProperty("companyName").GetString());
+
+        Assert.Equal(2, skills.GetArrayLength());
+        Assert.Equal("TypeScript", skills[0].GetProperty("name").GetString());
+        Assert.Equal(90, skills[0].GetProperty("percentage").GetInt32());
+    }
+
+    [Fact]
+    public async Task UpdateProfileDetails_WhenMoreThanTenSkills_ReturnsBadRequest()
+    {
+        var skills = Enumerable.Range(1, 11)
+            .Select(i => new UserSkillItemRequest($"Skill {i}", 75))
+            .ToList();
+
+        var request = new UpdateProfileDetailsRequest(
+            Careers: new List<UserCareerItemRequest>(),
+            Skills: skills
+        );
+
+        var result = await _controller.UpdateProfileDetails(request);
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+        var json = ToJsonElement(badRequest.Value);
+        Assert.False(json.GetProperty("success").GetBoolean());
+    }
+
+    [Fact]
+    public async Task UpdateProfileDetails_WhenCareerEndBeforeStart_ReturnsBadRequest()
+    {
+        var request = new UpdateProfileDetailsRequest(
+            Careers: new List<UserCareerItemRequest>
+            {
+                new("PT Salah Tanggal", 2023, 6, 2022, 5, false, "Staff", "Full-time")
+            },
+            Skills: new List<UserSkillItemRequest>()
+        );
+
+        var result = await _controller.UpdateProfileDetails(request);
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+        var json = ToJsonElement(badRequest.Value);
+        Assert.False(json.GetProperty("success").GetBoolean());
+    }
+
+    [Fact]
+    public async Task GetPublicProfileById_ReturnsTaskSummaryChartsProjectsLastLoginAndCoversForPeer()
+    {
+        var peerUser = new AppUser
+        {
+            Id = "peer-user-id",
+            FullName = "Rina Product",
+            Email = "rina@wahana.com",
+            JobTitle = "Product Lead",
+            AvatarColor = "#10B981",
+            CompanyId = 1,
+            IsApproved = true,
+            ProfilePictureUrl = "/uploads/users/rina/avatar.png",
+            CoverPictureUrl = "/uploads/users/rina/cover.jpg",
+            LastLoginAt = new DateTimeOffset(2026, 11, 28, 15, 30, 0, TimeSpan.Zero),
+            CreatedAt = DateTimeOffset.UtcNow.AddMonths(-6)
+        };
+        _context.Users.Add(peerUser);
+
+        var project = new Project
+        {
+            Id = 901,
+            Name = "Website Redesign",
+            Color = "#6366F1",
+            CompanyId = 1,
+            Status = Domain.Enums.ProjectStatus.Active
+        };
+        _context.Projects.Add(project);
+
+        _context.Tasks.AddRange(
+            new WorkTask
+            {
+                Id = 9101,
+                Title = "Wireframe Homepage",
+                CompanyId = 1,
+                ProjectId = 901,
+                AssignedToUserId = "peer-user-id",
+                Status = Domain.Enums.TaskStatus.Done,
+                Priority = Domain.Enums.TaskPriority.High,
+                Progress = 100
+            },
+            new WorkTask
+            {
+                Id = 9102,
+                Title = "Design System Tokens",
+                CompanyId = 1,
+                ProjectId = 901,
+                AssignedToUserId = "peer-user-id",
+                Status = Domain.Enums.TaskStatus.InProgress,
+                Priority = Domain.Enums.TaskPriority.Medium,
+                Progress = 60
+            }
+        );
+        await _context.SaveChangesAsync();
+
+        var result = await _controller.GetPublicProfileById("peer-user-id");
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var json = ToJsonElement(okResult.Value);
+        Assert.True(json.GetProperty("success").GetBoolean());
+
+        var data = json.GetProperty("data");
+        Assert.Equal("Rina Product", data.GetProperty("fullName").GetString());
+        Assert.Equal("/uploads/users/rina/avatar.png", data.GetProperty("profilePictureUrl").GetString());
+        Assert.Equal("/uploads/users/rina/cover.jpg", data.GetProperty("coverPictureUrl").GetString());
+        Assert.NotEqual(JsonValueKind.Null, data.GetProperty("lastLoginAt").ValueKind);
+
+        var kpi = data.GetProperty("kpi");
+        Assert.Equal(2, kpi.GetProperty("totalTasks").GetInt32());
+        Assert.Equal(1, kpi.GetProperty("completedTasks").GetInt32());
+        Assert.Equal(1, kpi.GetProperty("inProgressTasks").GetInt32());
+        Assert.Equal(50, kpi.GetProperty("completionRate").GetInt32());
+
+        var projects = data.GetProperty("projects");
+        Assert.Equal(1, projects.GetArrayLength());
+        Assert.Equal("Website Redesign", projects[0].GetProperty("name").GetString());
+
+        var charts = data.GetProperty("charts");
+        Assert.Equal(2, charts.GetProperty("statusDistribution").GetArrayLength());
+        Assert.Equal(1, charts.GetProperty("projectDistribution").GetArrayLength());
+    }
+
     private class FakeTenantService : ICurrentTenantService
     {
         public FakeTenantService(int? companyId, string? companyCode, string? userId, bool isAdmin)

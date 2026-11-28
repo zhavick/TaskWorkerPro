@@ -18,6 +18,9 @@ export interface UserProfileInfo {
   isApproved: boolean;
   roles: string[];
   phoneNumber?: string | null;
+  gender?: string | null;
+  religion?: string | null;
+  hobby?: string | null;
   createdAt?: string;
   enableDms?: boolean;
   enableTicketing?: boolean;

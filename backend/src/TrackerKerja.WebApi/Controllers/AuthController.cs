@@ -177,9 +177,10 @@ public class AuthController : ControllerBase
             });
         }
 
-        // Reset Counter Gagal
+        // Reset Counter Gagal & Catat Last Login
         user.AccessFailedCount = 0;
         user.LockoutEnd = null;
+        user.LastLoginAt = DateTimeOffset.UtcNow;
 
         var isUserRoleAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-admin" || _context.Roles.Any(r => r.Id == ur.RoleId && (r.Name == "Administrator" || r.Name == "Admin" || r.Name == "SuperAdmin"))));
         var isPurgeRole = await _context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-purge-admin" || _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == "DataPurgeAdmin")));
@@ -231,7 +232,13 @@ public class AuthController : ControllerBase
             user.Company?.Name,
             user.Company?.Code,
             user.IsApproved,
-            roles
+            roles,
+            user.PhoneNumber,
+            user.CreatedAt,
+            Gender: user.Gender,
+            Religion: user.Religion,
+            Hobby: user.Hobby,
+            LastLoginAt: user.LastLoginAt
         );
 
         return Ok(new AuthResponse(true, "Login berhasil.", accessToken, profile));
@@ -517,7 +524,11 @@ public class AuthController : ControllerBase
             user.IsApproved,
             roles,
             user.PhoneNumber,
-            user.CreatedAt
+            user.CreatedAt,
+            Gender: user.Gender,
+            Religion: user.Religion,
+            Hobby: user.Hobby,
+            LastLoginAt: user.LastLoginAt
         );
 
         return Ok(new { success = true, data = profile });

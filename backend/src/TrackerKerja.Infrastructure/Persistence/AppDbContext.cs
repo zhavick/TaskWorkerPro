@@ -17,6 +17,8 @@ public class AppDbContext : DbContext
 
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<UserCareer> UserCareers => Set<UserCareer>();
+    public DbSet<UserSkill> UserSkills => Set<UserSkill>();
     public DbSet<AppRole> Roles => Set<AppRole>();
     public DbSet<AppUserRole> UserRoles => Set<AppUserRole>();
     public DbSet<UserRefreshToken> UserRefreshTokens => Set<UserRefreshToken>();
@@ -72,6 +74,18 @@ public class AppDbContext : DbContext
         // 1. Table Names Mapping
         modelBuilder.Entity<Company>().ToTable("companies");
         modelBuilder.Entity<AppUser>().ToTable("asp_net_users");
+        modelBuilder.Entity<UserCareer>().ToTable("user_careers");
+        modelBuilder.Entity<UserCareer>()
+            .HasOne(c => c.User)
+            .WithMany(u => u.Careers)
+            .HasForeignKey(c => c.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<UserSkill>().ToTable("user_skills");
+        modelBuilder.Entity<UserSkill>()
+            .HasOne(s => s.User)
+            .WithMany(u => u.Skills)
+            .HasForeignKey(s => s.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<AppRole>().ToTable("asp_net_roles");
         modelBuilder.Entity<AppUserRole>(entity =>
         {

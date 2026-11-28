@@ -1061,6 +1061,80 @@ public class NewEnterpriseModulesTests : IDisposable
         sumJson2.Should().Contain("\"shortfallCount\":0");
     }
 
+    [Fact]
+    public async Task Documents_ZipUpload_SizeLimit_And_EditDeletePermissions_ShouldFollowRules()
+    {
+        // Configure max upload file size = 1024 bytes on company 1
+        var comp1 = await _context.Companies.FindAsync(1);
+        comp1!.MaxUploadFileSizeBytes = 1024;
+        await _context.SaveChangesAsync();
+
+        var staffController = new DocumentsController(_context, _staffTenantService, _env);
+
+        // 1a. ZIP larger than 1024 bytes -> BadRequest
+        var largeZipBytes = new byte[2048];
+        using var largeStream = new MemoryStream(largeZipBytes);
+        var largeZipFile = new FormFile(largeStream, 0, largeZipBytes.Length, "file", "bundle_besar.zip")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "application/zip"
+        };
+        var oversizedRes = await staffController.UploadDocument(largeZipFile, "Arsip Besar", "Desc", "Umum", 1, null) as BadRequestObjectResult;
+        oversizedRes.Should().NotBeNull();
+        oversizedRes!.StatusCode.Should().Be(400);
+
+        // 1b. ZIP within 1024 bytes uploaded by Staff -> 200 OK
+        var smallZipBytes = new byte[512];
+        using var smallStream = new MemoryStream(smallZipBytes);
+        var smallZipFile = new FormFile(smallStream, 0, smallZipBytes.Length, "file", "arsip_ok.zip")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "application/zip"
+        };
+        var okZipRes = await staffController.UploadDocument(smallZipFile, "Arsip Valid ZIP", "Awal", "Umum", 1, null) as OkObjectResult;
+        okZipRes.Should().NotBeNull();
+        okZipRes!.StatusCode.Should().Be(200);
+
+        var uploadedDoc = await _context.Documents.FirstOrDefaultAsync(d => d.Title == "Arsip Valid ZIP");
+        uploadedDoc.Should().NotBeNull();
+        uploadedDoc!.ContentType.Should().Be("application/zip");
+        uploadedDoc.UploadedByUserId.Should().Be("usr-staff");
+
+        // 2a. Uploader (Staff) CAN edit their own uploaded document
+        var editByUploaderRes = await staffController.UpdateDocumentWithFile(
+            uploadedDoc.Id, null, "Arsip ZIP Diedit Uploader", "Revisi 1", "SOP", null) as OkObjectResult;
+        editByUploaderRes.Should().NotBeNull();
+        editByUploaderRes!.StatusCode.Should().Be(200);
+
+        // 2b. Another Staff (NOT uploader, NOT PM/Admin) CANNOT edit or delete
+        var otherStaffTenant = new FakeTenantService(1, "WCH", "usr-other-staff", false, false);
+        var otherStaffController = new DocumentsController(_context, otherStaffTenant, _env);
+        var editByOtherStaff = await otherStaffController.UpdateDocument(
+            uploadedDoc.Id, new UpdateDocumentRequest("Hack Title", null, "Umum", null)) as ObjectResult;
+        editByOtherStaff!.StatusCode.Should().Be(403);
+        var deleteByOtherStaff = await otherStaffController.DeleteDocument(uploadedDoc.Id) as ObjectResult;
+        deleteByOtherStaff!.StatusCode.Should().Be(403);
+
+        // 2c. Original Staff uploader CANNOT delete (only PM through Admin can delete)
+        var deleteByUploaderStaff = await staffController.DeleteDocument(uploadedDoc.Id) as ObjectResult;
+        deleteByUploaderStaff!.StatusCode.Should().Be(403);
+
+        // 2d. Project Manager CAN edit AND delete
+        var pmController = new DocumentsController(_context, _pmTenantService, _env);
+        var editByPm = await pmController.UpdateDocument(
+            uploadedDoc.Id, new UpdateDocumentRequest("Arsip ZIP Diedit PM", "Final", "Laporan", null)) as OkObjectResult;
+        editByPm.Should().NotBeNull();
+        editByPm!.StatusCode.Should().Be(200);
+
+        var deleteByPm = await pmController.DeleteDocument(uploadedDoc.Id) as OkObjectResult;
+        deleteByPm.Should().NotBeNull();
+        deleteByPm!.StatusCode.Should().Be(200);
+
+        // Restore default limit
+        comp1.MaxUploadFileSizeBytes = 50 * 1024 * 1024;
+        await _context.SaveChangesAsync();
+    }
+
     // Helper fake classes
     private class FakeTenantService : ICurrentTenantService
     {

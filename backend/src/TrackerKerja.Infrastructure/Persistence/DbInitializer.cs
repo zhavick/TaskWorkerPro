@@ -33,6 +33,10 @@ public static class DbInitializer
                             ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
                             ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS resigned_at TIMESTAMPTZ;
                             ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS resignation_reason VARCHAR(500);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS gender VARCHAR(30);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS religion VARCHAR(50);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS hobby VARCHAR(500);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
                         END IF;
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'tasks') THEN 
@@ -216,6 +220,33 @@ public static class DbInitializer
                     );
                     CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
                     CREATE INDEX IF NOT EXISTS ix_master_item_categories_name ON master_item_categories(name);
+
+                    CREATE TABLE IF NOT EXISTS user_careers (
+                        id SERIAL PRIMARY KEY,
+                        user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                        company_name VARCHAR(200) NOT NULL,
+                        start_year INTEGER NOT NULL,
+                        start_month INTEGER NOT NULL,
+                        end_year INTEGER,
+                        end_month INTEGER,
+                        is_current BOOLEAN NOT NULL DEFAULT FALSE,
+                        job_title VARCHAR(150) NOT NULL,
+                        position VARCHAR(150) NOT NULL DEFAULT '',
+                        description TEXT,
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);
+
+                    CREATE TABLE IF NOT EXISTS user_skills (
+                        id SERIAL PRIMARY KEY,
+                        user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                        name VARCHAR(120) NOT NULL,
+                        percentage INTEGER NOT NULL DEFAULT 0,
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_user_skills_user_id ON user_skills(user_id);
                 ");
             }
             catch

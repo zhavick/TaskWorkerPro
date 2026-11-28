@@ -15,12 +15,17 @@ import {
   Sparkles,
   CheckCircle2,
   Lock,
+  Briefcase,
+  ExternalLink,
+  Clock,
 } from "lucide-react";
 import {
   getCoverBackgroundStyle,
   getCoverGradientClass,
   getInitials,
   resolveCoverPreset,
+  type UserCareerItem,
+  type UserSkillItem,
 } from "./profile-constants";
 
 export interface UserProfileResponse {
@@ -37,7 +42,13 @@ export interface UserProfileResponse {
   isApproved: boolean;
   roles: string[];
   phoneNumber?: string | null;
+  gender?: string | null;
+  religion?: string | null;
+  hobby?: string | null;
+  careers?: UserCareerItem[];
+  skills?: UserSkillItem[];
   createdAt?: string | null;
+  lastLoginAt?: string | null;
 }
 
 const TABS = [
@@ -45,7 +56,13 @@ const TABS = [
     href: "/profile/account",
     title: "Data Diri & Akun",
     icon: User,
-    description: "Kelola profil, avatar, dan banner cover",
+    description: "Kelola profil, data pribadi, avatar, dan banner cover",
+  },
+  {
+    href: "/profile/career",
+    title: "Karir & Skill",
+    icon: Briefcase,
+    description: "Timeline karir pekerjaan dan keahlian maksimal 10 skill",
   },
   {
     href: "/profile/security",
@@ -86,6 +103,14 @@ export default function ProfileLayout({ children }: { children: React.ReactNode 
       })
     : "Oktober 2026";
 
+  const isDetailProfileRoute =
+    pathname.startsWith("/profile/") &&
+    !TABS.some((tab) => pathname === tab.href || pathname.startsWith(`${tab.href}/`));
+
+  if (isDetailProfileRoute) {
+    return <>{children}</>;
+  }
+
   return (
     <div className="mt-4 space-y-6">
       {/* Breadcrumbs Header */}
@@ -115,16 +140,25 @@ export default function ProfileLayout({ children }: { children: React.ReactNode 
       <div className="px-2 lg:px-6 space-y-6">
         {/* Ultra-Wide Panoramic Banner Hero Card */}
         <div className="rounded-2xl border border-card-border bg-card-surface-area overflow-hidden shadow-sm">
-          {/* Panoramic Cover */}
+          {/* Panoramic Cover (Diperbesar) */}
           <div
             style={coverBgStyle}
-            className={`w-full h-44 sm:h-52 md:h-60 relative bg-gradient-to-r ${coverGradient} transition-all duration-500 flex items-end p-4 sm:p-6 overflow-hidden`}
+            className={`w-full h-64 sm:h-72 md:h-80 lg:h-96 relative bg-gradient-to-r ${coverGradient} transition-all duration-500 flex items-end p-4 sm:p-6 overflow-hidden`}
           >
             {/* Ambient Lighting Gradient */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
 
-            {/* Top Right Cover Tag */}
+            {/* Top Right Cover Tag & Public Profile Shortcut */}
             <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
+              {profile?.id && (
+                <Link
+                  href={`/profile/${profile.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white/90 hover:bg-white px-3 py-1 text-xs font-semibold text-gray-900 shadow-sm backdrop-blur-md transition"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>Lihat Profil Publik</span>
+                </Link>
+              )}
               <span className="inline-flex items-center gap-1.5 rounded-full bg-black/45 backdrop-blur-md px-3 py-1 text-xs font-medium text-white/95 border border-white/20 shadow-sm">
                 <Sparkles className="h-3.5 w-3.5 text-amber-400" />
                 {activePreset ? `Panoramic: ${activePreset.category}` : "Panoramic Cover"}
@@ -200,6 +234,21 @@ export default function ProfileLayout({ children }: { children: React.ReactNode 
                   <Calendar className="h-3.5 w-3.5" />
                   Bergabung {formattedDate}
                 </span>
+
+                {/* Last Login Badge */}
+                {profile?.lastLoginAt && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-2.5 py-1 font-medium text-sky-700 border border-sky-200/80 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60">
+                    <Clock className="h-3.5 w-3.5" />
+                    Login Terakhir:{" "}
+                    {new Date(profile.lastLoginAt).toLocaleString("id-ID", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                )}
               </div>
             </div>
 

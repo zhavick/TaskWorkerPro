@@ -422,8 +422,23 @@ public class TimesheetsController : ControllerBase
             return BadRequest(new { success = false, message = "ID perusahaan tidak valid." });
         }
 
-        var result = await _autoGenService.GenerateTimesheetsAsync(request, targetCompanyId.Value, cancellationToken);
-        return Ok(result);
+        try
+        {
+            var result = await _autoGenService.GenerateTimesheetsAsync(request, targetCompanyId.Value, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new
+            {
+                success = false,
+                message = $"Gagal memproses generate timesheet otomatis: {ex.InnerException?.Message ?? ex.Message}"
+            });
+        }
     }
 
     private async Task SyncAttendanceForSessionAsync(string userId, DateTimeOffset sessionTime)

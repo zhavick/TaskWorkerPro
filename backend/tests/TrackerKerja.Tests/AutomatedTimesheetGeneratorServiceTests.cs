@@ -628,4 +628,93 @@ public class AutomatedTimesheetGeneratorServiceTests
         attendance.Notes.Should().Contain("8 Jam");
         attendance.Notes.Should().Contain("Implementasi Fitur Rekonsiliasi Otomatis");
     }
+
+    [Fact]
+    public async Task GenerateTimesheets_SameDueDateMultipleTasks_AndOverlappingDueDates_ShouldSplitTo8HoursPerDay_AndOverwriteRepeatedly()
+    {
+        // Aturan 2: 2 task dengan tanggal start & due date yang sama (2026-09-03) -> masing-masing 4 jam (total 8 jam)
+        // Aturan 3: task3 (2026-09-03 s/d 2026-09-04) beririsan dengan keduanya pada 2026-09-03 (3 task = 8 jam)
+        //           dan pada 2026-09-04 beririsan dengan task4 (2026-09-04 s/d 2026-09-07) -> 2 task = masing-masing 4 jam (total 8 jam)
+        //           sedangkan 2026-09-07 hanya task4 -> full 8 jam (Aturan 1)
+        var t1 = new WorkTask
+        {
+            Id = 991,
+            Title = "Task Sama A",
+            CompanyId = 10,
+            ProjectId = 1,
+            AssignedToUserId = "syafix",
+            Priority = TaskPriority.High,
+            StartDate = new DateTimeOffset(2026, 9, 3, 8, 0, 0, TimeSpan.FromHours(7)),
+            DueDate = new DateTimeOffset(2026, 9, 3, 17, 0, 0, TimeSpan.FromHours(7))
+        };
+        var t2 = new WorkTask
+        {
+            Id = 992,
+            Title = "Task Sama B",
+            CompanyId = 10,
+            ProjectId = 1,
+            AssignedToUserId = "syafix",
+            Priority = TaskPriority.Medium,
+            StartDate = new DateTimeOffset(2026, 9, 3, 8, 0, 0, TimeSpan.FromHours(7)),
+            DueDate = new DateTimeOffset(2026, 9, 3, 17, 0, 0, TimeSpan.FromHours(7))
+        };
+        var t3 = new WorkTask
+        {
+            Id = 993,
+            Title = "Task Irisan C",
+            CompanyId = 10,
+            ProjectId = 1,
+            AssignedToUserId = "syafix",
+            Priority = TaskPriority.Low,
+            StartDate = new DateTimeOffset(2026, 9, 3, 8, 0, 0, TimeSpan.FromHours(7)),
+            DueDate = new DateTimeOffset(2026, 9, 4, 17, 0, 0, TimeSpan.FromHours(7))
+        };
+        var t4 = new WorkTask
+        {
+            Id = 994,
+            Title = "Task Lanjut D",
+            CompanyId = 10,
+            ProjectId = 1,
+            AssignedToUserId = "syafix",
+            Priority = TaskPriority.Medium,
+            StartDate = new DateTimeOffset(2026, 9, 4, 8, 0, 0, TimeSpan.FromHours(7)),
+            DueDate = new DateTimeOffset(2026, 9, 7, 17, 0, 0, TimeSpan.FromHours(7))
+        };
+        _context.Tasks.AddRange(t1, t2, t3, t4);
+        await _context.SaveChangesAsync();
+
+        var request = new AutoGenerateTimesheetRequest(10, 1, "syafix", "Overwrite");
+
+        // Jalankan Overwrite 2x berturut-turut untuk memastikan tidak error/bentrok di ChangeTracker
+        var res1 = await _service.GenerateTimesheetsAsync(request, 10);
+        res1.Success.Should().BeTrue();
+        var res2 = await _service.GenerateTimesheetsAsync(request, 10);
+        res2.Success.Should().BeTrue();
+        res2.TotalHoursGenerated.Should().Be(24.0); // 3 hari kerja x 8 jam
+
+        var tz = TimeSpan.FromHours(7);
+        var sessions = await _context.Sessions.Where(s => s.UserId == "syafix").ToListAsync();
+
+        // 2026-09-03: 3 task (t1, t2, t3) dibagi rata hingga 28800 detik (8 jam)
+        var sep3 = sessions.Where(s => DateOnly.FromDateTime(s.StartTime.ToOffset(tz).DateTime) == new DateOnly(2026, 9, 3)).ToList();
+        sep3.Should().HaveCount(3);
+        sep3.Sum(s => s.Duration).Should().Be(28800);
+
+        // 2026-09-04: 2 task beririsan (t3, t4) -> masing-masing 14400 detik (4 jam), total 8 jam
+        var sep4 = sessions.Where(s => DateOnly.FromDateTime(s.StartTime.ToOffset(tz).DateTime) == new DateOnly(2026, 9, 4)).ToList();
+        sep4.Should().HaveCount(2);
+        sep4.Sum(s => s.Duration).Should().Be(28800);
+        sep4.All(s => s.Duration == 14400).Should().BeTrue();
+
+        // 2026-09-07: hanya 1 task (t4) -> full 28800 detik (8 jam)
+        var sep7 = sessions.Where(s => DateOnly.FromDateTime(s.StartTime.ToOffset(tz).DateTime) == new DateOnly(2026, 9, 7)).ToList();
+        sep7.Should().HaveCount(1);
+        sep7[0].TaskId.Should().Be(994);
+        sep7[0].Duration.Should().Be(28800);
+
+        // Pastikan absensi tersimpan 3 hari masing-masing 8.0 jam setelah Overwrite kedua
+        var attendances = await _context.Attendances.Where(a => a.UserId == "syafix").ToListAsync();
+        attendances.Should().HaveCount(3);
+        attendances.All(a => Math.Abs(a.TotalHours - 8.0) < 0.001).Should().BeTrue();
+    }
 }

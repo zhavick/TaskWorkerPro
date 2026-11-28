@@ -557,14 +557,16 @@ export default function TimesheetsPage() {
             Ekspor Excel Resmi (.xlsx)
           </Button>
 
-          <Button
-            onClick={() => setAutoGenModalOpen(true)}
-            variant="outline"
-            className="gap-2 border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/30 dark:text-emerald-400 dark:hover:bg-emerald-950/40 font-semibold text-xs"
-          >
-            <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            Generate Otomatis 8 Jam
-          </Button>
+          {isAdmin && (
+            <Button
+              onClick={() => setAutoGenModalOpen(true)}
+              variant="outline"
+              className="gap-2 border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/30 dark:text-emerald-400 dark:hover:bg-emerald-950/40 font-semibold text-xs"
+            >
+              <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              Generate Otomatis 8 Jam
+            </Button>
+          )}
 
           <Button
             onClick={() => {

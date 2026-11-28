@@ -1,5 +1,46 @@
 namespace TrackerKerja.Application.DTOs;
 
+public record UserCareerDto(
+    int Id,
+    string CompanyName,
+    int StartYear,
+    int StartMonth,
+    int? EndYear,
+    int? EndMonth,
+    bool IsCurrent,
+    string JobTitle,
+    string Position,
+    string? Description = null
+);
+
+public record UserCareerItemRequest(
+    string CompanyName,
+    int StartYear,
+    int StartMonth,
+    int? EndYear,
+    int? EndMonth,
+    bool IsCurrent,
+    string JobTitle,
+    string Position,
+    string? Description = null
+);
+
+public record UserSkillDto(
+    int Id,
+    string Name,
+    int Percentage
+);
+
+public record UserSkillItemRequest(
+    string Name,
+    int Percentage
+);
+
+public record UpdateProfileDetailsRequest(
+    List<UserCareerItemRequest> Careers,
+    List<UserSkillItemRequest> Skills
+);
+
 public record UserProfileDto(
     string Id,
     string FullName,
@@ -19,7 +60,13 @@ public record UserProfileDto(
     bool EnableTicketing = true,
     bool EnableInvoicing = true,
     bool EnableGamification = true,
-    int ConsecutiveTaskDays = 0
+    int ConsecutiveTaskDays = 0,
+    string? Gender = null,
+    string? Religion = null,
+    string? Hobby = null,
+    List<UserCareerDto>? Careers = null,
+    List<UserSkillDto>? Skills = null,
+    DateTimeOffset? LastLoginAt = null
 );
 
 public record MemberListItemDto(
@@ -81,7 +128,10 @@ public record UpdateMemberRequest(
     int? CompanyId = null,
     string? Email = null,
     string? Role = null,
-    bool? CanPurgeData = null
+    bool? CanPurgeData = null,
+    string? Gender = null,
+    string? Religion = null,
+    string? Hobby = null
 );
 
 public record BulkChangeCompanyRequest(
@@ -123,7 +173,10 @@ public record UpdateProfileRequest(
     string AvatarColor,
     string? PhoneNumber = null,
     string? ProfilePictureUrl = null,
-    string? CoverPictureUrl = null
+    string? CoverPictureUrl = null,
+    string? Gender = null,
+    string? Religion = null,
+    string? Hobby = null
 );
 
 public record ChangePasswordRequest(

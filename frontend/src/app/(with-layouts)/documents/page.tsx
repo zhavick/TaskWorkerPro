@@ -31,12 +31,14 @@ import {
   ZoomOut,
   AlertCircle,
   RefreshCw,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/tailgrids/core/dialog";
 import { toast } from "sonner";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { MarkdownPreview } from "@/components/common/markdown-preview";
 
 const CATEGORIES = [
   "Semua",
@@ -57,7 +59,7 @@ function formatBytes(bytes: number, decimals = 1): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + " " + sizes[i];
 }
 
-export type PreviewType = "image" | "pdf" | "text" | "unsupported";
+export type PreviewType = "image" | "pdf" | "markdown" | "text" | "office" | "zip" | "unsupported";
 
 export function getPreviewType(fileName: string, contentType = ""): PreviewType {
   const ext = fileName.split(".").pop()?.toLowerCase() || "";
@@ -67,13 +69,32 @@ export function getPreviewType(fileName: string, contentType = ""): PreviewType 
     return "pdf";
   }
 
+  if (ext === "md" || ext === "markdown" || ct.includes("markdown")) {
+    return "markdown";
+  }
+
+  const officeExts = ["doc", "docx", "xls", "xlsx", "ppt", "pptx"];
+  if (
+    officeExts.includes(ext) ||
+    ct.includes("msword") ||
+    ct.includes("officedocument") ||
+    ct.includes("ms-excel") ||
+    ct.includes("ms-powerpoint")
+  ) {
+    return "office";
+  }
+
+  if (ext === "zip" || ct.includes("zip")) {
+    return "zip";
+  }
+
   const imageExts = ["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp", "ico", "avif"];
   if (imageExts.includes(ext) || ct.startsWith("image/")) {
     return "image";
   }
 
   const textExts = [
-    "txt", "md", "markdown", "csv", "json", "xml", "log", "sql", "yaml", "yml",
+    "txt", "csv", "json", "xml", "log", "sql", "yaml", "yml",
     "ini", "conf", "env", "sh", "bat", "ps1", "js", "jsx", "ts", "tsx", "html", "css"
   ];
   if (textExts.includes(ext) || ct.startsWith("text/") || ct.includes("json") || ct.includes("xml")) {
@@ -96,8 +117,20 @@ function getFileIcon(fileName: string, contentType: string) {
   if (type === "text") {
     return <FileCode className="h-6 w-6 text-emerald-500" />;
   }
+  if (type === "markdown") {
+    return <FileText className="h-6 w-6 text-sky-500" />;
+  }
+  if (type === "zip") {
+    return <FolderArchive className="h-6 w-6 text-amber-500" />;
+  }
   if (["xls", "xlsx"].includes(ext) || contentType.includes("sheet") || contentType.includes("excel")) {
     return <FileSpreadsheet className="h-6 w-6 text-teal-500" />;
+  }
+  if (["doc", "docx"].includes(ext) || contentType.includes("word")) {
+    return <FileText className="h-6 w-6 text-blue-600" />;
+  }
+  if (["ppt", "pptx"].includes(ext) || contentType.includes("presentation") || contentType.includes("powerpoint")) {
+    return <File className="h-6 w-6 text-orange-500" />;
   }
   return <File className="h-6 w-6 text-indigo-500" />;
 }
@@ -128,6 +161,30 @@ function getPreviewBadge(fileName: string, contentType = "") {
       </span>
     );
   }
+  if (type === "markdown") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-600 dark:bg-sky-950/40 dark:text-sky-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
+        Markdown
+      </span>
+    );
+  }
+  if (type === "office") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+        MS Office
+      </span>
+    );
+  }
+  if (type === "zip") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+        ZIP
+      </span>
+    );
+  }
   return null;
 }
 
@@ -149,6 +206,7 @@ export default function DocumentsPage() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [copiedText, setCopiedText] = useState(false);
   const [imageZoom, setImageZoom] = useState(false);
+  const [markdownSourceView, setMarkdownSourceView] = useState(false);
 
   // Upload Modal State
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -159,6 +217,16 @@ export default function DocumentsPage() {
   const [docProjectId, setDocProjectId] = useState<string>("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Edit Modal State
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<any | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editCategory, setEditCategory] = useState("SOP");
+  const [editProjectId, setEditProjectId] = useState<string>("");
+  const [editFile, setEditFile] = useState<File | null>(null);
+  const editFileInputRef = useRef<HTMLInputElement>(null);
 
   // 1. Fetch Documents
   const { data: documents = [], isLoading } = useQuery<any[]>({
@@ -193,11 +261,33 @@ export default function DocumentsPage() {
     },
   });
 
-  // Filtered Projects for Upload Modal
+  // Filtered Projects for Upload & Edit Modals
   const availableProjectsForUpload = useMemo(() => {
     if (!docCompanyId) return [];
     return projects.filter((p) => String(p.companyId) === String(docCompanyId));
   }, [projects, docCompanyId]);
+
+  const availableProjectsForEdit = useMemo(() => {
+    if (!editingDoc?.companyId) return [];
+    return projects.filter((p) => String(p.companyId) === String(editingDoc.companyId));
+  }, [projects, editingDoc]);
+
+  const getMaxUploadBytesForCompany = (compId?: string | number | null) => {
+    const comp = companies.find((c) => String(c.id) === String(compId));
+    return comp?.maxUploadFileSizeBytes && comp.maxUploadFileSizeBytes > 0
+      ? Number(comp.maxUploadFileSizeBytes)
+      : 50 * 1024 * 1024;
+  };
+
+  const uploadMaxFileBytes = useMemo(
+    () => getMaxUploadBytesForCompany(docCompanyId),
+    [companies, docCompanyId]
+  );
+
+  const editMaxFileBytes = useMemo(
+    () => getMaxUploadBytesForCompany(editingDoc?.companyId),
+    [companies, editingDoc]
+  );
 
   const handleOpenUploadModal = () => {
     setDocTitle("");
@@ -210,11 +300,26 @@ export default function DocumentsPage() {
     setUploadModalOpen(true);
   };
 
+  const handleOpenEditModal = (doc: any) => {
+    setEditingDoc(doc);
+    setEditTitle(doc.title || "");
+    setEditDescription(doc.description || "");
+    setEditCategory(doc.category || "Umum");
+    setEditProjectId(doc.projectId ? String(doc.projectId) : "");
+    setEditFile(null);
+    setEditModalOpen(true);
+  };
+
   // 4. Upload Document Mutation
   const uploadMutation = useMutation({
     mutationFn: async () => {
       if (!selectedFile) throw new Error("Pilih berkas file terlebih dahulu.");
       if (!docCompanyId) throw new Error("Perusahaan wajib dipilih.");
+      if (selectedFile.size > uploadMaxFileBytes) {
+        throw new Error(
+          `Ukuran berkas (${formatBytes(selectedFile.size)}) melebihi batas maksimum (${formatBytes(uploadMaxFileBytes)}) yang diwajibkan.`
+        );
+      }
 
       const formData = new FormData();
       formData.append("file", selectedFile);
@@ -237,6 +342,43 @@ export default function DocumentsPage() {
       queryClient.invalidateQueries({ queryKey: ["documentsList"] });
     },
     onError: (err: any) => toast.error(err.response?.data?.message || err.message || "Gagal mengunggah berkas"),
+  });
+
+  // 4b. Edit Document Mutation (Uploader / PM - Admin)
+  const updateDocumentMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingDoc) throw new Error("Dokumen tidak ditemukan.");
+      if (!editTitle.trim()) throw new Error("Judul dokumen wajib diisi.");
+      if (editFile && editFile.size > editMaxFileBytes) {
+        throw new Error(
+          `Ukuran berkas (${formatBytes(editFile.size)}) melebihi batas maksimum (${formatBytes(editMaxFileBytes)}) yang diwajibkan.`
+        );
+      }
+
+      const formData = new FormData();
+      if (editFile) {
+        formData.append("file", editFile);
+      }
+      formData.append("title", editTitle.trim());
+      formData.append("description", editDescription.trim());
+      formData.append("category", editCategory);
+      if (editProjectId) {
+        formData.append("projectId", editProjectId);
+      }
+
+      const res = await apiClient.put(`/documents/${editingDoc.id}/upload`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return res.data;
+    },
+    onSuccess: () => {
+      toast.success("Dokumen berhasil diperbarui!");
+      setEditModalOpen(false);
+      setEditingDoc(null);
+      setEditFile(null);
+      queryClient.invalidateQueries({ queryKey: ["documentsList"] });
+    },
+    onError: (err: any) => toast.error(err.response?.data?.message || err.message || "Gagal memperbarui dokumen"),
   });
 
   // 5. Delete Document Mutation
@@ -282,10 +424,17 @@ export default function DocumentsPage() {
     setPreviewText("");
     setPreviewError(null);
     setImageZoom(false);
+    setMarkdownSourceView(false);
     setPreviewLoading(true);
     setPreviewModalOpen(true);
 
     const type = getPreviewType(doc.fileName, doc.contentType);
+
+    // Dokumen MS Office, ZIP, dan format non-preview tidak perlu memuat pratinjau; langsung tampilkan tombol unduh
+    if (type === "office" || type === "zip" || type === "unsupported") {
+      setPreviewLoading(false);
+      return;
+    }
 
     try {
       const response = await apiClient.get(`/documents/${doc.id}/preview`, {
@@ -295,7 +444,7 @@ export default function DocumentsPage() {
       const mimeType = doc.contentType || (type === "pdf" ? "application/pdf" : "application/octet-stream");
       const blob = new Blob([response.data], { type: mimeType });
 
-      if (type === "text") {
+      if (type === "text" || type === "markdown") {
         const text = await blob.text();
         setPreviewText(text);
       }
@@ -466,11 +615,10 @@ export default function DocumentsPage() {
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                selectedCategory === cat
-                  ? "bg-indigo-600 text-white shadow-xs"
-                  : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300"
-              }`}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${selectedCategory === cat
+                ? "bg-indigo-600 text-white shadow-xs"
+                : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300"
+                }`}
             >
               {cat}
             </button>
@@ -577,6 +725,18 @@ export default function DocumentsPage() {
                   <Button
                     size="sm"
                     variant="outline"
+                    onClick={() => handleOpenEditModal(doc)}
+                    className="text-xs text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/30"
+                    title="Edit Dokumen"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+
+                {(isAdmin || isProjectManager) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
                     onClick={() => {
                       if (confirm(`Yakin ingin menghapus dokumen "${doc.title}"?`)) {
                         deleteMutation.mutate(doc.id);
@@ -641,7 +801,7 @@ export default function DocumentsPage() {
                       Klik untuk memilih berkas
                     </p>
                     <p className="text-[10px] text-gray-400 mt-0.5">
-                      Bebas semua format berkas (PDF, Gambar, Teks/Kode, Dokumen Kantor, ZIP, dsb. Maks. 50MB)
+                      Format didukung: PDF, Gambar, MS Office, Teks/Kode, Arsip <strong>ZIP</strong> (Maks. <strong>{formatBytes(uploadMaxFileBytes)}</strong>)
                     </p>
                   </div>
                 )}
@@ -652,6 +812,13 @@ export default function DocumentsPage() {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) {
+                      if (f.size > uploadMaxFileBytes) {
+                        toast.error(
+                          `Ukuran berkas (${formatBytes(f.size)}) melebihi batas maksimum (${formatBytes(uploadMaxFileBytes)}) yang diwajibkan.`
+                        );
+                        e.target.value = "";
+                        return;
+                      }
                       setSelectedFile(f);
                       if (!docTitle) setDocTitle(f.name.replace(/\.[^/.]+$/, ""));
                     }
@@ -763,6 +930,159 @@ export default function DocumentsPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Modal Edit Dokumen */}
+      <Dialog
+        open={editModalOpen}
+        onOpenChange={(open) => {
+          setEditModalOpen(open);
+          if (!open) {
+            setEditingDoc(null);
+            setEditFile(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-md bg-white p-6 shadow-2xl dark:bg-gray-900">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <Pencil className="h-5 w-5 text-amber-600" />
+              Edit Dokumen Repositori
+            </DialogTitle>
+          </DialogHeader>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateDocumentMutation.mutate();
+            }}
+            className="mt-4 space-y-3.5"
+          >
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Ganti Berkas File (Opsional — mendukung ZIP, PDF, Office, Gambar)
+              </label>
+              <div
+                onClick={() => editFileInputRef.current?.click()}
+                className="mt-1 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 p-4 text-center cursor-pointer hover:border-amber-500 hover:bg-amber-50/20 dark:border-gray-700 dark:hover:border-amber-500"
+              >
+                <Upload className="h-6 w-6 text-gray-400 mb-1.5" />
+                {editFile ? (
+                  <div>
+                    <p className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                      {editFile.name}
+                    </p>
+                    <span className="text-[10px] text-gray-400 font-mono">
+                      {formatBytes(editFile.size)}
+                    </span>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                      Berkas saat ini: <span className="font-mono">{editingDoc?.fileName}</span>
+                    </p>
+                    <p className="text-[10px] text-gray-400 mt-0.5">
+                      Klik untuk mengganti file (Maks. <strong>{formatBytes(editMaxFileBytes)}</strong>)
+                    </p>
+                  </div>
+                )}
+                <input
+                  ref={editFileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      if (f.size > editMaxFileBytes) {
+                        toast.error(
+                          `Ukuran berkas (${formatBytes(f.size)}) melebihi batas maksimum (${formatBytes(editMaxFileBytes)}) yang diwajibkan.`
+                        );
+                        e.target.value = "";
+                        return;
+                      }
+                      setEditFile(f);
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Judul Dokumen *
+              </label>
+              <Input
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="mt-1 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Kategori
+                </label>
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-gray-200 bg-transparent p-2 text-xs text-gray-900 dark:border-gray-800 dark:bg-gray-900 dark:text-white"
+                >
+                  <option value="SOP">SOP & Prosedur</option>
+                  <option value="Kontrak">Kontrak Klien</option>
+                  <option value="Laporan">Laporan Proyek</option>
+                  <option value="Desain">Desain & Aset</option>
+                  <option value="Legal">Legal Korporat</option>
+                  <option value="Umum">Umum / Lainnya</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Proyek Terkait
+                </label>
+                <select
+                  value={editProjectId}
+                  onChange={(e) => setEditProjectId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-gray-200 bg-transparent p-2 text-xs text-gray-900 dark:border-gray-800 dark:bg-gray-900 dark:text-white"
+                >
+                  <option value="">-- Tanpa Proyek --</option>
+                  {availableProjectsForEdit.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Deskripsi Singkat (Opsional)
+              </label>
+              <textarea
+                rows={2}
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-gray-200 bg-transparent p-2 text-xs text-gray-900 dark:border-gray-800 dark:text-white"
+              />
+            </div>
+
+            <div className="mt-4 flex justify-end gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+              <Button type="button" variant="outline" onClick={() => setEditModalOpen(false)}>
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={updateDocumentMutation.isPending || !editTitle.trim()}
+                className="bg-amber-600 text-white hover:bg-amber-700"
+              >
+                {updateDocumentMutation.isPending ? "Menyimpan..." : "Simpan Perubahan"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {/* Modal Pratinjau Dokumen Popup */}
       <Dialog
         open={previewModalOpen}
@@ -805,28 +1125,52 @@ export default function DocumentsPage() {
 
                 {/* Preview Toolbar Actions */}
                 <div className="flex items-center gap-2 shrink-0">
-                  {getPreviewType(previewDoc.fileName, previewDoc.contentType) === "text" && (
+                  {getPreviewType(previewDoc.fileName, previewDoc.contentType) === "markdown" && (
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={handleCopyText}
+                      onClick={() => setMarkdownSourceView((prev) => !prev)}
                       disabled={previewLoading || !previewText}
                       className="gap-1.5 text-xs font-medium"
-                      title="Salin isi teks ke clipboard"
+                      title={markdownSourceView ? "Tampilkan hasil render Markdown" : "Lihat teks sumber Markdown"}
                     >
-                      {copiedText ? (
+                      {markdownSourceView ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-emerald-500" />
-                          <span className="text-emerald-600 dark:text-emerald-400">Tersalin</span>
+                          <Eye className="h-3.5 w-3.5 text-sky-600" />
+                          <span className="hidden sm:inline">Preview Markdown</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3.5 w-3.5" />
-                          <span className="hidden sm:inline">Salin Teks</span>
+                          <FileCode className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Lihat Sumber</span>
                         </>
                       )}
                     </Button>
                   )}
+
+                  {(getPreviewType(previewDoc.fileName, previewDoc.contentType) === "text" ||
+                    getPreviewType(previewDoc.fileName, previewDoc.contentType) === "markdown") && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleCopyText}
+                        disabled={previewLoading || !previewText}
+                        className="gap-1.5 text-xs font-medium"
+                        title="Salin isi teks ke clipboard"
+                      >
+                        {copiedText ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                            <span className="text-emerald-600 dark:text-emerald-400">Tersalin</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Salin Teks</span>
+                          </>
+                        )}
+                      </Button>
+                    )}
 
                   {getPreviewType(previewDoc.fileName, previewDoc.contentType) === "image" && (
                     <Button
@@ -918,14 +1262,38 @@ export default function DocumentsPage() {
                         <img
                           src={previewUrl}
                           alt={previewDoc.title}
-                          className={`rounded-lg transition-all duration-200 shadow-md ${
-                            imageZoom
-                              ? "max-w-none cursor-zoom-out"
-                              : "max-h-full max-w-full object-contain cursor-zoom-in"
-                          }`}
+                          className={`rounded-lg transition-all duration-200 shadow-md ${imageZoom
+                            ? "max-w-none cursor-zoom-out"
+                            : "max-h-full max-w-full object-contain cursor-zoom-in"
+                            }`}
                           onClick={() => setImageZoom(!imageZoom)}
                         />
                       </div>
+                    )}
+
+                    {/* Markdown Viewer */}
+                    {getPreviewType(previewDoc.fileName, previewDoc.contentType) === "markdown" && (
+                      markdownSourceView ? (
+                        <div className="w-full h-full flex flex-col bg-gray-950 text-gray-100 overflow-hidden">
+                          <div className="flex items-center justify-between px-4 py-2 bg-gray-900/90 border-b border-gray-800 text-[11px] text-gray-400 font-mono">
+                            <span>
+                              {previewText.split("\n").length} baris • {previewText.length} karakter
+                            </span>
+                            <span className="text-sky-400 font-semibold">Markdown Source</span>
+                          </div>
+                          <div className="flex-1 overflow-auto p-4">
+                            <pre className="font-mono text-xs leading-relaxed text-sky-300 select-text whitespace-pre-wrap">
+                              <code>{previewText}</code>
+                            </pre>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="w-full h-full overflow-auto bg-white dark:bg-gray-900 p-6 sm:p-8">
+                          <div className="mx-auto max-w-4xl">
+                            <MarkdownPreview content={previewText} />
+                          </div>
+                        </div>
+                      )
                     )}
 
                     {/* Text / Code Viewer */}
@@ -945,30 +1313,47 @@ export default function DocumentsPage() {
                       </div>
                     )}
 
-                    {/* Unsupported Binary Format */}
-                    {getPreviewType(previewDoc.fileName, previewDoc.contentType) === "unsupported" && (
-                      <div className="flex flex-col items-center justify-center p-8 text-center max-w-lg">
-                        <div className="h-16 w-16 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-4 shadow-sm">
-                          {getFileIcon(previewDoc.fileName, previewDoc.contentType)}
-                        </div>
-                        <h4 className="text-base font-bold text-gray-900 dark:text-white">
-                          Format Berkas Siap Diunduh
-                        </h4>
-                        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                          Pratinjau interaktif langsung di peramban saat ini dioptimalkan untuk berkas <strong>PDF</strong>, <strong>Gambar</strong>, dan <strong>Teks / Script Dokumen</strong>. Anda dapat mengunduh berkas ini untuk membukanya secara penuh dengan aplikasi di perangkat Anda.
-                        </p>
+                    {/* MS Office / ZIP / Non-Preview Format -> Center Download Permission Button */}
+                    {(() => {
+                      const pType = getPreviewType(previewDoc.fileName, previewDoc.contentType);
+                      if (pType !== "office" && pType !== "zip" && pType !== "unsupported") return null;
 
-                        <div className="mt-5 flex flex-wrap justify-center gap-2">
-                          <Button
-                            onClick={() => handleDownload(previewDoc)}
-                            className="gap-2 bg-indigo-600 font-semibold text-white hover:bg-indigo-700 shadow-md shadow-indigo-500/20"
-                          >
-                            <Download className="h-4 w-4" />
-                            Unduh Berkas Sekarang ({formatBytes(previewDoc.fileSize)})
-                          </Button>
+                      const isOffice = pType === "office";
+                      const isZip = pType === "zip";
+                      return (
+                        <div className="flex flex-col items-center justify-center p-8 text-center max-w-lg">
+                          <div className="h-16 w-16 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-4 shadow-sm">
+                            {getFileIcon(previewDoc.fileName, previewDoc.contentType)}
+                          </div>
+                          <h4 className="text-base font-bold text-gray-900 dark:text-white">
+                            {isOffice
+                              ? "Dokumen Microsoft Office — Perlu Izin Unduh"
+                              : isZip
+                                ? "Arsip ZIP — Siap Diunduh"
+                                : "Format Berkas Siap Diunduh"}
+                          </h4>
+                          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                            {isOffice
+                              ? "Dokumen Microsoft Office (Word, Excel, PowerPoint) tidak memerlukan pratinjau langsung di browser. Klik tombol di bawah untuk mengizinkan pengunduhan dokumen ini ke perangkat Anda."
+                              : isZip
+                                ? "Berkas arsip ZIP tidak dipratinjau di browser. Silakan klik tombol di bawah untuk mengunduh arsip ke perangkat Anda."
+                                : "Pratinjau interaktif di peramban dioptimalkan untuk PDF, Gambar, dan Teks. Silakan unduh berkas ini untuk membukanya dengan aplikasi di perangkat Anda."}
+                          </p>
+
+                          <div className="mt-5 flex flex-wrap justify-center gap-2">
+                            <Button
+                              onClick={() => handleDownload(previewDoc)}
+                              className="gap-2 bg-indigo-600 font-semibold text-white hover:bg-indigo-700 shadow-md shadow-indigo-500/20 px-5 py-2.5"
+                            >
+                              <Download className="h-4 w-4" />
+                              {isOffice
+                                ? `Izinkan & Unduh Dokumen (${formatBytes(previewDoc.fileSize)})`
+                                : `Unduh Berkas Sekarang (${formatBytes(previewDoc.fileSize)})`}
+                            </Button>
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </>
                 )}
               </div>

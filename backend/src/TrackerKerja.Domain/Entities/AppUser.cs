@@ -24,6 +24,9 @@ public class AppUser
     public string AvatarColor { get; set; } = "#6366F1";
     public string? ProfilePictureUrl { get; set; }
     public string? CoverPictureUrl { get; set; }
+    public string? Gender { get; set; }
+    public string? Religion { get; set; }
+    public string? Hobby { get; set; }
     public int? CompanyId { get; set; }
     public bool IsApproved { get; set; }
     public DateTimeOffset? ApprovedAt { get; set; }
@@ -32,6 +35,7 @@ public class AppUser
     public bool IsActive { get; set; } = true;
     public DateTimeOffset? ResignedAt { get; set; }
     public string? ResignationReason { get; set; }
+    public DateTimeOffset? LastLoginAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     // Navigation properties
@@ -43,6 +47,39 @@ public class AppUser
     public ICollection<UserBadge> Badges { get; set; } = new List<UserBadge>();
     public ICollection<DailyCheckIn> DailyCheckIns { get; set; } = new List<DailyCheckIn>();
     public ICollection<RewardClaim> RewardClaims { get; set; } = new List<RewardClaim>();
+    public ICollection<UserCareer> Careers { get; set; } = new List<UserCareer>();
+    public ICollection<UserSkill> Skills { get; set; } = new List<UserSkill>();
+}
+
+public class UserCareer
+{
+    public int Id { get; set; }
+    public string UserId { get; set; } = string.Empty;
+    public string CompanyName { get; set; } = string.Empty;
+    public int StartYear { get; set; }
+    public int StartMonth { get; set; }
+    public int? EndYear { get; set; }
+    public int? EndMonth { get; set; }
+    public bool IsCurrent { get; set; }
+    public string JobTitle { get; set; } = string.Empty;
+    public string Position { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public int OrderIndex { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public AppUser User { get; set; } = null!;
+}
+
+public class UserSkill
+{
+    public int Id { get; set; }
+    public string UserId { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public int Percentage { get; set; }
+    public int OrderIndex { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public AppUser User { get; set; } = null!;
 }
 
 public class UserRefreshToken
