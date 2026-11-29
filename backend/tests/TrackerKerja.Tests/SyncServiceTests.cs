@@ -1289,6 +1289,561 @@ public class SyncServiceTests : IDisposable
         Assert.Equal("K3", d2.Category);
     }
 
+    [Fact]
+    public async Task ProcessReceivedPayloadAsync_ShouldSynchronizeAll12Modules()
+    {
+        // Arrange: Siapkan payload lengkap yang mencakup 12 modul
+        var now = DateTimeOffset.UtcNow;
+        var payload = new SyncPayload
+        {
+            Manifest = new SyncManifest
+            {
+                SourceInstance = "IndukServer",
+                ExportedAt = now
+            },
+            Data = new SyncDatabaseData()
+        };
+
+        // 10. Konfigurasi (Perusahaan dengan limit ukuran & feature flags)
+        payload.Data.Companies.Add(new CompanySyncDto
+        {
+            Id = 501,
+            Name = "PT Induk Perkasa",
+            Code = "PIP",
+            EnableDms = true,
+            EnableTicketing = true,
+            EnableInvoicing = true,
+            MaxStorageSizeBytes = 10L * 1024 * 1024 * 1024,
+            MaxUploadFileSizeBytes = 50L * 1024 * 1024
+        });
+
+        // 3 & 11. Users / Anggota tim & Profil (termasuk foto profil, cover, jabatan, dsb)
+        payload.Data.Roles.Add(new RoleSyncDto { Id = "role-lead", Name = "TeamLeader", NormalizedName = "TEAMLEADER" });
+        payload.Data.Users.Add(new UserSyncDto
+        {
+            Id = "usr-sync-10",
+            UserName = "budi_santoso",
+            Email = "budi@induk.com",
+            FullName = "Budi Santoso",
+            JobTitle = "Principal Engineer",
+            AvatarColor = "#4A90E2",
+            PhoneNumber = "08123456789",
+            ProfilePictureUrl = "/uploads/profiles/budi.png",
+            CoverPictureUrl = "/uploads/covers/budi_cover.png",
+            CompanyId = 501,
+            IsApproved = true,
+            IsActive = true
+        });
+        payload.Data.UserRoles.Add(new UserRoleSyncDto { UserId = "usr-sync-10", RoleId = "role-lead" });
+
+        // 1. Proyek (Klien & Proyek)
+        payload.Data.Clients.Add(new ClientSyncDto
+        {
+            Id = 601,
+            Name = "Klien Utama Nasional",
+            Code = "KUN",
+            CompanyId = 501,
+            IsActive = true
+        });
+        payload.Data.Projects.Add(new ProjectSyncDto
+        {
+            Id = 701,
+            Name = "Platform ERP v2",
+            CompanyId = 501,
+            ClientName = "Klien Utama Nasional",
+            Status = ProjectStatus.Active
+        });
+
+        // 2. Tugas (WorkTask dengan hierarki, pembuat, kendala, solusi, milestone)
+        payload.Data.Tasks.Add(new TaskSyncDto
+        {
+            Id = 801,
+            Title = "Implementasi Modul Sinkronisasi",
+            ProjectId = 701,
+            CompanyId = 501,
+            AssignedToUserId = "usr-sync-10",
+            CreatedByUserId = "usr-sync-10",
+            Milestone = "Sprint 1",
+            Obstacle = "Koneksi intermiten antar server",
+            Solution = "Gunakan strategi token retry dan delta sync",
+            Status = Domain.Enums.TaskStatus.InProgress,
+            Priority = TaskPriority.High
+        });
+
+        // 4. Tiket / Issue
+        payload.Data.IssueTickets.Add(new IssueTicketSyncDto
+        {
+            Id = 901,
+            TicketCode = "TCK-901",
+            Title = "Bug Sinkronisasi Parent-Child",
+            Description = "Payload tidak terkirim",
+            Status = IssueStatus.InProgress,
+            Priority = IssuePriority.High,
+            CompanyId = 501,
+            ProjectId = 701,
+            ReportedByUserId = "usr-sync-10"
+        });
+        payload.Data.IssueTicketComments.Add(new IssueTicketCommentSyncDto
+        {
+            Id = 951,
+            TicketId = 901,
+            UserId = "usr-sync-10",
+            Message = "Investigasi sedang berlangsung pada payload controller"
+        });
+
+        // 5. Timesheet (Periode, Konfigurasi, Libur, WorkSession)
+        payload.Data.TimesheetPeriods.Add(new TimesheetPeriodSyncDto
+        {
+            Id = 1001,
+            CompanyId = 501,
+            PeriodCode = "2026-11",
+            Name = "November 2026",
+            StartDate = new DateOnly(2026, 11, 1),
+            EndDate = new DateOnly(2026, 11, 30),
+            WorkingDaysCount = 21
+        });
+        payload.Data.CompanyTimesheetConfigs.Add(new CompanyTimesheetConfigSyncDto
+        {
+            Id = 1011,
+            CompanyId = 501,
+            HeaderTitle = "Timesheet Kehadiran",
+            IncludeWeekends = false
+        });
+        payload.Data.Holidays.Add(new HolidaySyncDto
+        {
+            Id = 1021,
+            Date = new DateOnly(2026, 11, 10),
+            Name = "Hari Pahlawan",
+            IsNational = true,
+            CompanyId = 501
+        });
+        payload.Data.Sessions.Add(new SessionSyncDto
+        {
+            Id = 1031,
+            TaskId = 801,
+            UserId = "usr-sync-10",
+            StartTime = now.AddHours(-4),
+            EndTime = now.AddHours(-1),
+            Duration = 10800
+        });
+
+        // 6. Catatan / Notes
+        payload.Data.Notes.Add(new WorkNoteSyncDto
+        {
+            Id = 1101,
+            Title = "Arsitektur Multi-Server",
+            ContentHtml = "Strategi sinkronisasi child-induk",
+            AuthorUserId = "usr-sync-10",
+            CompanyId = 501,
+            TaskId = 801
+        });
+
+        // 7 & 8. Invoice & Invoice Item (termasuk Master Item)
+        payload.Data.MasterInvoiceItems.Add(new MasterInvoiceItemSyncDto
+        {
+            Id = 1201,
+            CompanyId = 501,
+            Code = "IT-DEV",
+            Name = "Software Development Service",
+            UnitPrice = 2500000m,
+            Unit = "Mandays",
+            IsActive = true
+        });
+        payload.Data.Invoices.Add(new InvoiceSyncDto
+        {
+            Id = 1211,
+            InvoiceNumber = "INV-2026-001",
+            CompanyId = 501,
+            ProjectId = 701,
+            ClientId = 601,
+            ClientName = "Klien Utama Nasional",
+            TotalAmount = 25000000m,
+            Status = InvoiceStatus.Sent
+        });
+        payload.Data.InvoiceItems.Add(new InvoiceItemSyncDto
+        {
+            Id = 1221,
+            InvoiceId = 1211,
+            Description = "Pengembangan Modul Sinkronisasi",
+            Quantity = 10,
+            UnitPrice = 2500000m,
+            Amount = 25000000m
+        });
+
+        // 9. Repositori (Dokumen Perusahaan)
+        payload.Data.Documents.Add(new CompanyDocumentSyncDto
+        {
+            Id = 1301,
+            Title = "Manual Teknis Sinkronisasi",
+            FileName = "manual-sync.pdf",
+            FileStoragePath = "/uploads/documents/manual-sync.pdf",
+            Category = "Manual",
+            CompanyId = 501,
+            UploadedByUserId = "usr-sync-10"
+        });
+
+        // 12. Gamifikasi (Badge, DailyCheckIn, RewardItem, RewardClaim)
+        payload.Data.MasterBadges.Add(new MasterBadgeSyncDto
+        {
+            Id = 1401,
+            Code = "SYNC-MASTER",
+            Name = "Sync Master",
+            Points = 500
+        });
+        payload.Data.UserBadges.Add(new UserBadgeSyncDto
+        {
+            Id = 1411,
+            UserId = "usr-sync-10",
+            BadgeId = 1401,
+            AwardedBy = "System"
+        });
+        payload.Data.DailyCheckIns.Add(new DailyCheckInSyncDto
+        {
+            Id = 1421,
+            UserId = "usr-sync-10",
+            CheckInDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            CheckInTime = now,
+            PointsEarned = 15,
+            StreakDay = 7
+        });
+        payload.Data.RewardItems.Add(new RewardItemSyncDto
+        {
+            Id = 1431,
+            Name = "Voucher Kopi",
+            PointCost = 100
+        });
+        payload.Data.RewardClaims.Add(new RewardClaimSyncDto
+        {
+            Id = 1441,
+            RewardItemId = 1431,
+            UserId = "usr-sync-10",
+            Status = ClaimStatus.Approved,
+            PointValueSnapshot = 100,
+            RupiahEquivalent = 50000m,
+            UserNotes = "Klaim bulanan"
+        });
+
+        // Act
+        var result = await _syncService.ProcessReceivedPayloadAsync(payload, "test-agent");
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.True(result.Success, result.Message);
+        Assert.True(result.RecordsProcessed > 0);
+
+        // Verifikasi Modul 10: Konfigurasi Perusahaan
+        var comp = await _context.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.Id == 501);
+        Assert.NotNull(comp);
+        Assert.True(comp.EnableDms);
+        Assert.True(comp.EnableTicketing);
+        Assert.True(comp.EnableInvoicing);
+        Assert.Equal(10L * 1024 * 1024 * 1024, comp.MaxStorageSizeBytes);
+
+        // Verifikasi Modul 3 & 11: User & Profile
+        var user = await _context.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == "usr-sync-10");
+        Assert.NotNull(user);
+        Assert.Equal("Principal Engineer", user.JobTitle);
+        Assert.Equal("/uploads/profiles/budi.png", user.ProfilePictureUrl);
+        Assert.Equal("/uploads/covers/budi_cover.png", user.CoverPictureUrl);
+
+        // Verifikasi Modul 1: Proyek & Klien
+        var client = await _context.Clients.IgnoreQueryFilters().FirstOrDefaultAsync(cl => cl.Id == 601);
+        Assert.NotNull(client);
+        Assert.Equal("Klien Utama Nasional", client.Name);
+
+        var project = await _context.Projects.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Id == 701);
+        Assert.NotNull(project);
+        Assert.Equal("Platform ERP v2", project.Name);
+
+        // Verifikasi Modul 2: Tugas
+        var task = await _context.Tasks.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == 801);
+        Assert.NotNull(task);
+        Assert.Equal("usr-sync-10", task.CreatedByUserId);
+        Assert.Equal("Sprint 1", task.Milestone);
+        Assert.Equal("Koneksi intermiten antar server", task.Obstacle);
+
+        // Verifikasi Modul 4: Tiket & Komentar
+        var ticket = await _context.IssueTickets.IgnoreQueryFilters().FirstOrDefaultAsync(tk => tk.Id == 901);
+        Assert.NotNull(ticket);
+        Assert.Equal("TCK-901", ticket.TicketCode);
+        Assert.Equal(IssuePriority.High, ticket.Priority);
+
+        var comment = await _context.IssueTicketComments.IgnoreQueryFilters().FirstOrDefaultAsync(cm => cm.Id == 951);
+        Assert.NotNull(comment);
+        Assert.Equal("usr-sync-10", comment.UserId);
+
+        // Verifikasi Modul 5: Timesheet
+        var period = await _context.TimesheetPeriods.IgnoreQueryFilters().FirstOrDefaultAsync(tp => tp.Id == 1001);
+        Assert.NotNull(period);
+        Assert.Equal("2026-11", period.PeriodCode);
+
+        var holiday = await _context.Holidays.IgnoreQueryFilters().FirstOrDefaultAsync(h => h.Id == 1021);
+        Assert.NotNull(holiday);
+        Assert.Equal("Hari Pahlawan", holiday.Name);
+
+        // Verifikasi Modul 6: Catatan
+        var note = await _context.Notes.IgnoreQueryFilters().FirstOrDefaultAsync(n => n.Id == 1101);
+        Assert.NotNull(note);
+        Assert.Equal("Arsitektur Multi-Server", note.Title);
+
+        // Verifikasi Modul 7 & 8: Invoice & Item
+        var invoice = await _context.Invoices.IgnoreQueryFilters().FirstOrDefaultAsync(inv => inv.Id == 1211);
+        Assert.NotNull(invoice);
+        Assert.Equal("INV-2026-001", invoice.InvoiceNumber);
+
+        var invItem = await _context.InvoiceItems.IgnoreQueryFilters().FirstOrDefaultAsync(ii => ii.Id == 1221);
+        Assert.NotNull(invItem);
+        Assert.Equal("Pengembangan Modul Sinkronisasi", invItem.Description);
+
+        // Verifikasi Modul 9: Repositori Dokumen
+        var doc = await _context.Documents.IgnoreQueryFilters().FirstOrDefaultAsync(d => d.Id == 1301);
+        Assert.NotNull(doc);
+        Assert.Equal("Manual Teknis Sinkronisasi", doc.Title);
+
+        // Verifikasi Modul 12: Gamifikasi
+        var claim = await _context.RewardClaims.IgnoreQueryFilters().FirstOrDefaultAsync(rc => rc.Id == 1441);
+        Assert.NotNull(claim);
+        Assert.Equal(100, claim.PointValueSnapshot);
+        Assert.Equal(50000m, claim.RupiahEquivalent);
+    }
+
+    [Fact]
+    public void SqlDumpImportParser_ShouldRecognizeAndMapAll12Modules()
+    {
+        // Arrange
+        var sql = @"
+            INSERT INTO companies (id, name, code, enable_dms, enable_ticketing, enable_invoicing, max_storage_size_bytes, max_upload_file_size_bytes)
+            VALUES (801, 'PT Mitra Solusi', 'PMS', 1, 1, 1, 5368709120, 26214400);
+
+            INSERT INTO clients (id, name, code, company_id, is_active)
+            VALUES (802, 'Klien Terpadu', 'KT', 801, 1);
+
+            INSERT INTO projects (id, name, code, company_id, client_id, status)
+            VALUES (803, 'Proyek Transformasi Digital', 'PTD', 801, 802, 'Active');
+
+            INSERT INTO tasks (id, title, project_id, company_id, created_by_user_id, milestone, obstacle, solution)
+            VALUES (804, 'Integrasi API Server', 803, 801, 'usr-test', 'Fase 1', 'Latency', 'Optimasi indexing');
+
+            INSERT INTO issue_tickets (id, ticket_code, title, status, priority, company_id, project_id)
+            VALUES (805, 'TCK-805', 'Koneksi Lambat', 0, 2, 801, 803);
+
+            INSERT INTO issue_ticket_comments (id, ticket_id, user_id, message)
+            VALUES (806, 805, 'usr-test', 'Sudah diperbaiki');
+
+            INSERT INTO timesheet_periods (id, company_id, period_code, name, start_date, end_date, working_days_count)
+            VALUES (807, 801, '2026-12', 'Desember 2026', '2026-12-01', '2026-12-31', 22);
+
+            INSERT INTO holidays (id, date, name, is_national, company_id)
+            VALUES (808, '2026-12-25', 'Hari Natal', 1, 801);
+
+            INSERT INTO master_invoice_items (id, company_id, code, name, unit_price, is_active)
+            VALUES (809, 801, 'SVC-CONSULT', 'Konsultasi IT', 1500000, 1);
+
+            INSERT INTO invoices (id, invoice_number, company_id, project_id, client_id, client_name, total_amount, status)
+            VALUES (810, 'INV-810', 801, 803, 802, 'Klien Terpadu', 15000000, 1);
+
+            INSERT INTO invoice_items (id, invoice_id, item_name, quantity, unit_price, total_price)
+            VALUES (811, 810, 'Konsultasi IT', 10, 1500000, 15000000);
+        ";
+
+        // Act
+        var parsed = SqlDumpImportParser.Parse(sql);
+
+        // Assert
+        Assert.NotNull(parsed);
+        Assert.Contains(parsed.Data.Companies, c => c.Id == 801 && c.EnableDms);
+        Assert.Contains(parsed.Data.Clients, cl => cl.Id == 802 && cl.Name == "Klien Terpadu");
+        Assert.Contains(parsed.Data.Projects, p => p.Id == 803);
+        Assert.Contains(parsed.Data.Tasks, t => t.Id == 804 && t.Milestone == "Fase 1" && t.Obstacle == "Latency");
+        Assert.Contains(parsed.Data.IssueTickets, tk => tk.Id == 805 && tk.TicketCode == "TCK-805");
+        Assert.Contains(parsed.Data.IssueTicketComments, c => c.Id == 806 && c.Message == "Sudah diperbaiki");
+        Assert.Contains(parsed.Data.TimesheetPeriods, tp => tp.Id == 807 && tp.PeriodCode == "2026-12");
+        Assert.Contains(parsed.Data.Holidays, h => h.Id == 808 && h.Name == "Hari Natal");
+        Assert.Contains(parsed.Data.MasterInvoiceItems, m => m.Id == 809 && m.Code == "SVC-CONSULT");
+        Assert.Contains(parsed.Data.Invoices, inv => inv.Id == 810 && inv.InvoiceNumber == "INV-810");
+        Assert.Contains(parsed.Data.InvoiceItems, ii => ii.Id == 811 && ii.Amount == 15000000m);
+    }
+
+    [Fact]
+    public async Task ProcessReceivedPayloadAsync_ShouldSyncInvoicesDocumentsAndUserMessages()
+    {
+        // Arrange
+        var company = new Company { Id = 901, Name = "PT Sinergi Abadi", Code = "SNG" };
+        var senderUser = new AppUser { Id = "usr-sender-901", UserName = "budi", FullName = "Budi Hartono", CompanyId = 901 };
+        var receiverUser = new AppUser { Id = "usr-receiver-901", UserName = "siti", FullName = "Siti Rahma", CompanyId = 901 };
+        _context.Companies.Add(company);
+        _context.Users.AddRange(senderUser, receiverUser);
+        await _context.SaveChangesAsync();
+
+        var payload = new SyncPayload
+        {
+            Manifest = new SyncManifest
+            {
+                SourceInstance = "Master-Node",
+                EntityCount = 4
+            },
+            Data = new SyncDatabaseData
+            {
+                Invoices = new List<InvoiceSyncDto>
+                {
+                    new()
+                    {
+                        Id = 9101,
+                        InvoiceNumber = "INV-2026-001",
+                        CompanyId = 901,
+                        ClientName = "PT Klien Sejahtera",
+                        TotalAmount = 25000000m,
+                        Status = InvoiceStatus.Paid,
+                        PaidAt = DateTimeOffset.UtcNow,
+                        PaymentMethod = "BANK TRANSFER",
+                        PaymentProofUrl = "/uploads/invoices/payments/pay_9101_bukti.png",
+                        PaymentNotes = "Pembayaran lunas via BCA",
+                        CreatedByUserId = "usr-sender-901"
+                    }
+                },
+                InvoiceItems = new List<InvoiceItemSyncDto>
+                {
+                    new()
+                    {
+                        Id = 9201,
+                        InvoiceId = 9101,
+                        Description = "Pengembangan Modul Enterprise",
+                        Quantity = 1,
+                        UnitPrice = 25000000m,
+                        Amount = 25000000m
+                    }
+                },
+                Documents = new List<CompanyDocumentSyncDto>
+                {
+                    new()
+                    {
+                        Id = 9301,
+                        Title = "SOP Keamanan Sistem",
+                        FileName = "sop_keamanan_2026.pdf",
+                        FileStoragePath = "/uploads/documents/901/sop_keamanan_2026.pdf",
+                        FileSize = 1048576,
+                        ContentType = "application/pdf",
+                        Category = "SOP",
+                        CompanyId = 901,
+                        UploadedByUserId = "usr-sender-901"
+                    }
+                },
+                Messages = new List<UserMessageSyncDto>
+                {
+                    new()
+                    {
+                        Id = 9401,
+                        SenderId = "usr-sender-901",
+                        ReceiverId = "usr-receiver-901",
+                        SenderCompanyId = 901,
+                        ReceiverCompanyId = 901,
+                        Subject = "Koordinasi Dokumen & Invoice",
+                        Content = "Mohon dicek berkas SOP dan Invoice terlampir.",
+                        AttachmentUrl = "/uploads/profiles/usr-sender-901/catatan_proyek.docx",
+                        AttachmentFileName = "catatan_proyek.docx",
+                        AttachmentFileSize = 204800,
+                        AttachmentContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        IsRead = false
+                    }
+                }
+            }
+        };
+
+        // Act
+        var result = await _syncService.ProcessReceivedPayloadAsync(payload, "test-user");
+
+        // Assert
+        Assert.True(result.Success);
+
+        // Verifikasi Invoice & Bukti Pembayaran
+        var savedInvoice = await _context.Invoices.IgnoreQueryFilters().FirstOrDefaultAsync(i => i.Id == 9101);
+        Assert.NotNull(savedInvoice);
+        Assert.Equal("INV-2026-001", savedInvoice.InvoiceNumber);
+        Assert.Equal(InvoiceStatus.Paid, savedInvoice.Status);
+        Assert.Equal("BANK TRANSFER", savedInvoice.PaymentMethod);
+        Assert.Equal("/uploads/invoices/payments/pay_9101_bukti.png", savedInvoice.PaymentProofUrl);
+        Assert.Equal("Pembayaran lunas via BCA", savedInvoice.PaymentNotes);
+
+        // Verifikasi Invoice Item
+        var savedItem = await _context.InvoiceItems.IgnoreQueryFilters().FirstOrDefaultAsync(ii => ii.Id == 9201);
+        Assert.NotNull(savedItem);
+        Assert.Equal(9101, savedItem.InvoiceId);
+        Assert.Equal("Pengembangan Modul Enterprise", savedItem.Description);
+
+        // Verifikasi Dokumen Repository
+        var savedDoc = await _context.Documents.IgnoreQueryFilters().FirstOrDefaultAsync(d => d.Id == 9301);
+        Assert.NotNull(savedDoc);
+        Assert.Equal("SOP Keamanan Sistem", savedDoc.Title);
+        Assert.Equal("sop_keamanan_2026.pdf", savedDoc.FileName);
+
+        // Verifikasi Pesan / Chat Antar-User
+        var savedMsg = await _context.Messages.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == 9401);
+        Assert.NotNull(savedMsg);
+        Assert.Equal("usr-sender-901", savedMsg.SenderId);
+        Assert.Equal("usr-receiver-901", savedMsg.ReceiverId);
+        Assert.Equal("Koordinasi Dokumen & Invoice", savedMsg.Subject);
+        Assert.Equal("/uploads/profiles/usr-sender-901/catatan_proyek.docx", savedMsg.AttachmentUrl);
+        Assert.Equal("catatan_proyek.docx", savedMsg.AttachmentFileName);
+    }
+
+    [Fact]
+    public void SqlDumpImportParser_ShouldRecognizeInvoicesPaymentProofDocumentsAndUserMessages()
+    {
+        // Arrange
+        var sql = @"
+            INSERT INTO invoices (id, invoice_number, company_id, client_name, total_amount, status, payment_method, payment_proof_url, payment_notes)
+            VALUES (9501, 'INV-9501', 1, 'PT Mitra Utama', 12000000, 2, 'CASH', '/uploads/invoices/payments/kwitansi.png', 'Lunas tunai di kasir');
+
+            INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, amount)
+            VALUES (9502, 9501, 'Maintenance Server', 2, 6000000, 12000000);
+
+            INSERT INTO documents (id, title, file_name, file_storage_path, file_size, content_type, category, company_id)
+            VALUES (9503, 'Panduan Pengguna', 'panduan.pdf', '/uploads/documents/1/panduan.pdf', 512000, 'application/pdf', 'Panduan', 1);
+
+            INSERT INTO user_messages (id, sender_id, receiver_id, sender_company_id, receiver_company_id, subject, content, attachment_url, attachment_file_name, is_read)
+            VALUES (9504, 'usr-a', 'usr-b', 1, 1, 'Update Progres', 'Laporan mingguan sudah siap.', '/uploads/profiles/usr-a/mingguan.xlsx', 'mingguan.xlsx', 0);
+        ";
+
+        // Act
+        var parsed = SqlDumpImportParser.Parse(sql);
+
+        // Assert
+        Assert.NotNull(parsed);
+        
+        var invoice = Assert.Single(parsed.Data.Invoices, i => i.Id == 9501);
+        Assert.Equal("INV-9501", invoice.InvoiceNumber);
+        Assert.Equal("CASH", invoice.PaymentMethod);
+        Assert.Equal("/uploads/invoices/payments/kwitansi.png", invoice.PaymentProofUrl);
+        Assert.Equal("Lunas tunai di kasir", invoice.PaymentNotes);
+
+        var item = Assert.Single(parsed.Data.InvoiceItems, ii => ii.Id == 9502);
+        Assert.Equal(9501, item.InvoiceId);
+        Assert.Equal("Maintenance Server", item.Description);
+
+        var doc = Assert.Single(parsed.Data.Documents, d => d.Id == 9503);
+        Assert.Equal("Panduan Pengguna", doc.Title);
+        Assert.Equal("panduan.pdf", doc.FileName);
+
+        var msg = Assert.Single(parsed.Data.Messages, m => m.Id == 9504);
+        Assert.Equal("usr-a", msg.SenderId);
+        Assert.Equal("usr-b", msg.ReceiverId);
+        Assert.Equal("Update Progres", msg.Subject);
+        Assert.Equal("/uploads/profiles/usr-a/mingguan.xlsx", msg.AttachmentUrl);
+        Assert.Equal("mingguan.xlsx", msg.AttachmentFileName);
+    }
+
+    [Fact]
+    public async Task ImportPackageZipAsync_RealUserZipFile_ShouldDiagnoseAndPass()
+    {
+        var zipPath = @"C:\Users\WAHANA 24\Downloads\trackerkerja_sync_package_1795656545523.zip";
+        if (!File.Exists(zipPath)) return;
+
+        using var fs = File.OpenRead(zipPath);
+        var result = await _syncService.ImportPackageZipAsync(fs, "usr-superadmin");
+
+        Assert.True(result.Success, $"Import failed: {result.Message}");
+    }
+
     private class FakeTenantService : ICurrentTenantService
     {
         public FakeTenantService(int? companyId, string? companyCode, string? userId, bool isAdmin)

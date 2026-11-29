@@ -93,6 +93,10 @@ export function AutomatedTimesheetGeneratorModal({
       return res.data;
     },
     onSuccess: (data: any) => {
+      if (data && data.success === false) {
+        toast.error(data.message || "Gagal meng-generate timesheet otomatis.");
+        return;
+      }
       toast.success(
         data?.message || "Timesheet dan absensi berhasil digenerate otomatis!",
         { duration: 5000 }
@@ -105,8 +109,13 @@ export function AutomatedTimesheetGeneratorModal({
       onOpenChange(false);
     },
     onError: (err: any) => {
+      const status = err?.response?.status;
+      if (status === 403) {
+        toast.error("Hanya Administrator yang memiliki izin menjalankan Generate Timesheet Otomatis.");
+        return;
+      }
       toast.error(
-        err?.response?.data?.message || "Gagal meng-generate timesheet otomatis."
+        err?.response?.data?.message || err?.message || "Gagal meng-generate timesheet otomatis."
       );
     },
   });
@@ -300,13 +309,13 @@ export function AutomatedTimesheetGeneratorModal({
                 <p className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                   <span>
-                    Penentuan Hari: <strong>Sesuai jumlah data tugas</strong> unik yang dimiliki tiap personel (tidak dipaksakan rotasi berulang).
+                    1 Task di Hari Sama: <strong>Full 8 jam</strong> (28.800 detik) dialokasikan pada task tersebut.
                   </span>
                 </p>
                 <p className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                   <span>
-                    Totalan Harian: Tugas dalam sehari <strong>langsung menjadi 1 totalan</strong> (misal 1 baris Tugas A = 8 jam).
+                    2+ Task di Tanggal / Due Date Sama atau Beririsan: <strong>Dibagi merata hingga total 8 jam</strong> pada hari tersebut.
                   </span>
                 </p>
                 <p className="flex items-center gap-1.5">

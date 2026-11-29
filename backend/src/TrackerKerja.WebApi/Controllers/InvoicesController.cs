@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using TrackerKerja.Application.Common.Interfaces;
 using TrackerKerja.Application.DTOs;
 using TrackerKerja.Domain.Entities;
+using TrackerKerja.Domain.Enums;
 using TrackerKerja.Infrastructure.Persistence;
 
 namespace TrackerKerja.WebApi.Controllers;
@@ -15,14 +16,16 @@ public class InvoicesController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly ICurrentTenantService _tenantService;
+    private readonly IWebHostEnvironment? _environment;
 
     private static bool _tablesChecked = false;
     private static readonly SemaphoreSlim _tableLock = new(1, 1);
 
-    public InvoicesController(AppDbContext context, ICurrentTenantService tenantService)
+    public InvoicesController(AppDbContext context, ICurrentTenantService tenantService, IWebHostEnvironment? environment = null)
     {
         _context = context;
         _tenantService = tenantService;
+        _environment = environment;
     }
 
     private async Task EnsureInvoiceTablesAsync()
@@ -71,13 +74,23 @@ public class InvoicesController : ControllerBase
                         sub_total NUMERIC(18,2) NOT NULL DEFAULT 0.00,
                         tax_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
                         total_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+                        paid_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+                        shortfall_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
                         notes TEXT,
                         created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
                         paid_at TIMESTAMPTZ,
+                        payment_method VARCHAR(50),
+                        payment_proof_url VARCHAR(500),
+                        payment_notes TEXT,
                         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
                     );
                     ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS shortfall_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00;
                     CREATE INDEX IF NOT EXISTS ix_invoices_company_id ON invoices(company_id);
                     CREATE INDEX IF NOT EXISTS ix_invoices_status ON invoices(status);
 
@@ -106,6 +119,41 @@ public class InvoicesController : ControllerBase
                     );
                     CREATE INDEX IF NOT EXISTS ix_master_invoice_items_company_id ON master_invoice_items(company_id);
                     CREATE INDEX IF NOT EXISTS ix_master_invoice_items_code ON master_invoice_items(code);
+
+                    CREATE TABLE IF NOT EXISTS master_item_categories (
+                        id SERIAL PRIMARY KEY,
+                        name VARCHAR(150) NOT NULL,
+                        code VARCHAR(50) NOT NULL DEFAULT '',
+                        description TEXT,
+                        color VARCHAR(50) NOT NULL DEFAULT '#6366F1',
+                        icon VARCHAR(50) NOT NULL DEFAULT 'tag',
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
+                    CREATE INDEX IF NOT EXISTS ix_master_item_categories_name ON master_item_categories(name);
+
+                    CREATE TABLE IF NOT EXISTS invoice_payments (
+                        id SERIAL PRIMARY KEY,
+                        invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+                        client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+                        client_name VARCHAR(255) NOT NULL,
+                        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+                        payment_date TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        payment_method VARCHAR(50) NOT NULL,
+                        amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+                        notes VARCHAR(1500),
+                        payment_proof_url VARCHAR(500),
+                        created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_invoice_payments_company_id ON invoice_payments(company_id);
+                    CREATE INDEX IF NOT EXISTS ix_invoice_payments_invoice_id ON invoice_payments(invoice_id);
+                    CREATE INDEX IF NOT EXISTS ix_invoice_payments_client_id ON invoice_payments(client_id);
                 ");
             }
             _tablesChecked = true;
@@ -131,6 +179,129 @@ public class InvoicesController : ControllerBase
         return null;
     }
 
+    private async Task<bool> IsUserProjectManagerOrAboveAsync()
+    {
+        if (_tenantService.IsSuperAdmin || _tenantService.IsAdmin || _tenantService.IsProjectManager)
+        {
+            return true;
+        }
+
+        var userId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(userId))
+        {
+            return false;
+        }
+
+        var hasRole = await _context.UserRoles
+            .AsNoTracking()
+            .AnyAsync(ur => ur.UserId == userId && (
+                ur.RoleId == "r-admin" ||
+                ur.RoleId == "r-superadmin" ||
+                ur.RoleId == "r-pm" ||
+                ur.RoleId == "r-project-manager" ||
+                _context.Roles.Any(r => r.Id == ur.RoleId && (
+                    r.Name == "Administrator" ||
+                    r.Name == "Admin" ||
+                    r.Name == "SuperAdmin" ||
+                    r.Name == "Project Manager" ||
+                    r.Name == "ProjectManager" ||
+                    r.Name == "PM"))));
+
+        if (hasRole) return true;
+
+        var dbUser = await _context.Users.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        if (dbUser == null) return false;
+
+        return dbUser.Id == "usr-superadmin" ||
+               (dbUser.Email != null && (
+                   dbUser.Email.Equals("admin@trackerkerja.local", StringComparison.OrdinalIgnoreCase) ||
+                   dbUser.Email.Equals("admin@trackerkerja.com", StringComparison.OrdinalIgnoreCase))) ||
+               dbUser.JobTitle.Contains("Admin", StringComparison.OrdinalIgnoreCase) ||
+               dbUser.JobTitle.Contains("Project Manager", StringComparison.OrdinalIgnoreCase) ||
+               dbUser.JobTitle.Equals("PM", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static InvoiceDto MapToInvoiceDto(Invoice inv) => new InvoiceDto(
+        inv.Id,
+        inv.InvoiceNumber,
+        inv.CompanyId,
+        inv.Company?.Name,
+        inv.ProjectId,
+        inv.Project?.Name,
+        inv.ClientName,
+        inv.ClientEmail,
+        inv.ClientAddress,
+        inv.IssueDate,
+        inv.DueDate,
+        inv.Status,
+        inv.TaxRatePercent,
+        inv.DiscountAmount,
+        inv.SubTotal,
+        inv.TaxAmount,
+        inv.TotalAmount,
+        inv.Notes,
+        inv.CreatedByUserId,
+        inv.CreatedByUser?.FullName,
+        inv.PaidAt,
+        inv.CreatedAt,
+        inv.Items.Select(item => new InvoiceItemDto(
+            item.Id,
+            item.Description,
+            item.Quantity,
+            item.UnitPrice,
+            item.Amount
+        )).ToList(),
+        inv.ClientId,
+        inv.PaymentMethod,
+        inv.PaymentProofUrl,
+        inv.PaymentNotes,
+        inv.PaidAmount,
+        inv.ShortfallAmount
+    );
+
+    private async Task RecalculateInvoicePaymentsAsync(Invoice invoice, decimal addedAmount = 0m, int? excludePaymentId = null)
+    {
+        var existingSum = await _context.InvoicePayments
+            .AsNoTracking()
+            .Where(p => p.InvoiceId == invoice.Id && (!excludePaymentId.HasValue || p.Id != excludePaymentId.Value))
+            .SumAsync(p => p.Amount);
+
+        var totalPaid = existingSum + addedAmount;
+        invoice.PaidAmount = totalPaid;
+
+        if (totalPaid <= 0m)
+        {
+            invoice.ShortfallAmount = 0m;
+            if (invoice.Status == InvoiceStatus.Paid)
+            {
+                invoice.Status = InvoiceStatus.Sent;
+                invoice.PaidAt = null;
+            }
+        }
+        else if (totalPaid < invoice.TotalAmount)
+        {
+            invoice.ShortfallAmount = invoice.TotalAmount - totalPaid;
+            if (invoice.Status == InvoiceStatus.Paid)
+            {
+                invoice.Status = InvoiceStatus.Sent;
+            }
+        }
+        else
+        {
+            invoice.ShortfallAmount = 0m;
+            invoice.Status = InvoiceStatus.Paid;
+        }
+
+        invoice.UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    private ObjectResult AccessDeniedResult() =>
+        StatusCode(403, new
+        {
+            success = false,
+            message = "Akses ditolak. Halaman Invoice, Items, dan Payment hanya dapat diakses oleh role Project Manager ke atas."
+        });
+
     [HttpGet]
     public async Task<IActionResult> GetInvoices(
         [FromQuery] int? companyId = null,
@@ -138,6 +309,7 @@ public class InvoicesController : ControllerBase
         [FromQuery] InvoiceStatus? status = null,
         [FromQuery] string? search = null)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         await EnsureInvoiceTablesAsync();
         var userCompanyId = await GetUserCompanyIdAsync();
         var query = _context.Invoices
@@ -182,38 +354,7 @@ public class InvoicesController : ControllerBase
             .OrderByDescending(inv => inv.CreatedAt)
             .ToListAsync();
 
-        var dtos = invoices.Select(inv => new InvoiceDto(
-            inv.Id,
-            inv.InvoiceNumber,
-            inv.CompanyId,
-            inv.Company?.Name,
-            inv.ProjectId,
-            inv.Project?.Name,
-            inv.ClientName,
-            inv.ClientEmail,
-            inv.ClientAddress,
-            inv.IssueDate,
-            inv.DueDate,
-            inv.Status,
-            inv.TaxRatePercent,
-            inv.DiscountAmount,
-            inv.SubTotal,
-            inv.TaxAmount,
-            inv.TotalAmount,
-            inv.Notes,
-            inv.CreatedByUserId,
-            inv.CreatedByUser?.FullName,
-            inv.PaidAt,
-            inv.CreatedAt,
-            inv.Items.Select(item => new InvoiceItemDto(
-                item.Id,
-                item.Description,
-                item.Quantity,
-                item.UnitPrice,
-                item.Amount
-            )).ToList(),
-            inv.ClientId
-        )).ToList();
+        var dtos = invoices.Select(MapToInvoiceDto).ToList();
 
         return Ok(new { success = true, data = dtos });
     }
@@ -221,6 +362,7 @@ public class InvoicesController : ControllerBase
     [HttpGet("client-options")]
     public async Task<IActionResult> GetClientOptions([FromQuery] int? companyId = null)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         await EnsureInvoiceTablesAsync();
 
         var userCompanyId = await GetUserCompanyIdAsync();
@@ -286,6 +428,7 @@ public class InvoicesController : ControllerBase
     [HttpGet("summary")]
     public async Task<IActionResult> GetSummary([FromQuery] int? companyId = null)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         var userCompanyId = await GetUserCompanyIdAsync();
         var query = _context.Invoices.AsNoTracking().AsQueryable();
 
@@ -304,9 +447,21 @@ public class InvoicesController : ControllerBase
         var invoices = await query.ToListAsync();
         var totalCount = invoices.Count;
         var totalAmount = invoices.Sum(i => i.TotalAmount);
-        var paidAmount = invoices.Where(i => i.Status == InvoiceStatus.Paid).Sum(i => i.TotalAmount);
-        var pendingAmount = invoices.Where(i => i.Status == InvoiceStatus.Sent || i.Status == InvoiceStatus.Draft).Sum(i => i.TotalAmount);
-        var overdueAmount = invoices.Where(i => i.Status == InvoiceStatus.Overdue).Sum(i => i.TotalAmount);
+        var paidAmount = invoices.Sum(i =>
+            i.PaidAmount > 0m
+                ? i.PaidAmount
+                : (i.Status == InvoiceStatus.Paid ? i.TotalAmount : 0m));
+        var shortfallAmount = invoices
+            .Where(i => i.Status != InvoiceStatus.Cancelled && i.ShortfallAmount > 0m)
+            .Sum(i => i.ShortfallAmount);
+        var shortfallCount = invoices
+            .Count(i => i.Status != InvoiceStatus.Cancelled && i.ShortfallAmount > 0m);
+        var pendingAmount = invoices
+            .Where(i => (i.Status == InvoiceStatus.Sent || i.Status == InvoiceStatus.Draft) && i.ShortfallAmount == 0m)
+            .Sum(i => i.TotalAmount);
+        var overdueAmount = invoices
+            .Where(i => i.Status == InvoiceStatus.Overdue && i.ShortfallAmount == 0m)
+            .Sum(i => i.TotalAmount);
 
         return Ok(new
         {
@@ -317,6 +472,8 @@ public class InvoicesController : ControllerBase
                 totalAmount,
                 paidAmount,
                 pendingAmount,
+                shortfallAmount,
+                shortfallCount,
                 overdueAmount
             }
         });
@@ -325,6 +482,7 @@ public class InvoicesController : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetInvoiceById(int id)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         var inv = await _context.Invoices
             .Include(i => i.Company)
             .Include(i => i.Project)
@@ -344,38 +502,7 @@ public class InvoicesController : ControllerBase
             return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses invoice ini." });
         }
 
-        var dto = new InvoiceDto(
-            inv.Id,
-            inv.InvoiceNumber,
-            inv.CompanyId,
-            inv.Company?.Name,
-            inv.ProjectId,
-            inv.Project?.Name,
-            inv.ClientName,
-            inv.ClientEmail,
-            inv.ClientAddress,
-            inv.IssueDate,
-            inv.DueDate,
-            inv.Status,
-            inv.TaxRatePercent,
-            inv.DiscountAmount,
-            inv.SubTotal,
-            inv.TaxAmount,
-            inv.TotalAmount,
-            inv.Notes,
-            inv.CreatedByUserId,
-            inv.CreatedByUser?.FullName,
-            inv.PaidAt,
-            inv.CreatedAt,
-            inv.Items.Select(item => new InvoiceItemDto(
-                item.Id,
-                item.Description,
-                item.Quantity,
-                item.UnitPrice,
-                item.Amount
-            )).ToList(),
-            inv.ClientId
-        );
+        var dto = MapToInvoiceDto(inv);
 
         return Ok(new { success = true, data = dto });
     }
@@ -383,6 +510,7 @@ public class InvoicesController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> CreateInvoice([FromBody] CreateInvoiceRequest request)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         await EnsureInvoiceTablesAsync();
 
         var currentUserId = _tenantService.UserId;
@@ -563,6 +691,71 @@ public class InvoicesController : ControllerBase
             _context.Invoices.Add(invoice);
             await _context.SaveChangesAsync();
 
+            // 1. Masukkan jadwal tanggal invoice secara langsung ke Event / Calendar untuk User Pembuat Invoice
+            if (!string.IsNullOrEmpty(validUserId))
+            {
+                var creatorCalendarTask = new WorkTask
+                {
+                    Title = $"[Penagihan Invoice] {invoice.InvoiceNumber} - {invoice.ClientName}",
+                    Description = $"Jadwal penagihan resmi invoice {invoice.InvoiceNumber} kepada {invoice.ClientName}. Total Tagihan: Rp {invoice.TotalAmount:N0}." +
+                                  (string.IsNullOrWhiteSpace(invoice.Notes) ? "" : $" Catatan: {invoice.Notes}"),
+                    Priority = TaskPriority.High,
+                    Status = invoice.Status == InvoiceStatus.Paid ? Domain.Enums.TaskStatus.Done : Domain.Enums.TaskStatus.Todo,
+                    Progress = invoice.Status == InvoiceStatus.Paid ? 100 : 0,
+                    Milestone = "INVOICE",
+                    Tags = $"INVOICE,INV_ID_{invoice.Id}",
+                    ProjectId = invoice.ProjectId,
+                    CompanyId = invoice.CompanyId,
+                    CreatedByUserId = validUserId,
+                    AssignedToUserId = validUserId,
+                    StartDate = invoice.IssueDate,
+                    DueDate = invoice.DueDate,
+                    CreatedAt = invoice.CreatedAt,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                };
+                _context.Tasks.Add(creatorCalendarTask);
+
+                // 2. Jika invoice terkait proyek, masukkan juga user penerima invoice ke dalam 1 proyek namun berbeda perusahaan
+                if (invoice.ProjectId.HasValue)
+                {
+                    AppUser? recipientUser = null;
+                    if (request.SourceCompanyClientId.HasValue)
+                    {
+                        recipientUser = await _context.Users.FirstOrDefaultAsync(u => u.CompanyId == request.SourceCompanyClientId.Value && u.IsApproved);
+                    }
+                    if (recipientUser == null && !string.IsNullOrEmpty(invoice.ClientEmail))
+                    {
+                        var cEmail = invoice.ClientEmail.Trim().ToLowerInvariant();
+                        recipientUser = await _context.Users.FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cEmail);
+                    }
+
+                    if (recipientUser != null && recipientUser.Id != validUserId)
+                    {
+                        var recipientTask = new WorkTask
+                        {
+                            Title = $"[Verifikasi Tagihan] {invoice.InvoiceNumber} - {company.Name}",
+                            Description = $"Verifikasi tagihan resmi nomor {invoice.InvoiceNumber} dari {company.Name} senilai Rp {invoice.TotalAmount:N0}. Jatuh tempo pada {invoice.DueDate:dd/MM/yyyy}.",
+                            Priority = TaskPriority.High,
+                            Status = invoice.Status == InvoiceStatus.Paid ? Domain.Enums.TaskStatus.Done : Domain.Enums.TaskStatus.Todo,
+                            Progress = invoice.Status == InvoiceStatus.Paid ? 100 : 0,
+                            Milestone = "INVOICE",
+                            Tags = $"INVOICE_CLIENT,INV_ID_{invoice.Id}",
+                            ProjectId = invoice.ProjectId,
+                            CompanyId = invoice.CompanyId,
+                            CreatedByUserId = validUserId,
+                            AssignedToUserId = recipientUser.Id,
+                            StartDate = invoice.IssueDate,
+                            DueDate = invoice.DueDate,
+                            CreatedAt = invoice.CreatedAt,
+                            UpdatedAt = DateTimeOffset.UtcNow
+                        };
+                        _context.Tasks.Add(recipientTask);
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+            }
+
             var project = request.ProjectId.HasValue
                 ? await _context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == request.ProjectId.Value)
                 : null;
@@ -591,7 +784,10 @@ public class InvoicesController : ControllerBase
                 invoice.PaidAt,
                 invoice.CreatedAt,
                 invoice.Items.Select(it => new InvoiceItemDto(it.Id, it.Description, it.Quantity, it.UnitPrice, it.Amount)).ToList(),
-                invoice.ClientId
+                invoice.ClientId,
+                invoice.PaymentMethod,
+                invoice.PaymentProofUrl,
+                invoice.PaymentNotes
             );
 
             return Ok(new { success = true, message = "Invoice berhasil dibuat.", data = dto });
@@ -611,6 +807,7 @@ public class InvoicesController : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<IActionResult> UpdateInvoice(int id, [FromBody] UpdateInvoiceRequest request)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         var invoice = await _context.Invoices.Include(i => i.Items).FirstOrDefaultAsync(i => i.Id == id);
         if (invoice == null)
         {
@@ -700,6 +897,15 @@ public class InvoicesController : ControllerBase
         invoice.TotalAmount = Math.Max(0, subTotal + invoice.TaxAmount - invoice.DiscountAmount);
         invoice.UpdatedAt = DateTimeOffset.UtcNow;
 
+        var relatedTasks = await _context.Tasks.Where(t => t.Tags != null && t.Tags.Contains($"INV_ID_{invoice.Id}")).ToListAsync();
+        foreach (var t in relatedTasks)
+        {
+            t.StartDate = invoice.IssueDate;
+            t.DueDate = invoice.DueDate;
+            t.ProjectId = invoice.ProjectId;
+            t.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
         try
         {
             await _context.SaveChangesAsync();
@@ -733,7 +939,10 @@ public class InvoicesController : ControllerBase
                 invoice.PaidAt,
                 invoice.CreatedAt,
                 invoice.Items.Select(it => new InvoiceItemDto(it.Id, it.Description, it.Quantity, it.UnitPrice, it.Amount)).ToList(),
-                invoice.ClientId
+                invoice.ClientId,
+                invoice.PaymentMethod,
+                invoice.PaymentProofUrl,
+                invoice.PaymentNotes
             );
 
             return Ok(new { success = true, message = "Invoice berhasil diperbarui.", data = dto });
@@ -753,6 +962,7 @@ public class InvoicesController : ControllerBase
     [HttpPatch("{id:int}/status")]
     public async Task<IActionResult> UpdateInvoiceStatus(int id, [FromBody] UpdateInvoiceStatusRequest request)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         var invoice = await _context.Invoices.FirstOrDefaultAsync(i => i.Id == id);
         if (invoice == null)
         {
@@ -776,14 +986,175 @@ public class InvoicesController : ControllerBase
         }
 
         invoice.UpdatedAt = DateTimeOffset.UtcNow;
+
+        var relatedTasks = await _context.Tasks.Where(t => t.Tags != null && t.Tags.Contains($"INV_ID_{invoice.Id}")).ToListAsync();
+        foreach (var t in relatedTasks)
+        {
+            if (request.Status == InvoiceStatus.Paid)
+            {
+                t.Status = Domain.Enums.TaskStatus.Done;
+                t.Progress = 100;
+            }
+            else if (request.Status == InvoiceStatus.Cancelled)
+            {
+                t.Status = Domain.Enums.TaskStatus.Overdue;
+            }
+            else
+            {
+                t.Status = Domain.Enums.TaskStatus.Todo;
+                if (t.Progress == 100) t.Progress = 0;
+            }
+            t.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
         await _context.SaveChangesAsync();
 
         return Ok(new { success = true, message = "Status invoice berhasil diperbarui.", data = invoice });
     }
 
+    [HttpPost("{id:int}/payment")]
+    public async Task<IActionResult> RecordPayment(
+        int id,
+        [FromForm] RecordInvoicePaymentRequest request,
+        IFormFile? paymentProof = null)
+    {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
+        await EnsureInvoiceTablesAsync();
+
+        var invoice = await _context.Invoices
+            .Include(i => i.Company)
+            .Include(i => i.Project)
+            .Include(i => i.CreatedByUser)
+            .Include(i => i.Items)
+            .FirstOrDefaultAsync(i => i.Id == id);
+
+        if (invoice == null)
+        {
+            return NotFound(new { success = false, message = "Invoice tidak ditemukan." });
+        }
+
+        var userCompanyId = await GetUserCompanyIdAsync();
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && invoice.CompanyId != userCompanyId.Value)
+        {
+            return StatusCode(403, new { success = false, message = "Anda tidak berhak mencatat pembayaran untuk invoice ini." });
+        }
+
+        // Handle file upload for payment proof if provided
+        if (paymentProof != null && paymentProof.Length > 0)
+        {
+            var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf" };
+            var ext = Path.GetExtension(paymentProof.FileName).ToLowerInvariant();
+            if (!allowedExtensions.Contains(ext))
+            {
+                return BadRequest(new { success = false, message = "Format berkas bukti pembayaran tidak didukung. Harap unggah berkas gambar (JPG, PNG, WEBP) atau PDF." });
+            }
+
+            // Max 10MB
+            if (paymentProof.Length > 10 * 1024 * 1024)
+            {
+                return BadRequest(new { success = false, message = "Ukuran berkas bukti pembayaran melebihi batas maksimal 10 MB." });
+            }
+
+            var contentRoot = _environment?.ContentRootPath ?? Directory.GetCurrentDirectory();
+            var uploadDir = Path.Combine(contentRoot, "uploads", "invoices", "payments");
+            if (!Directory.Exists(uploadDir))
+            {
+                Directory.CreateDirectory(uploadDir);
+            }
+
+            var uniqueFileName = $"pay_{invoice.Id}_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}{ext}";
+            var physicalPath = Path.Combine(uploadDir, uniqueFileName);
+
+            using (var stream = new FileStream(physicalPath, FileMode.Create))
+            {
+                await paymentProof.CopyToAsync(stream);
+            }
+
+            invoice.PaymentProofUrl = $"/uploads/invoices/payments/{uniqueFileName}";
+        }
+
+        // Validate payment amount (allow partial payment / shortfall)
+        decimal paymentAmount;
+        if (request.Amount.HasValue)
+        {
+            if (request.Amount.Value <= 0m)
+            {
+                return BadRequest(new { success = false, message = "Nominal pembayaran harus lebih besar dari 0." });
+            }
+            paymentAmount = request.Amount.Value;
+        }
+        else
+        {
+            var remaining = invoice.TotalAmount - invoice.PaidAmount;
+            paymentAmount = remaining > 0m ? remaining : invoice.TotalAmount;
+        }
+
+        // Set payment details
+        var paymentDate = request.PaymentDate ?? DateTimeOffset.UtcNow;
+        invoice.PaidAt = paymentDate;
+
+        var method = (request.PaymentMethod ?? "CASH").Trim().ToUpperInvariant();
+        if (method != "CASH" && method != "BANK TRANSFER" && method != "CREDIT" && method != "OTHERS")
+        {
+            method = "CASH";
+        }
+        invoice.PaymentMethod = method;
+
+        if (!string.IsNullOrWhiteSpace(request.PaymentNotes))
+        {
+            invoice.PaymentNotes = request.PaymentNotes.Trim();
+        }
+
+        await RecalculateInvoicePaymentsAsync(invoice, addedAmount: paymentAmount);
+
+        if (invoice.ShortfallAmount == 0m)
+        {
+            var relatedPaymentTasks = await _context.Tasks.Where(t => t.Tags != null && t.Tags.Contains($"INV_ID_{invoice.Id}")).ToListAsync();
+            foreach (var t in relatedPaymentTasks)
+            {
+                t.Status = Domain.Enums.TaskStatus.Done;
+                t.Progress = 100;
+                t.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+        }
+
+        var paymentRecord = new InvoicePayment
+        {
+            InvoiceId = invoice.Id,
+            ClientId = invoice.ClientId,
+            ClientName = invoice.ClientName,
+            CompanyId = invoice.CompanyId,
+            PaymentDate = paymentDate,
+            PaymentMethod = method,
+            Amount = paymentAmount,
+            Notes = invoice.PaymentNotes,
+            PaymentProofUrl = invoice.PaymentProofUrl,
+            CreatedByUserId = _tenantService.UserId,
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+        _context.InvoicePayments.Add(paymentRecord);
+
+        await _context.SaveChangesAsync();
+
+        var dto = MapToInvoiceDto(invoice);
+
+        string message = invoice.ShortfallAmount > 0m
+            ? $"Pembayaran sebesar Rp {paymentAmount:N0} untuk invoice {invoice.InvoiceNumber} berhasil dicatat dengan selisih kurang bayar Rp {invoice.ShortfallAmount:N0}."
+            : $"Pembayaran invoice {invoice.InvoiceNumber} berhasil dicatat dan status telah diperbarui menjadi Lunas.";
+
+        return Ok(new
+        {
+            success = true,
+            message,
+            data = dto
+        });
+    }
+
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteInvoice(int id)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         var invoice = await _context.Invoices.Include(i => i.Items).FirstOrDefaultAsync(i => i.Id == id);
         if (invoice == null)
         {
@@ -813,6 +1184,7 @@ public class InvoicesController : ControllerBase
         [FromQuery] bool? isActive = null,
         [FromQuery] int? companyId = null)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         await EnsureInvoiceTablesAsync();
 
         var userCompanyId = await GetUserCompanyIdAsync();
@@ -870,6 +1242,7 @@ public class InvoicesController : ControllerBase
     [HttpGet("items/{id:int}")]
     public async Task<IActionResult> GetInvoiceItemById(int id)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         await EnsureInvoiceTablesAsync();
 
         var item = await _context.MasterInvoiceItems
@@ -910,6 +1283,7 @@ public class InvoicesController : ControllerBase
     [HttpPost("items")]
     public async Task<IActionResult> CreateInvoiceItem([FromBody] CreateMasterInvoiceItemRequest request)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         await EnsureInvoiceTablesAsync();
 
         if (string.IsNullOrWhiteSpace(request.Name))
@@ -980,6 +1354,7 @@ public class InvoicesController : ControllerBase
     [HttpPut("items/{id:int}")]
     public async Task<IActionResult> UpdateInvoiceItem(int id, [FromBody] UpdateMasterInvoiceItemRequest request)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         await EnsureInvoiceTablesAsync();
 
         var item = await _context.MasterInvoiceItems.IgnoreQueryFilters().FirstOrDefaultAsync(i => i.Id == id);
@@ -1043,6 +1418,7 @@ public class InvoicesController : ControllerBase
     [HttpDelete("items/{id:int}")]
     public async Task<IActionResult> DeleteInvoiceItem(int id)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         await EnsureInvoiceTablesAsync();
 
         var item = await _context.MasterInvoiceItems.IgnoreQueryFilters().FirstOrDefaultAsync(i => i.Id == id);
@@ -1066,6 +1442,7 @@ public class InvoicesController : ControllerBase
     [HttpGet("item-options")]
     public async Task<IActionResult> GetItemOptions([FromQuery] int? companyId = null)
     {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         await EnsureInvoiceTablesAsync();
 
         var userCompanyId = await GetUserCompanyIdAsync();
@@ -1097,6 +1474,331 @@ public class InvoicesController : ControllerBase
             .ToListAsync();
 
         return Ok(new { success = true, data = items });
+    }
+
+    [HttpGet("payments")]
+    public async Task<IActionResult> GetPayments(
+        [FromQuery] int? companyId = null,
+        [FromQuery] int? clientId = null,
+        [FromQuery] int? invoiceId = null,
+        [FromQuery] string? paymentMethod = null,
+        [FromQuery] string? search = null)
+    {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
+        await EnsureInvoiceTablesAsync();
+        var userCompanyId = await GetUserCompanyIdAsync();
+
+        var query = _context.InvoicePayments
+            .Include(p => p.Company)
+            .Include(p => p.Invoice)
+            .Include(p => p.Client)
+            .Include(p => p.CreatedByUser)
+            .AsNoTracking()
+            .AsQueryable();
+
+        if (!_tenantService.IsSuperAdmin)
+        {
+            if (userCompanyId.HasValue)
+            {
+                query = query.Where(p => p.CompanyId == userCompanyId.Value);
+            }
+        }
+        else if (companyId.HasValue)
+        {
+            query = query.Where(p => p.CompanyId == companyId.Value);
+        }
+
+        if (clientId.HasValue)
+        {
+            query = query.Where(p => p.ClientId == clientId.Value);
+        }
+
+        if (invoiceId.HasValue)
+        {
+            query = query.Where(p => p.InvoiceId == invoiceId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(paymentMethod) && paymentMethod != "all")
+        {
+            var pm = paymentMethod.Trim().ToUpperInvariant();
+            query = query.Where(p => p.PaymentMethod == pm);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim().ToLower();
+            query = query.Where(p => p.ClientName.ToLower().Contains(s) ||
+                                     (p.Invoice != null && p.Invoice.InvoiceNumber.ToLower().Contains(s)) ||
+                                     (p.Notes != null && p.Notes.ToLower().Contains(s)));
+        }
+
+        var list = await query
+            .OrderByDescending(p => p.PaymentDate)
+            .ThenByDescending(p => p.CreatedAt)
+            .ToListAsync();
+
+        var dtos = list.Select(p => new PaymentRecordDto(
+            p.Id,
+            p.InvoiceId,
+            p.Invoice?.InvoiceNumber,
+            p.ClientId,
+            p.ClientName,
+            p.CompanyId,
+            p.Company?.Name,
+            p.PaymentDate,
+            p.PaymentMethod,
+            p.Amount,
+            p.Notes,
+            p.PaymentProofUrl,
+            p.CreatedByUserId,
+            p.CreatedByUser?.FullName,
+            p.CreatedAt
+        )).ToList();
+
+        var summary = new PaymentSummaryDto(
+            TotalAmount: dtos.Sum(x => x.Amount),
+            TotalTransactions: dtos.Count,
+            TotalCash: dtos.Where(x => x.PaymentMethod == "CASH").Sum(x => x.Amount),
+            TotalBankTransfer: dtos.Where(x => x.PaymentMethod == "BANK TRANSFER").Sum(x => x.Amount),
+            TotalCredit: dtos.Where(x => x.PaymentMethod == "CREDIT").Sum(x => x.Amount),
+            TotalOthers: dtos.Where(x => x.PaymentMethod == "OTHERS").Sum(x => x.Amount)
+        );
+
+        return Ok(new
+        {
+            success = true,
+            data = dtos,
+            summary
+        });
+    }
+
+    [HttpPost("payments")]
+    public async Task<IActionResult> CreatePayment(
+        [FromForm] CreateInvoicePaymentRecordRequest request,
+        IFormFile? paymentProof = null)
+    {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
+        await EnsureInvoiceTablesAsync();
+
+        if (string.IsNullOrWhiteSpace(request.ClientName))
+        {
+            return BadRequest(new { success = false, message = "Nama Client wajib diisi." });
+        }
+
+        if (request.Amount <= 0)
+        {
+            return BadRequest(new { success = false, message = "Nominal pembayaran harus lebih besar dari 0." });
+        }
+
+        var method = (request.PaymentMethod ?? "CASH").Trim().ToUpperInvariant();
+        if (method != "CASH" && method != "BANK TRANSFER" && method != "CREDIT" && method != "OTHERS")
+        {
+            method = "CASH";
+        }
+
+        // Validate notes max length 1500
+        string? notes = request.Notes?.Trim();
+        if (notes != null && notes.Length > 1500)
+        {
+            notes = notes.Substring(0, 1500);
+        }
+
+        var paymentDate = request.PaymentDate ?? DateTimeOffset.UtcNow;
+
+        var userCompanyId = await GetUserCompanyIdAsync();
+        int targetCompanyId = request.CompanyId ?? userCompanyId ?? 1;
+
+        Invoice? invoice = null;
+        if (request.InvoiceId.HasValue)
+        {
+            invoice = await _context.Invoices
+                .Include(i => i.Company)
+                .Include(i => i.Items)
+                .FirstOrDefaultAsync(i => i.Id == request.InvoiceId.Value);
+
+            if (invoice != null)
+            {
+                targetCompanyId = invoice.CompanyId;
+                if (request.ClientId == null && invoice.ClientId.HasValue)
+                {
+                    request.ClientId = invoice.ClientId;
+                }
+            }
+        }
+        else if (request.ClientId.HasValue)
+        {
+            // Auto match open invoice for this client if exists
+            invoice = await _context.Invoices
+                .Include(i => i.Company)
+                .Include(i => i.Items)
+                .Where(i => i.ClientId == request.ClientId.Value && i.Status != InvoiceStatus.Paid && i.Status != InvoiceStatus.Cancelled)
+                .OrderBy(i => i.IssueDate)
+                .FirstOrDefaultAsync();
+
+            if (invoice != null)
+            {
+                request.InvoiceId = invoice.Id;
+                targetCompanyId = invoice.CompanyId;
+            }
+        }
+
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && targetCompanyId != userCompanyId.Value)
+        {
+            return StatusCode(403, new { success = false, message = "Anda tidak berhak mencatat pembayaran untuk perusahaan ini." });
+        }
+
+        string? proofUrl = null;
+        if (paymentProof != null && paymentProof.Length > 0)
+        {
+            var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf" };
+            var ext = Path.GetExtension(paymentProof.FileName).ToLowerInvariant();
+            if (!allowedExtensions.Contains(ext))
+            {
+                return BadRequest(new { success = false, message = "Format berkas bukti pembayaran tidak didukung (gunakan JPG, PNG, WEBP, atau PDF)." });
+            }
+
+            if (paymentProof.Length > 10 * 1024 * 1024)
+            {
+                return BadRequest(new { success = false, message = "Ukuran berkas melebihi batas maksimal 10 MB." });
+            }
+
+            var contentRoot = _environment?.ContentRootPath ?? Directory.GetCurrentDirectory();
+            var uploadDir = Path.Combine(contentRoot, "uploads", "invoices", "payments");
+            if (!Directory.Exists(uploadDir)) Directory.CreateDirectory(uploadDir);
+
+            var uniqueFileName = $"pay_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}{ext}";
+            var physicalPath = Path.Combine(uploadDir, uniqueFileName);
+
+            using (var stream = new FileStream(physicalPath, FileMode.Create))
+            {
+                await paymentProof.CopyToAsync(stream);
+            }
+
+            proofUrl = $"/uploads/invoices/payments/{uniqueFileName}";
+        }
+
+        // If invoice is associated, update invoice payment totals & shortfall
+        if (invoice != null)
+        {
+            invoice.PaidAt = paymentDate;
+            invoice.PaymentMethod = method;
+            if (!string.IsNullOrEmpty(notes))
+            {
+                invoice.PaymentNotes = notes;
+            }
+            if (!string.IsNullOrEmpty(proofUrl))
+            {
+                invoice.PaymentProofUrl = proofUrl;
+            }
+
+            await RecalculateInvoicePaymentsAsync(invoice, addedAmount: request.Amount);
+
+            if (invoice.ShortfallAmount == 0m)
+            {
+                var relatedPaymentTasks = await _context.Tasks.Where(t => t.Tags != null && t.Tags.Contains($"INV_ID_{invoice.Id}")).ToListAsync();
+                foreach (var t in relatedPaymentTasks)
+                {
+                    t.Status = Domain.Enums.TaskStatus.Done;
+                    t.Progress = 100;
+                    t.UpdatedAt = DateTimeOffset.UtcNow;
+                }
+            }
+        }
+
+        var payment = new InvoicePayment
+        {
+            InvoiceId = invoice?.Id ?? request.InvoiceId,
+            ClientId = request.ClientId,
+            ClientName = request.ClientName.Trim(),
+            CompanyId = targetCompanyId,
+            PaymentDate = paymentDate,
+            PaymentMethod = method,
+            Amount = request.Amount,
+            Notes = notes,
+            PaymentProofUrl = proofUrl,
+            CreatedByUserId = _tenantService.UserId,
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+
+        _context.InvoicePayments.Add(payment);
+        await _context.SaveChangesAsync();
+
+        var company = await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == targetCompanyId);
+        var user = !string.IsNullOrEmpty(_tenantService.UserId)
+            ? await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _tenantService.UserId)
+            : null;
+
+        var dto = new PaymentRecordDto(
+            payment.Id,
+            payment.InvoiceId,
+            invoice?.InvoiceNumber,
+            payment.ClientId,
+            payment.ClientName,
+            payment.CompanyId,
+            company?.Name,
+            payment.PaymentDate,
+            payment.PaymentMethod,
+            payment.Amount,
+            payment.Notes,
+            payment.PaymentProofUrl,
+            payment.CreatedByUserId,
+            user?.FullName,
+            payment.CreatedAt
+        );
+
+        string msg = invoice != null
+            ? (invoice.ShortfallAmount > 0m
+                ? $"Pembayaran sebesar Rp {payment.Amount:N0} untuk {payment.ClientName} berhasil dicatat dengan selisih kurang bayar Rp {invoice.ShortfallAmount:N0} pada Invoice {invoice.InvoiceNumber}."
+                : $"Pembayaran sebesar Rp {payment.Amount:N0} untuk {payment.ClientName} berhasil dicatat dan Invoice {invoice.InvoiceNumber} telah LUNAS.")
+            : $"Pembayaran sebesar Rp {payment.Amount:N0} untuk {payment.ClientName} berhasil dicatat.";
+
+        return Ok(new
+        {
+            success = true,
+            message = msg,
+            data = dto
+        });
+    }
+
+    [HttpDelete("payments/{id:int}")]
+    public async Task<IActionResult> DeletePayment(int id)
+    {
+        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
+        await EnsureInvoiceTablesAsync();
+
+        var payment = await _context.InvoicePayments
+            .Include(p => p.Invoice)
+            .FirstOrDefaultAsync(p => p.Id == id);
+
+        if (payment == null)
+        {
+            return NotFound(new { success = false, message = "Data pembayaran tidak ditemukan." });
+        }
+
+        var userCompanyId = await GetUserCompanyIdAsync();
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && payment.CompanyId != userCompanyId.Value)
+        {
+            return StatusCode(403, new { success = false, message = "Anda tidak berhak menghapus data pembayaran ini." });
+        }
+
+        // Recalculate invoice payment totals & shortfall after deleting payment
+        if (payment.InvoiceId.HasValue && payment.Invoice != null)
+        {
+            await RecalculateInvoicePaymentsAsync(payment.Invoice, excludePaymentId: id);
+            if (payment.Invoice.PaidAmount <= 0m)
+            {
+                payment.Invoice.Status = InvoiceStatus.Sent;
+                payment.Invoice.PaidAt = null;
+                payment.Invoice.PaymentMethod = null;
+                payment.Invoice.PaymentNotes = null;
+            }
+        }
+
+        _context.InvoicePayments.Remove(payment);
+        await _context.SaveChangesAsync();
+
+        return Ok(new { success = true, message = "Data pembayaran berhasil dihapus." });
     }
 }
 

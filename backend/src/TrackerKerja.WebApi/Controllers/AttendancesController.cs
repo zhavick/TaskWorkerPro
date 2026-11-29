@@ -68,6 +68,12 @@ public class AttendancesController : ControllerBase
         return _tenantService.CompanyId;
     }
 
+    private static DateOnly GetCurrentWibDate()
+    {
+        var tzOffset = TimeSpan.FromHours(7); // WIB
+        return DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(tzOffset).DateTime);
+    }
+
     [HttpGet("today")]
     public async Task<IActionResult> GetTodayStatus()
     {
@@ -75,8 +81,7 @@ public class AttendancesController : ControllerBase
         if (string.IsNullOrEmpty(userId)) return Unauthorized();
 
         var tzOffset = TimeSpan.FromHours(7); // WIB
-        var nowTz = DateTimeOffset.UtcNow.ToOffset(tzOffset);
-        var today = DateOnly.FromDateTime(nowTz.DateTime);
+        var today = GetCurrentWibDate();
 
         var attendance = await _context.Attendances
             .FirstOrDefaultAsync(a => a.UserId == userId && a.Date == today);
@@ -169,7 +174,7 @@ public class AttendancesController : ControllerBase
         var userId = _tenantService.UserId;
         if (string.IsNullOrEmpty(userId)) return Unauthorized();
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = GetCurrentWibDate();
         var existing = await _context.Attendances.FirstOrDefaultAsync(a => a.UserId == userId && a.Date == today);
         if (existing != null && existing.ClockIn.HasValue)
         {
@@ -212,7 +217,7 @@ public class AttendancesController : ControllerBase
         var userId = _tenantService.UserId;
         if (string.IsNullOrEmpty(userId)) return Unauthorized();
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = GetCurrentWibDate();
         var existing = await _context.Attendances.FirstOrDefaultAsync(a => a.UserId == userId && a.Date == today);
         if (existing == null || !existing.ClockIn.HasValue)
         {
@@ -392,7 +397,7 @@ public class AttendancesController : ControllerBase
         [FromQuery] DateOnly? date = null,
         [FromQuery] int? companyId = null)
     {
-        var targetDate = date ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var targetDate = date ?? GetCurrentWibDate();
         var targetCompany = ResolveTargetCompanyId(companyId);
 
         var records = await _context.Attendances

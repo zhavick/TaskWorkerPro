@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using TrackerKerja.Application.Common.Interfaces;
 using TrackerKerja.Domain.Entities;
 
@@ -16,6 +17,8 @@ public class AppDbContext : DbContext
 
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<UserCareer> UserCareers => Set<UserCareer>();
+    public DbSet<UserSkill> UserSkills => Set<UserSkill>();
     public DbSet<AppRole> Roles => Set<AppRole>();
     public DbSet<AppUserRole> UserRoles => Set<AppUserRole>();
     public DbSet<UserRefreshToken> UserRefreshTokens => Set<UserRefreshToken>();
@@ -49,12 +52,16 @@ public class AppDbContext : DbContext
     public DbSet<CompanyTimesheetConfig> CompanyTimesheetConfigs => Set<CompanyTimesheetConfig>();
     public DbSet<Holiday> Holidays => Set<Holiday>();
     public DbSet<Client> Clients => Set<Client>();
+    public DbSet<ProjectSharedCompany> ProjectSharedCompanies => Set<ProjectSharedCompany>();
     public DbSet<IssueTicket> IssueTickets => Set<IssueTicket>();
     public DbSet<IssueTicketComment> IssueTicketComments => Set<IssueTicketComment>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
+    public DbSet<InvoicePayment> InvoicePayments => Set<InvoicePayment>();
     public DbSet<CompanyDocument> Documents => Set<CompanyDocument>();
     public DbSet<MasterInvoiceItem> MasterInvoiceItems => Set<MasterInvoiceItem>();
+    public DbSet<MasterItemCategory> MasterItemCategories => Set<MasterItemCategory>();
+    public DbSet<UserMessage> Messages => Set<UserMessage>();
 
     public int? CurrentCompanyId => _tenantService?.CompanyId;
     public bool IsCurrentUserAdmin => _tenantService?.IsAdmin ?? false;
@@ -67,6 +74,18 @@ public class AppDbContext : DbContext
         // 1. Table Names Mapping
         modelBuilder.Entity<Company>().ToTable("companies");
         modelBuilder.Entity<AppUser>().ToTable("asp_net_users");
+        modelBuilder.Entity<UserCareer>().ToTable("user_careers");
+        modelBuilder.Entity<UserCareer>()
+            .HasOne(c => c.User)
+            .WithMany(u => u.Careers)
+            .HasForeignKey(c => c.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<UserSkill>().ToTable("user_skills");
+        modelBuilder.Entity<UserSkill>()
+            .HasOne(s => s.User)
+            .WithMany(u => u.Skills)
+            .HasForeignKey(s => s.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<AppRole>().ToTable("asp_net_roles");
         modelBuilder.Entity<AppUserRole>(entity =>
         {
@@ -81,6 +100,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<SystemSetting>().ToTable("system_settings");
         modelBuilder.Entity<EmailTemplate>().ToTable("email_templates");
         modelBuilder.Entity<Project>().ToTable("projects");
+        modelBuilder.Entity<ProjectSharedCompany>().ToTable("project_shared_companies");
         modelBuilder.Entity<WorkTask>().ToTable("tasks");
         modelBuilder.Entity<WorkSession>().ToTable("sessions");
         modelBuilder.Entity<Attendance>().ToTable("attendances");
@@ -103,6 +123,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<IssueTicketComment>().ToTable("issue_ticket_comments");
         modelBuilder.Entity<Invoice>().ToTable("invoices");
         modelBuilder.Entity<InvoiceItem>().ToTable("invoice_items");
+        modelBuilder.Entity<InvoicePayment>().ToTable("invoice_payments");
         modelBuilder.Entity<CompanyDocument>().ToTable("documents");
 
         // 2. Primary Keys & Unique Constraints
@@ -148,6 +169,40 @@ public class AppDbContext : DbContext
             .WithMany()
             .HasForeignKey(p => p.ProjectManagerId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<Company>()
+            .HasOne(c => c.CreatedByCompany)
+            .WithMany(c => c.ClientCompanies)
+            .HasForeignKey(c => c.CreatedByCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<Project>()
+            .HasOne(p => p.Company)
+            .WithMany(c => c.Projects)
+            .HasForeignKey(p => p.CompanyId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<Project>()
+            .HasOne(p => p.ClientCompany)
+            .WithMany(c => c.ClientProjects)
+            .HasForeignKey(p => p.ClientCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<ProjectSharedCompany>()
+            .HasIndex(psc => new { psc.ProjectId, psc.CompanyId })
+            .IsUnique();
+
+        modelBuilder.Entity<ProjectSharedCompany>()
+            .HasOne(psc => psc.Project)
+            .WithMany(p => p.SharedCompanies)
+            .HasForeignKey(psc => psc.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<ProjectSharedCompany>()
+            .HasOne(psc => psc.Company)
+            .WithMany(c => c.SharedProjects)
+            .HasForeignKey(psc => psc.CompanyId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<WorkSession>()
             .HasOne(s => s.Task)
@@ -222,6 +277,30 @@ public class AppDbContext : DbContext
             .HasForeignKey(it => it.InvoiceId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        modelBuilder.Entity<InvoicePayment>()
+            .HasOne(p => p.Invoice)
+            .WithMany(i => i.Payments)
+            .HasForeignKey(p => p.InvoiceId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<InvoicePayment>()
+            .HasOne(p => p.Company)
+            .WithMany()
+            .HasForeignKey(p => p.CompanyId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<InvoicePayment>()
+            .HasOne(p => p.Client)
+            .WithMany()
+            .HasForeignKey(p => p.ClientId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<InvoicePayment>()
+            .HasOne(p => p.CreatedByUser)
+            .WithMany()
+            .HasForeignKey(p => p.CreatedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         modelBuilder.Entity<IssueTicket>()
             .HasOne(t => t.Company)
             .WithMany()
@@ -280,10 +359,13 @@ public class AppDbContext : DbContext
         // SuperAdmin can see across companies when CurrentCompanyId == null,
         // but any user with an assigned corporation (including Corporate Admin) is strictly restricted to their own corporation!
         modelBuilder.Entity<WorkTask>().HasQueryFilter(t =>
-            IsCurrentUserSuperAdmin || CurrentCompanyId == null || t.CompanyId == CurrentCompanyId);
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || t.CompanyId == CurrentCompanyId ||
+            (t.Project != null && ((t.Project.IsSharedWithClient && t.Project.ClientCompanyId == CurrentCompanyId) || t.Project.SharedCompanies.Any(sc => sc.CompanyId == CurrentCompanyId))));
 
         modelBuilder.Entity<Project>().HasQueryFilter(p =>
-            IsCurrentUserSuperAdmin || CurrentCompanyId == null || p.CompanyId == CurrentCompanyId);
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || p.CompanyId == CurrentCompanyId ||
+            (p.IsSharedWithClient && p.ClientCompanyId == CurrentCompanyId) ||
+            p.SharedCompanies.Any(sc => sc.CompanyId == CurrentCompanyId));
 
         modelBuilder.Entity<WorkNote>().HasQueryFilter(n =>
             IsCurrentUserSuperAdmin || IsCurrentUserAdmin || n.CompanyId == null || CurrentCompanyId == null || n.CompanyId == CurrentCompanyId || n.Category == "SOP");
@@ -354,11 +436,71 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Invoice>().HasQueryFilter(inv =>
             IsCurrentUserSuperAdmin || CurrentCompanyId == null || inv.CompanyId == CurrentCompanyId);
 
+        modelBuilder.Entity<InvoicePayment>().HasQueryFilter(p =>
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || p.CompanyId == CurrentCompanyId);
+
         modelBuilder.Entity<CompanyDocument>().HasQueryFilter(d =>
             IsCurrentUserSuperAdmin || IsCurrentUserAdmin || CurrentCompanyId == null || d.CompanyId == CurrentCompanyId || d.Category == "SOP");
 
         modelBuilder.Entity<MasterInvoiceItem>().ToTable("master_invoice_items");
         modelBuilder.Entity<MasterInvoiceItem>().HasQueryFilter(it =>
             IsCurrentUserSuperAdmin || CurrentCompanyId == null || it.CompanyId == CurrentCompanyId);
+
+        modelBuilder.Entity<MasterItemCategory>().ToTable("master_item_categories");
+        modelBuilder.Entity<MasterItemCategory>().HasQueryFilter(c =>
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || c.CompanyId == null || c.CompanyId == CurrentCompanyId);
+
+        modelBuilder.Entity<UserMessage>().ToTable("user_messages");
+        modelBuilder.Entity<UserMessage>()
+            .HasOne(m => m.Sender)
+            .WithMany()
+            .HasForeignKey(m => m.SenderId)
+            .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<UserMessage>()
+            .HasOne(m => m.Receiver)
+            .WithMany()
+            .HasForeignKey(m => m.ReceiverId)
+            .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<UserMessage>()
+            .HasOne(m => m.SenderCompany)
+            .WithMany()
+            .HasForeignKey(m => m.SenderCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<UserMessage>()
+            .HasOne(m => m.ReceiverCompany)
+            .WithMany()
+            .HasForeignKey(m => m.ReceiverCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
+    }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+
+        configurationBuilder.Properties<DateTimeOffset>()
+            .HaveConversion<DateTimeOffsetToUtcConverter>();
+
+        configurationBuilder.Properties<DateTimeOffset?>()
+            .HaveConversion<NullableDateTimeOffsetToUtcConverter>();
+    }
+}
+
+public class DateTimeOffsetToUtcConverter : ValueConverter<DateTimeOffset, DateTimeOffset>
+{
+    public DateTimeOffsetToUtcConverter()
+        : base(
+            d => d.ToUniversalTime(),
+            d => d.ToUniversalTime())
+    {
+    }
+}
+
+public class NullableDateTimeOffsetToUtcConverter : ValueConverter<DateTimeOffset?, DateTimeOffset?>
+{
+    public NullableDateTimeOffsetToUtcConverter()
+        : base(
+            d => d.HasValue ? d.Value.ToUniversalTime() : d,
+            d => d.HasValue ? d.Value.ToUniversalTime() : d)
+    {
     }
 }

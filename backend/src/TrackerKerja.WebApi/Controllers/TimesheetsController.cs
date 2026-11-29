@@ -327,10 +327,13 @@ public class TimesheetsController : ControllerBase
         [FromQuery] DateTimeOffset? startDate = null,
         [FromQuery] DateTimeOffset? endDate = null,
         [FromQuery] int? projectId = null,
-        [FromQuery] string? userId = null)
+        [FromQuery] string? userId = null,
+        [FromQuery] int? companyId = null)
     {
+        var isAdmin = _tenantService.IsAdmin || _tenantService.IsSuperAdmin;
+        var targetCompanyId = isAdmin ? companyId : _tenantService.CompanyId;
         var filter = new TimesheetExportFilter(startDate, endDate, projectId, userId);
-        var bytes = await _excelService.GenerateTimesheetExcelAsync(filter, _tenantService.CompanyId);
+        var bytes = await _excelService.GenerateTimesheetExcelAsync(filter, targetCompanyId);
 
         var fileName = $"Timesheet_Report_{DateTimeOffset.UtcNow:yyyyMMdd_HHmmss}.xlsx";
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
@@ -342,7 +345,8 @@ public class TimesheetsController : ControllerBase
         [FromQuery] string? userId = null,
         [FromQuery] int? companyId = null)
     {
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && companyId.HasValue && companyId.Value != _tenantService.CompanyId.Value)
+        var isAdmin = _tenantService.IsAdmin || _tenantService.IsSuperAdmin;
+        if (!isAdmin && _tenantService.CompanyId.HasValue && companyId.HasValue && companyId.Value != _tenantService.CompanyId.Value)
         {
             return Forbid();
         }
@@ -350,29 +354,36 @@ public class TimesheetsController : ControllerBase
         var targetCompanyId = companyId ?? _tenantService.CompanyId;
         if (!targetCompanyId.HasValue)
         {
+            var firstComp = await _context.Companies.IgnoreQueryFilters().AsNoTracking().OrderBy(c => c.Id).FirstOrDefaultAsync();
+            targetCompanyId = firstComp?.Id;
+        }
+        if (!targetCompanyId.HasValue)
+        {
             return BadRequest(new { success = false, message = "ID perusahaan tidak valid." });
         }
 
         // RBAC: Non-admin can only export their own timesheet
         var currentUserId = _tenantService.UserId;
-        if (!_tenantService.IsAdmin)
+        if (!isAdmin)
         {
             if (string.IsNullOrEmpty(currentUserId)) return Unauthorized();
             userId = currentUserId;
         }
 
-        var period = await _context.TimesheetPeriods.FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == targetCompanyId.Value);
+        var period = await _context.TimesheetPeriods.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == targetCompanyId.Value);
         if (period == null)
         {
             return NotFound(new { success = false, message = "Periode cut-off tidak ditemukan." });
         }
 
-        var company = await _context.Companies.FirstOrDefaultAsync(c => c.Id == targetCompanyId.Value);
+        var company = await _context.Companies.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.Id == targetCompanyId.Value);
         var companyCode = company?.Code ?? "ELISTEC";
 
         if (!string.IsNullOrWhiteSpace(userId) && userId.ToLowerInvariant() != "all")
         {
-            var targetUser = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId);
+            var targetUser = await _context.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == userId);
             if (targetUser == null) return NotFound(new { success = false, message = "Pengguna tidak ditemukan." });
 
             var excelBytes = await _companyExportService.ExportUserTimesheetAsync(targetCompanyId.Value, periodId, userId);
@@ -384,7 +395,7 @@ public class TimesheetsController : ControllerBase
         else
         {
             // Bulk ZIP
-            if (!_tenantService.IsAdmin) return Forbid();
+            if (!isAdmin) return Forbid();
 
             var zipBytes = await _companyExportService.ExportBulkCompanyTimesheetsZipAsync(targetCompanyId.Value, periodId);
             var safePeriodCode = period.PeriodCode.Replace("/", "-");
@@ -411,8 +422,23 @@ public class TimesheetsController : ControllerBase
             return BadRequest(new { success = false, message = "ID perusahaan tidak valid." });
         }
 
-        var result = await _autoGenService.GenerateTimesheetsAsync(request, targetCompanyId.Value, cancellationToken);
-        return Ok(result);
+        try
+        {
+            var result = await _autoGenService.GenerateTimesheetsAsync(request, targetCompanyId.Value, cancellationToken);
+            if (!result.Success)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new
+            {
+                success = false,
+                message = $"Gagal memproses generate timesheet otomatis: {ex.InnerException?.Message ?? ex.Message}"
+            });
+        }
     }
 
     private async Task SyncAttendanceForSessionAsync(string userId, DateTimeOffset sessionTime)

@@ -34,6 +34,7 @@ import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/tailgrids/core/dialog";
 import { RichTextEditor } from "@/components/common/rich-text-editor";
+import { MarkdownPreview } from "@/components/common/markdown-preview";
 import { SearchableSelect } from "@/components/tailgrids/core/searchable-select";
 import { toast } from "sonner";
 
@@ -1189,7 +1190,11 @@ export default function NotesPage() {
                 title={previewAttachment.fileName}
                 className="w-full h-[72vh] rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-100 dark:bg-gray-800"
               />
-            ) : previewAttachment && (getPreviewType(previewAttachment.fileExtension) === "markdown" || getPreviewType(previewAttachment.fileExtension) === "text") && previewText !== null ? (
+            ) : previewAttachment && getPreviewType(previewAttachment.fileExtension) === "markdown" && previewText !== null ? (
+              <div className="w-full h-[72vh] overflow-auto rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6">
+                <MarkdownPreview content={previewText} />
+              </div>
+            ) : previewAttachment && getPreviewType(previewAttachment.fileExtension) === "text" && previewText !== null ? (
               <div className="w-full h-[72vh] overflow-auto rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-900 text-gray-100 p-4">
                 <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap select-text">
                   {previewText}

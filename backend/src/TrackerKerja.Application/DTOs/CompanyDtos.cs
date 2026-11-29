@@ -15,7 +15,10 @@ public record CompanyDto(
     bool EnableTicketing = true,
     bool EnableInvoicing = true,
     long MaxStorageSizeBytes = 1073741824,
-    long MaxUploadFileSizeBytes = 52428800
+    long MaxUploadFileSizeBytes = 52428800,
+    int? CreatedByCompanyId = null,
+    string? CreatedByCompanyName = null,
+    string? RelationshipRole = null
 );
 
 public record CreateCompanyRequest(
@@ -28,7 +31,16 @@ public record CreateCompanyRequest(
     bool EnableTicketing = true,
     bool EnableInvoicing = true,
     long? MaxStorageSizeBytes = null,
-    long? MaxUploadFileSizeBytes = null
+    long? MaxUploadFileSizeBytes = null,
+    string? InitialMemberFullName = null,
+    string? InitialMemberEmail = null,
+    string? InitialMemberJobTitle = null,
+    string? InitialMemberPassword = null,
+    int? AssociateProjectId = null,
+    string? NewProjectName = null,
+    string? NewProjectDescription = null,
+    decimal? NewProjectBudget = null,
+    DateTimeOffset? NewProjectDeadline = null
 );
 
 public record UpdateCompanyRequest(

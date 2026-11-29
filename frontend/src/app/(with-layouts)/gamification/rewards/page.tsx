@@ -44,7 +44,7 @@ import {
 
 export default function RewardStorePage() {
   const queryClient = useQueryClient();
-  const { isStaff } = useCurrentUser();
+  const { isStaff, isAdmin: hookIsAdmin } = useCurrentUser();
 
   // Tab states
   const [activeTab, setActiveTab] = useState<"catalog" | "my-claims" | "admin-manage" | "admin-approvals">("catalog");
@@ -55,6 +55,9 @@ export default function RewardStorePage() {
   const [claimModalOpen, setClaimModalOpen] = useState(false);
   const [selectedReward, setSelectedReward] = useState<any | null>(null);
   const [claimNotes, setClaimNotes] = useState("");
+
+  // Admin Delete Reward Confirmation Modal state
+  const [rewardToDelete, setRewardToDelete] = useState<any | null>(null);
 
   // Admin Reward CRUD Modal states
   const [rewardModalOpen, setRewardModalOpen] = useState(false);
@@ -88,16 +91,25 @@ export default function RewardStorePage() {
   });
 
   const isAdmin = useMemo(() => {
+    if (hookIsAdmin) return true;
     if (!userProfile) return false;
     const title = (userProfile.jobTitle || "").toLowerCase();
     const email = (userProfile.email || "").toLowerCase();
+    const hasAdminRole =
+      Array.isArray(userProfile.roles) &&
+      userProfile.roles.some((r: string) =>
+        ["administrator", "admin", "superadmin", "r-admin"].includes(String(r).toLowerCase())
+      );
     return (
+      hasAdminRole ||
+      Boolean(userProfile.isAdmin) ||
+      Boolean(userProfile.isSuperAdmin) ||
       title.includes("admin") ||
       title.includes("architect") ||
       email.includes("admin@") ||
       userProfile.id === "usr-superadmin"
     );
-  }, [userProfile]);
+  }, [userProfile, hookIsAdmin]);
 
   // 2. User Gamification Status (Balance & Points)
   const { data: status, refetch: refetchStatus } = useQuery<any>({
@@ -190,16 +202,19 @@ export default function RewardStorePage() {
 
   const deleteRewardMutation = useMutation({
     mutationFn: async (id: number) => {
-      const res = await apiClient.delete(`/gamification/admin/rewards/${id}`);
+      const res = await apiClient.delete(`/gamification/admin/rewards/${id}?force=true`);
       return res.data;
     },
     onSuccess: (data: any) => {
-      toast.success(data.message || "Hadiah berhasil dihapus/dinonaktifkan");
+      toast.success(data.message || "Hadiah berhasil dihapus dari katalog");
+      setRewardToDelete(null);
       refetchRewards();
       refetchAdminRewards();
+      queryClient.invalidateQueries({ queryKey: ["gamificationRewards"] });
+      queryClient.invalidateQueries({ queryKey: ["adminRewardsList"] });
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || "Gagal memproses hadiah");
+      toast.error(err.response?.data?.message || "Gagal menghapus hadiah dari katalog");
     },
   });
 
@@ -558,20 +573,58 @@ export default function RewardStorePage() {
                     className="flex flex-col justify-between overflow-hidden rounded-2xl border border-gray-200 bg-white p-5 shadow-xs transition hover:shadow-md dark:border-gray-800 dark:bg-gray-900"
                   >
                     <div>
-                      {/* Category & Stock */}
-                      <div className="flex items-center justify-between">
+                      {/* Category, Stock & Admin Quick Actions */}
+                      <div className="flex items-center justify-between gap-2">
                         <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
                           {item.category || "Voucher"}
                         </span>
-                        <span
-                          className={`text-[10px] font-semibold ${
-                            item.stock > 0
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-rose-600 dark:text-rose-400"
-                          }`}
-                        >
-                          {item.stock > 0 ? `Tersisa ${item.stock} unit` : "Stok Habis"}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`text-[10px] font-semibold ${
+                              item.stock > 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
+                            }`}
+                          >
+                            {item.stock > 0 ? `Tersisa ${item.stock} unit` : "Stok Habis"}
+                          </span>
+                          {isAdmin && (
+                            <div className="flex items-center gap-1 ml-1">
+                              <button
+                                type="button"
+                                title="Edit Katalog Hadiah"
+                                onClick={() => {
+                                  setRewardFormMode("edit");
+                                  setEditingRewardId(item.id);
+                                  setRewardForm({
+                                    name: item.name,
+                                    description: item.description || "",
+                                    pointCost: item.pointCost,
+                                    stock: item.stock,
+                                    category: item.category || "Voucher",
+                                    icon: item.icon || "gift",
+                                    color: item.color || "indigo",
+                                    isActive: item.isActive ?? true,
+                                    isMonthlyMilestoneReward: false,
+                                    orderIndex: 0,
+                                  });
+                                  setRewardModalOpen(true);
+                                }}
+                                className="flex h-6 w-6 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-indigo-950/40"
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Hapus Katalog Hadiah"
+                                onClick={() => setRewardToDelete(item)}
+                                className="flex h-6 w-6 items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:bg-gray-800 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       {/* Icon & Title */}
@@ -928,11 +981,8 @@ export default function RewardStorePage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => {
-                            if (confirm(`Hapus/nonaktifkan '${reward.name}' dari katalog?`)) {
-                              deleteRewardMutation.mutate(reward.id);
-                            }
-                          }}
+                          title="Hapus Katalog Hadiah"
+                          onClick={() => setRewardToDelete(reward)}
                           className="h-7 w-7 p-0 border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:hover:bg-rose-950/40"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1244,6 +1294,47 @@ export default function RewardStorePage() {
                 </div>
               </>
             )}
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+
+      {/* ======================================================== */}
+      {/* MODAL 4: KONFIRMASI HAPUS KATALOG HADIAH OLEH ADMIN */}
+      {/* ======================================================== */}
+      <Dialog isOpen={!!rewardToDelete} onOpenChange={(open) => !open && setRewardToDelete(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
+              <Trash2 className="h-5 w-5" />
+              Hapus Katalog Hadiah
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody className="space-y-4">
+            <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">
+              Apakah Anda yakin ingin menghapus hadiah{" "}
+              <strong className="text-gray-900 dark:text-white">
+                &ldquo;{rewardToDelete?.name}&rdquo;
+              </strong>{" "}
+              dari katalog Toko Penukaran Hadiah? Tindakan ini akan menghapus item hadiah secara permanen dari daftar katalog.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setRewardToDelete(null)}
+                disabled={deleteRewardMutation.isPending}
+              >
+                Batal
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => rewardToDelete && deleteRewardMutation.mutate(rewardToDelete.id)}
+                disabled={deleteRewardMutation.isPending}
+                className="bg-rose-600 text-white hover:bg-rose-700 font-semibold"
+              >
+                {deleteRewardMutation.isPending ? "Menghapus..." : "Ya, Hapus Hadiah"}
+              </Button>
+            </div>
           </DialogBody>
         </DialogContent>
       </Dialog>

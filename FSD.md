@@ -5,14 +5,14 @@
 
 ### INFORMASI DOKUMEN
 - **Nama Aplikasi**: Work Tracker Pro (TrackerKerja Modern)
-- **Versi Dokumen**: 4.3 (Master Data Client & Unified Invoice Client Picker, Member 2-Day Consecutive Task Gamification Unlock, Task Re-upload Diff & Attendance Sync Edition)
+- **Versi Dokumen**: 4.5 (Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition)
 - **Status**: Disetujui & Terimplementasi Penuh (Production-Ready)
 - **Target Platform**: Web Application (Next.js 16 TurboPack Frontend / ASP.NET Core 8.0 Web API / Docker Multi-Container)
 - **Basis Data**: Entity Framework Core 8.0 dengan PostgreSQL 16 & SQLite Database Engine
 - **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS 21-kolom, Template Standar 9-kolom, & Timesheet Personal)
-- **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection
+- **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (120+ Endpoints)
 - **Repositori Source Code**: [https://github.com/zhavick/TaskWorkerPro.git](https://github.com/zhavick/TaskWorkerPro.git) (Branch `modern`)
-- **Tanggal Rilis & Pembaruan**: 6 November 2026
+- **Tanggal Rilis & Pembaruan**: 26 November 2026
 
 ---
 
@@ -26,7 +26,7 @@
      - [5.1.1 Arsitektur Autentikasi Ganda: Cookie Web & JWT Bearer Token](#511-arsitektur-autentikasi-ganda-cookie-web--jwt-bearer-token)
      - [5.1.2 Keamanan Sesi & Auto-Logout Inaktivitas 1 Jam](#512-keamanan-sesi--auto-logout-inaktivitas-1-jam)
      - [5.1.3 Alur Persetujuan Registrasi Pengguna Baru (Admin Approval Workflow)](#513-alur-persetujuan-registrasi-pengguna-baru-admin-approval-workflow)
-     - [5.1.4 Modul Multi-Tenancy Organisasi & Perusahaan (Company Isolation)](#514-modul-multi-tenancy-organisasi--perusahaan-company-isolation)
+     - [5.1.4 Modul Multi-Tenancy Organisasi, Default MaktabIT Seeding & Company Isolation](#514-modul-multi-tenancy-organisasi-default-maktabit-seeding--company-isolation)
    - [5.2 Modul Sistem Desain Responsif & Mobile Navigation](#52-modul-sistem-desain-responsif--mobile-navigation)
    - [5.3 Modul Sistem Tema Tampilan Dinamis (40 Tema) & Global Font Switcher (5 Google Fonts)](#53-modul-sistem-tema-tampilan-dinamis-40-tema--global-font-switcher-5-google-fonts)
    - [5.4 Modul Manajemen Proyek & Kategori](#54-modul-manajemen-proyek--kategori)
@@ -41,15 +41,19 @@
    - [5.13 Modul Master Data (Prioritas, Status & Milestone SDLC)](#513-modul-master-data-prioritas-status--milestone-sdlc)
    - [5.14 Modul Kalender Tugas Interaktif & Role-Based Scope Filter](#514-modul-kalender-tugas-interaktif--role-based-scope-filter)
    - [5.15 Modul SQL Beautifier & Query Tools](#515-modul-sql-beautifier--query-tools)
-   - [5.16 Modul Multi-Instance Synchronization & File Attachment Sync (Host Induk Sync)](#516-modul-multi-instance-synchronization--file-attachment-sync-host-induk-sync)
-   - [5.17 Modul RESTful API (110+ Endpoints) & Strict Swagger JWT Bearer Authorization](#517-modul-restful-api-110-endpoints--strict-swagger-jwt-bearer-authorization)
+   - [5.16 Modul Multi-Instance Synchronization 500MB, Air-Gapped Package & Clean Data Engine](#516-modul-multi-instance-synchronization-500mb-air-gapped-package--clean-data-engine)
+   - [5.17 Modul RESTful API (120+ Endpoints) & Strict Swagger JWT Bearer Authorization](#517-modul-restful-api-120-endpoints--strict-swagger-jwt-bearer-authorization)
    - [5.18 Modul Integrasi Server Email (SMTP) & Sub-Modul Template Email Event](#518-modul-integrasi-server-email-smtp--sub-modul-template-email-event)
-   - [5.19 Pembaruan Navigasi, Ergonomi Antarmuka, Halaman Login Lottie, Onboarding Tour & AJAX Grid Table Pagination](#519-pembaruan-navigasi-ergonomi-antarmuka-halaman-login-lottie-onboarding-tour--ajax-grid-table-pagination)
+   - [5.19 Pembaruan Navigasi, Branding Login Lottie Kustom, Onboarding Tour & Sticky Floating Save Bar](#519-pembaruan-navigasi-branding-login-lottie-kustom-onboarding-tour--sticky-floating-save-bar)
    - [5.20 Modul Gamifikasi, Standarisasi Antarmuka Terpadu, Daily Check-In, Master Badge Gaul & Klaim Hadiah](#520-modul-gamifikasi-standarisasi-antarmuka-terpadu-daily-check-in-master-badge-gaul--klaim-hadiah)
    - [5.21 Modul Tata Letak Studio Bentang Penuh (Full-Width Responsive Studio Layout)](#521-modul-tata-letak-studio-bentang-penuh-full-width-responsive-studio-layout)
    - [5.22 Paket Pengujian Mutu (Quality Assurance - QA) & Matriks Pelacakan End-to-End](#522-paket-pengujian-mutu-quality-assurance---qa--matriks-pelacakan-end-to-end)
    - [5.23 Modul Pengumuman Resmi & Modal Popup Terpadu (Announcement Module)](#523-modul-pengumuman-resmi--modal-popup-terpadu-announcement-module)
    - [5.24 Modul Panduan Pengguna Interaktif (Interactive User Guide & Role-Based Documentation)](#524-modul-panduan-pengguna-interaktif-interactive-user-guide--role-based-documentation)
+   - [5.25 Modul Deteksi, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan (Anti-Redundancy & Double-Entry Prevention)](#525-modul-deteksi-peringatan-dashboard--pembersihan-duplikasi-tugas-redundan-anti-redundancy--double-entry-prevention)
+   - [5.26 Modul Invoice & Penagihan (Registrasi Instan Perusahaan, Master Item Jasa & Dokumen Cetak PDF A4)](#526-modul-invoice--penagihan-registrasi-instan-perusahaan-master-item-jasa--dokumen-cetak-pdf-a4)
+   - [5.27 Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File (Company Storage Limits)](#527-modul-kuota-penyimpanan-perusahaan--batas-ukuran-file-company-storage-limits)
+   - [5.28 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash Ledger)](#528-modul-pembayaran-invoice--kas-masuk-invoice-payments--incoming-cash-ledger)
 6. [Spesifikasi Non-Fungsional, Keamanan & Privasi Data](#6-spesifikasi-non-fungsional-keamanan--privasi-data)
 7. [Panduan Docker Containerization, Git Repository & Deployment](#7-panduan-docker-containerization-git-repository--deployment)
 
@@ -404,32 +408,32 @@ erDiagram
 
 ## 4. ROLE-BASED ACCESS CONTROL (RBAC) & MATRIKS HAK AKSES
 
-| Modul / Operasi | Administrator | System Analyst | Technical Writer | User Biasa |
-| :--- | :---: | :---: | :---: | :---: |
-| **Login, Profil & Dashboard** | ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **Buat & Ubah Tugas Sendiri** | ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **Ubah Tugas Anggota Lain** | ✅ Akses Penuh | ✅ Akses *(Elevated)* | ✅ Akses *(Elevated)* | ❌ Dilarang |
-| **Penyatuan Edit Tugas & Jam Kerja**| ✅ Akses Penuh | ✅ Akses *(Elevated)* | ✅ Akses *(Elevated)* | ✅ Akses *(Tugas Sendiri)* |
-| **Mulai Timer pada Tugas Lain**| ✅ Akses Penuh | ✅ Akses *(Elevated)* | ✅ Akses *(Elevated)* | ❌ Dilarang |
-| **Multi-Timer Serentak Sendiri**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **Presensi Mandiri (Check-in/out)**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **Rekonsiliasi Presensi Tim**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
-| **Filter Kalender: Semua Tim**| ✅ Akses Penuh | ❌ Terkunci Mandiri | ❌ Terkunci Mandiri | ❌ Terkunci Mandiri |
-| **Filter Kalender: Tugas Sendiri**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **SQL Beautifier & Query Tools**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **Kustomisasi Banner Cover Profil**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **Multi-Instance Host Induk Sync**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
-| **Ekspor Timesheet Personal** | ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **Hapus Tugas Sendiri** | ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **Hapus Tugas Orang Lain** | ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
-| **Ekspor Excel (Standard & ARMS)**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses |
-| **Manajemen Proyek (CRUD)** | ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
-| **Import Tugas Excel** | ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
-| **Manajemen Member & Reset Password**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
-| **Hapus Permanen Anggota (Permanent Delete)**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
-| **Master Data (Prioritas, Status, SDLC)**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
-| **Konfigurasi & Audit Trail**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
-| **Pengaturan SMTP & Email Templates**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| Modul / Operasi | Administrator | Project Manager | System Analyst | Technical Writer | User Biasa |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Login, Profil & Dashboard** | ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **Buat & Ubah Tugas Sendiri** | ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **Ubah Tugas Anggota Lain** | ✅ Akses Penuh | ✅ Akses *(Sesama Perusahaan)* | ✅ Akses *(Elevated)* | ✅ Akses *(Elevated)* | ❌ Dilarang |
+| **Penyatuan Edit Tugas & Jam Kerja**| ✅ Akses Penuh | ✅ Akses *(Sesama Perusahaan)* | ✅ Akses *(Elevated)* | ✅ Akses *(Elevated)* | ✅ Akses *(Tugas Sendiri)* |
+| **Mulai Timer pada Tugas Lain**| ✅ Akses Penuh | ✅ Akses *(Sesama Perusahaan)* | ✅ Akses *(Elevated)* | ✅ Akses *(Elevated)* | ❌ Dilarang |
+| **Multi-Timer Serentak Sendiri**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **Presensi Mandiri (Check-in/out)**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **Rekonsiliasi Presensi Tim**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| **Filter Kalender: Semua Tim**| ✅ Akses Penuh | ✅ Akses Tim Perusahaan | ❌ Terkunci Mandiri | ❌ Terkunci Mandiri | ❌ Terkunci Mandiri |
+| **Filter Kalender: Tugas Sendiri**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **SQL Beautifier & Query Tools**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **Kustomisasi Banner Cover Profil**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **Multi-Instance Host Induk Sync**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| **Ekspor Timesheet Personal** | ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **Hapus Tugas Sendiri** | ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **Hapus Tugas Orang Lain** | ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| **Ekspor Excel (Standard & ARMS)**| ✅ Akses Penuh | ✅ Akses | ✅ Akses | ✅ Akses | ✅ Akses |
+| **Manajemen Proyek (CRUD)** | ✅ Akses Penuh | ✅ Akses *(Proyek Perusahaan)* | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| **Import Tugas Excel** | ✅ Akses Penuh | ✅ Akses *(Tugas Perusahaan)* | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| **Manajemen Member & Reset Password**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| **Hapus Permanen Anggota (Permanent Delete)**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| **Master Data (Prioritas, Status, SDLC)**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| **Konfigurasi & Audit Trail**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
+| **Pengaturan SMTP & Email Templates**| ✅ Akses Penuh | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang | ❌ Dilarang |
 
 ---
 
@@ -472,7 +476,13 @@ erDiagram
   - **Persetujuan (Approve)**: Admin menekan tombol *Setujui Akun* atau memanggil API `POST /api/members/{id}/approve`. Field `IsApproved` diubah menjadi `true`, `ApprovedAt` mencatat waktu persetujuan, dan `ApprovedByUserId` mencatat admin penanggung jawab. Sistem secara otomatis mengirimkan email konfirmasi `USER_APPROVED` kepada pengguna bersangkutan.
   - **Penolakan (Reject)**: Admin dapat menolak pendaftaran disertai catatan alasan penolakan (`RejectionReason`) melalui Web UI atau API `POST /api/members/{id}/reject`. Sistem mengirimkan email pemberitahuan penolakan `USER_REJECTED` dan menghapus rekaman registrasi akun.
 
-#### 5.1.4 Modul Multi-Tenancy Organisasi & Perusahaan (Company Isolation & Corporate Code Registration)
+#### 5.1.4 Modul Multi-Tenancy Organisasi, Default MaktabIT Seeding & Company Isolation
+- **Penetapan MaktabIT Technology sebagai Tenant & Home Company Default**:
+  - Entitas **MaktabIT Technology** (`MAKTABIT`, ID: 4) ditetapkan secara baku sebagai *default tenant* dan *home company* bagi akun Administrator sistem (`admin@trackerkerja.local`).
+  - Entitas perusahaan non-operasional terdahulu (*Wahana Central Holding*) telah dihapus permanen dari basis data, dan seluruh keterkaitan data transaksional dialihkan secara aman ke MaktabIT Technology.
+  - Skrip inisialisasi basis data (`DbInitializer.cs`, `02_init_seed.sql`, dan `03_demo_seed.sql`) secara otomatis menyertakan MaktabIT Technology ke dalam *master seed*, sehingga setiap deployment kontainer baru langsung memiliki entitas dan akun admin yang valid tanpa dependensi manual.
+- **Pembersihan Redundansi & Duplikasi Akun Mock User Lintas Perusahaan**:
+  - Mengeliminasi duplikasi data nama-nama user mock/dummy yang sebelumnya terduplikasi antara entitas Elistec dan holding, menjamin setiap personil memiliki identitas unik dan terasosiasi pada perusahaan yang tepat.
 - **Registrasi Berbasis Kode Perusahaan (Zero-Knowledge Privacy Protection)**:
   - Antarmuka registrasi publik (`/Account/Register`) **tidak menampilkan daftar nama perusahaan yang sudah terdaftar** untuk mencegah kebocoran informasi dan enumerasi entitas klien oleh pihak luar.
   - Alur pendaftaran menyediakan 2 tab terpisah:
@@ -600,8 +610,19 @@ erDiagram
 - Format penamaan file fisik unik `{yyyyMMdd_HHmmss}_{GUID8}_{CleanFileName}.ext`.
 
 ### 5.10 Modul Import & Export Excel (Filter Periode, Format Standar, Format ARMS & Diff Engine)
-- **Format Standar (9 Kolom)**: Fitur wizard preview interaktif dan penugasan PIC massal (*Bulk Assign*).
-- **Format ARMS Enterprise (21 Kolom)**: Ekspor dan impor tugas berstandar enterprise dengan pemetaan SDLC Waterfall Milestone.
+- **Format Standar (9 Kolom)**: Fitur wizard preview interaktif, penugasan PIC massal (*Bulk Assign*), dan lembar kerja operasional `"Daftar Tugas"` dengan kolom terpadu `Kendala & Solusi`.
+- **Format ARMS Enterprise (21/23 Kolom)**: Ekspor dan impor tugas berstandar enterprise dengan lembar kerja `"Template"` dan referensi validasi `"Lookup"`, mencakup kode tugas, milestone waterfall SDLC, kendala, solusi, dan catatan.
+- **Hak Akses & Scoping Ekspor Tugas Berbasis Peran (RBAC Multi-Tenant)**:
+  - **Administrator / SuperAdmin**: Memiliki kendali penuh (*Full Access*) ke seluruh data tugas dan proyek lintas perusahaan (*Cross-Company & Cross-Project*).
+    - Default ekspor tidak dibatasi ke perusahaan aktif login admin (`CompanyId = null`), mencegah masalah baris kosong (*empty rows*) saat tugas berada di entitas perusahaan lain.
+    - Dilengkapi dropdown pemilih perusahaan (*Company Selector*) untuk mengekspor data seluruh perusahaan sekaligus ("Semua Perusahaan") atau mengerucutkan pada perusahaan tertentu.
+  - **Project Manager**: Hak akses dibatasi secara ketat (*Strict Scoping*) khusus untuk proyek dan perusahaan miliknya sendiri (`ProjectManagerId == currentUserId` atau proyek di bawah perusahaannya yang ia tangani). Akses ekspor data perusahaan lain akan ditolak sistem dengan respon `403 Forbidden`.
+  - **Staff / Member**: Dibatasi hanya untuk mengekspor tugas yang ditugaskan kepada akunnya sendiri (*My Tasks Only*) dalam ruang lingkup perusahaannya.
+- **Kompatibilitas Format Ekspor untuk Impor Ulang Langsung (Re-Import Ready)**:
+  - Berkas spreadsheet hasil ekspor (baik format Standar 9-kolom maupun format ARMS 23-kolom) dapat langsung diunggah kembali ke sistem melalui fitur *Import Task* tanpa perlu modifikasi manual.
+  - Parser impor (`TaskExcelImportService`) secara cerdas mengekstrak format gabungan `[Kendala: ...] [Solusi: ...]` dari kolom `Kendala & Solusi` pada format Standar serta mendukung alias nama kolom tenggat waktu fleksibel (*Tenggat Waktu, Tenggat, Due Date*).
+- **Preset Waktu Ekspor Menyeluruh (All-Time Default)**:
+  - Modal ekspor menyediakan pilihan preset waktu yang fleksibel (*Semua Waktu, Harian, Mingguan, Bulanan, Rentang Kustom*), dengan nilai default `"Semua Waktu"` agar seluruh data tugas historis tidak terpotong secara tidak sengaja.
 - **Re-upload Task Excel dengan Diff Engine & In-Place Update (Anti-Duplikasi)**:
   - Kemampuan mengunggah kembali berkas spreadsheet yang sama maupun berkas revisi berulang kali tanpa menciptakan duplikasi tugas di basis data.
   - **Pencocokan Identitas Multi-Kunci**: Identifikasi tugas via kode tugas sistem (`TK-xxxx`), tag indeks `code:xxxx`, kode tugas asli spreadsheet, atau kombinasi proyek dan normalisasi judul.
@@ -683,25 +704,38 @@ erDiagram
   - `POST /api/sqltools/minify`
   - `POST /api/sqltools/validate`
 
-### 5.16 Modul Multi-Instance Synchronization & File Attachment Sync (Host Induk Sync)
-- Menghubungkan beberapa instance TrackerKerja terdistribusi (misalnya laptop tim lokal atau node cabang) ke satu **Server Host Induk** terpusat dengan sinkronisasi basis data dan berkas lampiran (*file attachments & uploads*).
-- **Cakupan Entitas & Berkas Sinkronisasi**:
-  - **Data Database**: *Users*, *Projects*, *Categories*, *Tasks*, *Sessions*, *Notes*, *Attachments*, *AttendanceRecords*, *AuditLogs*, dan *Master Data*.
-  - **Berkas Fisik (Uploads)**: Seluruh lampiran catatan pada `wwwroot/uploads/notes/{username}/*`, foto avatar profil `wwwroot/uploads/avatars/*`, cover profil `wwwroot/uploads/covers/*`, dan file statis terkait.
+### 5.16 Modul Multi-Instance Synchronization 500MB, Air-Gapped Package & Clean Data Engine
+- Menghubungkan beberapa instance TrackerKerja terdistribusi (misalnya server lokal cabang, laptop pengembang, atau node backup) ke satu **Server Host Induk** terpusat dengan sinkronisasi basis data menyeluruh dan berkas lampiran fisik (*file attachments & uploads*).
+- **Cakupan 12+ Modul Transaksional Lengkap**:
+  - **Data Database**: *Companies*, *Users*, *Projects*, *Categories*, *Tasks*, *Sessions*, *Attendances*, *Notes*, *NoteAttachments*, *AuditLogs*, *Master Data*, *Invoices*, *InvoiceItems*, *InvoicePayments*, *Clients*, *Documents*, dan *Messages*.
+  - **Berkas Fisik (Uploads)**: Seluruh lampiran catatan pada `wwwroot/uploads/notes/{username}/*`, berkas dokumen repository `wwwroot/uploads/documents/*`, lampiran pesan percakapan, foto avatar profil `wwwroot/uploads/avatars/*`, cover profil `wwwroot/uploads/covers/*`, dan asset media sistem.
 - **Metode Sinkronisasi Komprehensif**:
-  1. **Metode 1: Online REST API Sync (Push & Pull dengan Base64 File Streaming)**:
+  1. **Metode 1: Online REST API Sync (Push & Pull dengan Direct HTTP & Delta Streaming)**:
      - **Push Sync ke Host**: Mengirimkan transaksi database DML beserta paket arsip berkas lampiran yang dikonversi ke Base64 (`FilesZipBase64`) ke endpoint `/api/sync/receive` di server Host Induk.
-     - **Pull Sync dari Host**: Mengambil dan menyelaraskan seluruh data transaksi dan berkas lampiran terbaru dari server Host Induk ke instance lokal.
-     - **Autentikasi & Keamanan**: Menggunakan **API Secret Key** (`X-Sync-Key` / `ApiSecretKey`), Authorization Bearer Token, opsi *Allow Untrusted SSL Certificates*, dan proteksi ukuran request hingga 200MB.
+     - **Pull Sync dari Host**: Mengambil dan menyelaraskan seluruh data transaksi dan berkas lampiran terbaru dari server Host Induk ke instance lokal melalui `POST /api/sync/pull`. Dilengkapi mekanisme fallback HTTP langsung untuk mengambil tabel-tabel finansial (Invoices, Invoice Items, Invoice Payments, Clients) secara utuh jika server induk menggunakan paket arsip versi sebelumnya.
+     - **Autentikasi & Keamanan**: Menggunakan **API Secret Key** (`X-Sync-Key` / `ApiSecretKey`), Authorization Bearer Token, opsi *Allow Untrusted SSL Certificates*, dan proteksi request body streaming.
      - **Dukungan Opsi Berkas**: Opsi toggle *Sertakan Berkas Uploads & Lampiran* (`IncludeFiles` / `SyncFiles = true|false`) untuk efisiensi bandwidth bila hanya sinkronisasi data teks.
   2. **Metode 2: Full Package Archive Export & Import (.zip / Offline Air-Gapped)**:
      - **Export Full Package (.zip)**: Menghasilkan paket arsip `.zip` mandiri berstruktur standar yang berisi:
        - `manifest.json`: Metadata instance pengirim, versi, timestamp, statistik tabel, dan total file/ukuran.
        - `sync_data.sql`: Script SQL DML transaksional terurut sesuai dependensi foreign key.
-       - `uploads/`: Direktori lengkap berkas lampiran catatan, avatar, dan cover.
+       - `uploads/`: Direktori lengkap berkas lampiran catatan, dokumen, avatar, dan cover.
      - **Import Full Package (.zip / .sql)**: Menerima unggahan berkas `.zip` (full package) maupun berkas `.sql` mandiri. Sistem otomatis mengekstrak berkas lampiran ke direktori fisik target dan mengeksekusi SQL script secara atomik (*Transaction Rollback on Error*).
   3. **Metode 3: Manual SQL Dump (.sql)**:
      - Ekspor skrip SQL DML murni untuk migrasi data tabular tanpa berkas fisik.
+
+- **Dukungan Paket Sinkronisasi Skala Besar (Next.js 16 500MB Streaming Proxy)**:
+  - Pada arsitektur container produksi Next.js 16, konfigurasi rewrite proxy ditingkatkan secara eksplisit: `proxyClientMaxBodySize: "500mb"` dan `proxyTimeout: 300_000` (5 menit) pada `next.config.ts`.
+  - Mengeliminasi limitasi default 10MB Next.js yang sebelumnya memicu galat `Request body exceeded 10MB / socket hang up (500 ECONNRESET)` saat mengunggah berkas zip berukuran puluhan hingga ratusan megabyte.
+  - Kompatibel dengan Nginx reverse proxy yang dikonfigurasi dengan `client_max_body_size 500m;`.
+
+- **Kompatibilitas Basis Data PostgreSQL 16 & Npgsql 8+ Strict UTC**:
+  - Driver Npgsql versi 8+ memberlakukan aturan ketat penolakan nilai tanggal `DateTimeOffset` yang memiliki timezone offset non-UTC (seperti `+07:00` WIB) saat ditulis ke kolom tipe `timestamp with time zone`.
+  - `AppDbContext` mengimplementasikan konversi global `DateTimeOffsetToUtcConverter` dan `NullableDateTimeOffsetToUtcConverter` di dalam metode `ConfigureConventions`, memastikan seluruh data tanggal otomatis dinormalisasi menjadi UTC (`Offset = 0`) sebelum disimpan, mencegah terjadinya `ArgumentException: Cannot write DateTimeOffset with Offset=...`.
+
+- **Fitur Pengosongan Basis Data (Clean Data) & Opsi Clean & Fresh Import**:
+  - **Endpoint Pengosongan Data**: `POST /api/sync/clear-data` yang mengosongkan seluruh tabel operasional (Tugas, Proyek, Presensi, Sesi, Catatan, Invoice, Pembayaran, Pesan, Dokumen) dengan tetap mempertahankan akun Administrator utama dan entitas master perusahaan default (`MaktabIT Technology`).
+  - **Checkbox "Clean & Fresh Import"**: Pada modal sinkronisasi dan form penarikan data remote, pengguna dapat mencentang opsi pengosongan data terlebih dahulu (`cleanBeforeSync: true`) sehingga impor data baru berjalan steril dan tidak terbentur konflik kunci duplikat.
 
 - **Mekanisme Cerdas Migrasi Catatan Kosong (Empty Notes Auto-Migration & Field Backfilling)**:
   - **Deteksi Konten Kosong**: Sistem menerapkan evaluasi `IsContentEmpty(string? content)` yang tidak hanya mengecek string kosong atau spasi putih, melainkan juga mendeteksi dan mengeliminasi format tag HTML kosong hasil *rich-text editor* (misalnya: `<p></p>`, `<p><br></p>`, `<p>&nbsp;</p>`, `<div></div>`).
@@ -712,10 +746,11 @@ erDiagram
 - **REST API Endpoints Modul Sinkronisasi**:
   - `GET /api/sync/ping` — Memeriksa koneksi host, status database, total entitas, serta total dan ukuran berkas upload.
   - `POST /api/sync/push` — Menginisiasi pengiriman data lokal dan berkas lampiran ke server host induk.
-  - `POST /api/sync/pull` — Menginisiasi penarikan data dan berkas lampiran dari server host induk ke lokal.
+  - `POST /api/sync/pull` — Menginisiasi penarikan data dan berkas lampiran dari server host induk ke lokal (dengan opsi `cleanBeforeSync`).
   - `POST /api/sync/receive` — Menerima dan memproses payload sinkronisasi (database & berkas) di server host induk.
+  - `POST /api/sync/clear-data` — Mengosongkan data operasional untuk persiapan impor bersih (clean import).
   - `GET /api/sync/export-package` — Mengunduh arsip paket sinkronisasi `.zip` (SQL + Berkas Lampiran).
-  - `POST /api/sync/import-package` — Mengunggah dan mengeksekusi paket arsip `.zip` atau skrip `.sql`.
+  - `POST /api/sync/import-package` — Mengunggah dan mengeksekusi paket arsip `.zip` atau skrip `.sql` hingga 500MB.
 
 #### 5.16.1 Arsitektur Antarmuka Konfigurasi Sistem 4-Tab Modular
 - Antarmuka halaman Konfigurasi Sistem (`/Configuration`) ditata secara ergonomis menjadi **4 Tab Utama Terpadu**:
@@ -789,10 +824,15 @@ erDiagram
   - `DELETE /api/email-config/templates/{id}` — Menghapus template email kustom.
   - `POST /api/email-config/templates/{id}/preview` — Melakukan render pratinjau live template.
 
-### 5.19 Pembaruan Navigasi, Ergonomi Antarmuka, Halaman Login Lottie, Onboarding Tour & AJAX Grid Table Pagination
-- **Redesain Halaman Login Modern**:
-  - Mengintegrasikan animasi Lottie interaktif berkualitas tinggi, mode gelap/terang instan tanpa reload, dan dropdown perusahaan bertenaga Select2.
-  - Dilengkapi banner notifikasi status sesi (`?reason=timeout`, pending approval, atau gagal masuk).
+### 5.19 Pembaruan Navigasi, Branding Login Lottie Kustom, Onboarding Tour & Sticky Floating Save Bar
+- **Kustomisasi Animasi Lottie & Branding Halaman Login (`/configuration`)**:
+  - Administrator dapat mengkustomisasi tampilan visual halaman login secara mandiri melalui menu **Konfigurasi Sistem -> Tab Pengaturan Profil Aplikasi & Entitas Perusahaan**.
+  - **Upload Berkas Lottie JSON**: Pengguna dapat mengunggah berkas animasi `.json` Lottie kustom yang disimpan di direktori server dan langsung diaktifkan sebagai latar animasi halaman login.
+  - **Dukungan Fallback Gambar Grafis Biasa**: Jika berkas animasi Lottie tidak tersedia, antarmuka menyediakan opsi pengunggahan berkas gambar biasa (`.png`, `.jpg`, `.jpeg`, `.svg`, `.webp`) atau mengembalikan ke animasi Lottie bawaan sistem (*factory default*).
+  - Tampilan login responsif menyesuaikan mode gelap/terang instan tanpa reload, dilengkapi dropdown entitas perusahaan dan banner notifikasi status sesi (`?reason=timeout`, pending approval, atau gagal masuk).
+- **Harmonisasi Tombol Simpan Terpadu (Single-Action Sticky Floating Save Bar)**:
+  - Antarmuka halaman Konfigurasi Sistem kini dilengkapi bilah aksi mengambang (*Sticky Floating Bottom Action Bar*) yang selalu tampak di bagian bawah layar.
+  - Menghilangkan kebingungan pengguna (*double save button issue*) dengan menyediakan satu tombol aksi simpan atomik untuk seluruh tab pengaturan (profil aplikasi, entitas perusahaan, gamifikasi, format, sinkronisasi, dan batas kuota).
 - **Tur Interaktif Layar (*Interactive Onboarding Tour* - `onboarding-tour.js`)**:
   - 6 spotlight navigasi interaktif memandu pengguna baru memahami alur operasional: Ringkasan Metrik Dashboard, Manajemen Tugas & Multi-Timer, Kalender Kerja, Presensi Mandiri, SQL Beautifier, dan Theme & Font Switcher.
   - Dapat diakses kembali sewaktu-waktu melalui menu profil navbar atau pintasan bantuan.
@@ -807,7 +847,11 @@ Modul ini mengimplementasikan sistem gamifikasi komprehensif untuk meningkatkan 
   - Akumulasi poin check-in dihitung berdasarkan pencapaian disiplin check-in pengguna:
     1. **Pencapaian 15 Hari**: Pengguna yang konsisten menjalankan daily check-in selama 15 hari memperoleh **1/2 (50%)** dari total akumulasi poin target check-in bulanan.
     2. **Pencapaian 30 Hari (Penuh)**: Pengguna yang menyelesaikan daily check-in hingga 30 hari penuh memperoleh **1x (100%)** total akumulasi saldo poin secara utuh.
-  - **Akumulasi Poin Badge**: Perolehan poin dari lencana (*Badge*) bersifat aditif langsung dan ditambahkan ke dalam total saldo akumulasi check-in bulanan pengguna.
+  - **Aturan Pembukaan Lencana & Poin Hadiah (Syarat Login & Klaim 22 Hari Bulanan)**:
+    - **Mekanisme Default**: Perolehan lencana (*Badge*) **tidak otomatis langsung menambahkan ke saldo poin**. Poin diperoleh dengan cara login berkala dan klaim poin harian (*Daily Check-In*).
+    - **Target 22 Hari Login Bulanan**: Jika pengguna melakukan login selama minimal **22 hari dalam sebulan** (setara hari kerja efektif standar) dan mengklaim poin, maka seluruh lencana beserta poin dari badge akan terbuka secara otomatis dan dikreditkan ke saldo poin pengguna (`totalCurrentPoints`).
+    - **Kondisi Belum Terpenuhi**: Jika pengguna belum mencapai target 22 hari login dalam bulan berjalan, lencana berstatus terkunci (*locked*) dan poin badge tidak ditambahkan ke saldo aktif pengguna.
+    - **Konfigurasi Administrator**: Aturan ini dapat disesuaikan pada halaman `/configuration` -> Tab *Gamifikasi & Poin Hadiah* melalui toggle *Syarat Login Bulanan*, target hari (`MonthlyBadgeUnlockDaysThreshold`, default: 22 hari), serta opsi rule lama (*BadgeDirectPointsEnabled*).
 - **5.20.2 Daily Check-In Harian & Aturan Streak (Reset 2 Hari)**:
   - Setiap pengguna yang terautentikasi dapat melakukan klaim poin check-in 1 kali per hari kalender melalui endpoint `POST /Gamification/CheckIn`.
   - Poin yang diperoleh per check-in diatur secara dinamis melalui pengaturan master data (`Gamification_DailyCheckInPoints`, default: 10 poin).
@@ -821,7 +865,8 @@ Modul ini mengimplementasikan sistem gamifikasi komprehensif untuk meningkatkan 
   - Evaluasi badge otomatis terjadi setiap kali ada aksi relevan (tugas selesai, jam kerja terkumpul, presensi, catatan, beautify JSON, beautify SQL, login, logout, check-in count, dan streak harian).
 - **5.20.5 Modul Klaim Hadiah & Pembatasan Saldo Poin**:
   - Saldo poin yang dapat ditukarkan dihitung secara ketat hanya dari akumulasi:
-    $$\text{Poin Tersedia} = (\text{Poin Badge} + \text{Poin Akumulasi Check-In}) - \text{Poin Klaim Terpakai}$$
+    $$\text{Poin Tersedia} = (\text{Poin Badge Efektif} + \text{Poin Akumulasi Check-In} + \text{Bonus Milestone}) - \text{Poin Klaim Terpakai}$$
+    di mana Poin Badge Efektif bernilai penuh jika pengguna telah mencapai target 22 hari login bulanan (atau jika opsi rule lama diaktifkan), dan bernilai 0 jika belum mencapai target bulanan.
   - **Nilai Tukar Poin (Konversi Rupiah)**: Secara default **1 Poin = Rp 100** (`Gamification_PointValueRupiah`, dapat dikustomisasi Administrator pada Master Data).
   - Pengguna mengajukan klaim hadiah dengan mengisi rincian kontak/alamat. Stok barang berkurang seketika dan status klaim berstatus `Pending`.
 - **5.20.6 Manajemen Master Data Hadiah & Alur Approval Admin**:
@@ -838,6 +883,37 @@ Modul ini mengimplementasikan sistem gamifikasi komprehensif untuk meningkatkan 
     2. *Level / Peringkat Pengguna* (status liga performa anggota).
     3. *Streak Hari Berjalan* (dengan indikator toleransi batas reset 2 hari).
     4. *Total Lencana yang Diraih* (dengan rasio pencapaian terhadap 42 Master Badge).
+- **5.20.9 Tab Konfigurasi Gamifikasi Dinamis, Nilai Tukar Poin Rupiah & Plafon Anggaran Klaim Bulanan**:
+  - **Manajemen Nilai Tukar Poin Dinamis (`/configuration` -> Gamifikasi & Poin Hadiah)**:
+    - Administrator memiliki kendali penuh untuk menentukan rasio konversi poin ke Rupiah secara dinamis (`PointValueRupiah`).
+    - Nilai default acuan sistem: **10 Poin = Rp 100** (atau Rp 10 / poin).
+    - Tombol preset cepat (*Quick Preset Buttons*):
+      1. *Standar Kantor (10 Poin = Rp 100)* -> Rp 10 / poin.
+      2. *Menengah (10 Poin = Rp 250)* -> Rp 25 / poin.
+      3. *Premium (10 Poin = Rp 500)* -> Rp 50 / poin.
+      4. *Ultra Disiplin (10 Poin = Rp 1.000)* -> Rp 100 / poin.
+      5. *Setara 1:1 (1 Poin = Rp 100)* -> Rp 100 / poin.
+    - *Live Interactive Simulator*: Kalkulator interaktif simulasi penukaran instan yang secara real-time memperlihatkan estimasi ekuivalen Rupiah untuk 50, 100, 250, 500, dan 1.000 poin sesuai rasio yang sedang diedit sebelum disimpan.
+  - **Plafon Anggaran Bulanan Pengeluaran Klaim (*Monthly Claim Expense Budget Limit*)**:
+    - Administrator menetapkan pagu maksimal biaya reward yang dapat dicairkan perusahaan per bulan kalender (`MonthlyClaimExpenseBudgetLimit`).
+    - *Progress Bar Utilisasi Anggaran Realtime*: Menampilkan persentase serapan anggaran klaim bulan berjalan dengan indikator warna dinamis:
+      - Hijau Normal: Pengeluaran < 75% dari plafon anggaran.
+      - Kuning Warning: Pengeluaran 75% - 89% dari plafon anggaran.
+      - Merah Kritis / Overbudget: Pengeluaran $\ge$ 90% dari plafon anggaran.
+  - **4 Metrik Keuangan Klaim Komprehensif**:
+    1. *Sisa Kuota Anggaran Bulan Berjalan*: Menampilkan sisa anggaran Rupiah yang masih aman untuk persetujuan klaim hadiah bulan ini.
+    2. *Total Pengeluaran Disetujui Bulan Ini*: Akumulasi nilai Rupiah klaim berstatus Approved / Delivered pada bulan aktif.
+    3. *Total Pengeluaran All-Time*: Total kumulatif pengeluaran reward yang pernah disetujui sistem sejak awal operasional.
+    4. *Total Klaim Pending Review*: Jumlah transaksi pengajuan klaim hadiah karyawan yang menunggu verifikasi admin beserta total poin yang dicairkan.
+  - **Kebijakan Batasan Transaksi Klaim Hadiah**:
+    - *Batas Minimum Poin per Klaim* (`MinimumPointsPerClaim`): Standar minimal saldo poin untuk dapat mengajukan 1 transaksi klaim (mencegah penukaran receh mikro).
+    - *Batas Maksimum Poin per Transaksi* (`MaximumPointsPerTransaction`): Pagu atas penukaran poin dalam satu kali pengajuan.
+    - *Pengaturan Perolehan Check-In & Streak*: Nilai poin per check-in harian (`DailyCheckInPoints`, default: 10 poin) dan bonus bulanan streak 30 hari (`MonthlyStreakBonusPoints`, default: 500 poin).
+    - *Toggle Status Modul Klaim* (`IsClaimRewardEnabled`): Fitur darurat bagi Administrator untuk mengaktifkan atau menjeda sementara modul penukaran hadiah tanpa mematikan sistem gamifikasi keseluruhan.
+    - *Aturan Pembukaan Lencana & Syarat Login 22 Hari Bulanan*:
+      - *Toggle Syarat Login Bulanan* (`Gamification:RequireMonthlyLoginForBadgeUnlock`, default: `true`): Mewajibkan pengguna check-in secara konsisten per bulan kalender agar lencana dan poin badge dapat dibuka.
+      - *Target Hari Login & Klaim Bulanan* (`Gamification:MonthlyBadgeUnlockDaysThreshold`, default: `22` hari): Jumlah hari kehadiran/check-in bulanan yang harus dipenuhi (dengan preset: 15, 20, 22, 25, 28 hari).
+      - *Opsi Kompatibilitas Rule Lama* (`Gamification:BadgeDirectPointsEnabled`, default: `false`): Pilihan fleksibilitas bagi instansi/tim yang tetap ingin poin badge langsung masuk tanpa syarat hari login bulanan.
 
 ### 5.21 Modul Tata Letak Studio Bentang Penuh (Full-Width Responsive Studio Layout)
 Seluruh formulir kerja inti telah dimodernisasi dari struktur sempit (`max-w-4xl`, `max-w-2xl`) menjadi tata letak studio bentang penuh (`w-full` dengan CSS Grid 12-kolom `lg:grid-cols-12`) yang mengoptimalkan penggunaan monitor resolusi tinggi (1080p, 1440p, 4K) dan tetap responsif pada perangkat seluler:
@@ -910,6 +986,102 @@ Modul terpusat bagi Administrator untuk menyiarkan informasi operasional penting
   - Kolom pencarian realtime yang memfilter bab dan sub-point panduan berdasarkan kata kunci secara instan.
 - **Pintasan Aksi Langsung (*Direct Action Links*)**:
   - Tombol tautan cepat pada header setiap bab untuk langsung membuka modul yang bersangkutan (misal: *Buka Modul Tugas*, *Buka Kalender*, *Buka Gamifikasi*, *Buka Konfigurasi*).
+
+### 5.25 Modul Deteksi, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan (Duplicate Tasks Detection & Redundancy Cleanup)
+Untuk menjaga integritas basis data dari anomali data ganda akibat proses import berulang, sinkronisasi paralel, atau human error:
+- **5.25.1 Kriteria Deteksi Duplikasi Identik Tanpa Perbedaan Sedikitpun**:
+  - Sistem mendeteksi tugas-tugas yang memiliki kesamaan identik 100% pada seluruh atribut inti:
+    1. Judul Tugas (`Title`) sama persis (setelah normalisasi spasi dan case-insensitive).
+    2. Asosiasi Proyek (`ProjectId`) sama persis.
+    3. Personel yang Ditugaskan (`AssignedToUserId`) sama persis.
+    4. Afiliasi Perusahaan (`CompanyId`) sama persis.
+  - Kueri agregasi mengelompokkan tugas berdasarkan hash tuple di atas yang memiliki `COUNT(*) > 1`.
+- **5.25.2 Audit Integritas & Peringatan Redundansi pada Dashboard Utama (`/dashboard`)**:
+  - API endpoint `GET /api/dashboard/stats` dan `GET /api/dashboard/duplicate-tasks` mengembalikan metrik integritas:
+    - `duplicateTasksCount`: Total jumlah tugas salinan yang redundan.
+    - `duplicateGroupsCount`: Total kelompok/grup judul tugas yang mengalami duplikasi.
+    - `duplicateSample`: Daftar sampel tugas duplikat dengan detail judul, proyek, PIC, dan tanggal dibuat.
+  - *Emergency Banner Alert*: Spanduk peringatan darurat bernuansa amber/rose pada dashboard atas yang secara transparan menginformasikan: *"Terdeteksi X Tugas Duplikat pada Y Kelompok Kerja"* beserta tombol aksi cepat:
+    - Tombol **"Bersihkan Semua Otomatis"** untuk eksekusi langsung.
+    - Tombol **"Periksa Detail Duplikat"** untuk membuka dialog modal inspeksi.
+- **5.25.3 Aksi Pembersihan 1-Klik & Modal Kelola Duplikat**:
+  - Modal interaktif menyajikan daftar kelompok duplikat dengan perbandingan tanggal pembuatan (data asli tertua vs data salinan baru).
+  - Tombol hapus individual per salinan (`DELETE /api/dashboard/duplicate-tasks/{id}`).
+  - Tombol pembersihan massal seluruh salinan duplikat (`POST /api/dashboard/duplicate-tasks/cleanup`).
+- **5.25.4 Smart Re-linking (Perlindungan Dependensi Data Relasional)**:
+  - Sebelum menghapus rekaman tugas salinan, sistem menjalankan prosedur pengalihan otomatis (*smart re-linking*):
+    1. **Sesi Kerja (`Sessions`)**: Seluruh sesi timesheet yang tercatat pada tugas salinan dialihkan ke ID tugas asli (`OriginalTaskId`).
+    2. **Catatan Kerja (`Notes`)**: Seluruh catatan kerja dialihkan ke ID tugas asli.
+    3. **Sub-Task (`Tasks.ParentTaskId`)**: Subtask turunan yang menginduk pada tugas salinan diarahkan kembali ke tugas asli.
+  - Setelah seluruh dependensi teralihkan secara utuh, tugas salinan dihapus secara aman dari basis data sehingga tidak ada jam kerja atau dokumentasi yang hilang.
+- **5.25.5 Validasi Pencegahan Input Ganda (Anti-Redundancy & Double-Entry Prevention)**:
+  - Validasi pencegahan diimplementasikan pada dua gerbang utama:
+    1. **Pembuatan Tugas Manual (`TasksController.CreateTask`)**: Memeriksa apakah tugas dengan judul, proyek, dan PIC yang sama sudah pernah dibuat dalam rentang waktu yang berdekatan.
+    2. **Sinkronisasi Multi-Instance (`SyncService`)**: Memeriksa keberadaan tugas serupa sebelum melakukan *insert* guna menjamin data tidak bertambah menjadi 2x lipat besarnya dari jumlah data pertama.
+
+### 5.26 Modul Invoice & Penagihan: Registrasi Instan Perusahaan, Master Item Jasa & Dokumen Cetak PDF A4 (Invoices, Instant Client Registration & PDF Export)
+Modul penagihan profesional terintegrasi untuk kebutuhan administrasi keuangan proyek:
+- **5.26.1 Pembaruan Status Invoice Real-Time pada UI Grid**:
+  - Pembaruan status invoice (Draft, Terkirim, Sebagian, Lunas, Dibatalkan) melalui dropdown atau tombol aksi langsung memperbarui UI grid seketika (*instant cache invalidation & refetch*) tanpa reload halaman, memastikan label status dan badge warna selalu mencerminkan data aktual.
+- **5.26.2 Modal Registrasi Instan Perusahaan Klien Baru dari Form Invoice**:
+  - Pada formulir pembuatan atau pengeditan invoice, pemilih perusahaan/klien dilengkapi tombol cepat **"+ Perusahaan / Klien Baru"**.
+  - Jika nama perusahaan yang akan ditagihkan belum terdaftar dalam master data, operator dapat mengeklik tombol tersebut untuk memunculkan modal pembuatan perusahaan baru secara instan di tempat (*in-place modal*).
+  - Data perusahaan baru langsung tersimpan ke basis data dan otomatis terpilih pada invoice yang sedang dibuat tanpa kehilangan data formulir yang sudah diisi.
+  - Perusahaan yang baru dibentuk dapat dikelola lebih lanjut layaknya entitas penuh di dalam aplikasi (menambahkan anggota tim, proyek, dan kontak PIC).
+- **5.26.3 Master Katalog Item Tagihan & Jasa (`MasterInvoiceItems`) & Kategori Terpusat (`MasterItemCategories`)**:
+  - Pengelolaan katalog standar jasa dan produk penagihan: Kode Item, Nama Item/Jasa, Deskripsi, Satuan (Jam, Hari, Bulan, Paket), dan Harga Satuan Standar.
+  - **Kategori Item Jasa sebagai Master Data (`MasterItemCategories`)**:
+    - Kategori item jasa dan produk yang sebelumnya bertipe teks statis kini telah diintegrasikan menjadi entitas Master Data tersendiri.
+    - Dikonfigurasikan langsung melalui menu **Konfigurasi Sistem > Master Data & SDLC > Subtab Kategori Item & Jasa**.
+    - Dilengkapi atribut Nama Kategori, Kode Singkat, Palet Warna Hex, Ikon Grafis, Urutan Tampilan (*OrderIndex*), Cakupan Kepemilikan (Global untuk semua perusahaan atau spesifik perusahaan tertentu), dan Status Aktif.
+    - Pada halaman Katalog Item Jasa (`/invoices/items`), opsi dropdown kategori terhubung secara dinamis dengan data master ini, dan setiap baris item menampilkan badge warna serta ikon sesuai konfigurasi master.
+    - Proteksi integritas relasi: Kategori yang masih terikat dengan item katalog aktif tidak dapat dihapus sembarangan dan sistem memberikan saran penonaktifan (*soft-deactivation*).
+  - Operator dapat memilih item dari katalog atau mengetik rincian kustom dengan kalkulasi subtotal, diskon, PPN (Pajak), dan total otomatis.
+- **5.26.4 Dokumen Cetak & Ekspor PDF Standar A4 Profesional**:
+  - Halaman khusus `/invoices/[id]/pdf` serta dialog modal pratinjau PDF interaktif.
+  - Layout dokumen dirancang proporsional sesuai standar kertas A4: kop surat perusahaan, nomor invoice resmi, tanggal terbit & jatuh tempo, rincian klien, tabel item bergaris rapi, ringkasan kalkulasi pajak, petunjuk rekening transfer bank, serta tanda tangan otoritas.
+  - Dilengkapi tombol cetak langsung (*window.print*) dengan styling CSS print media yang bersih tanpa elemen antarmuka web yang mengganggu.
+
+### 5.27 Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File (Company Storage Quotas & Upload File Size Limits)
+Modul tata kelola penyimpanan data (*storage governance*) untuk menjaga kapasitas disk server tetap terkontrol:
+- **5.27.1 Pengaturan Batas Kuota Penyimpanan per Perusahaan**:
+  - Administrator dapat menentukan batas kuota penyimpanan maksimal (dalam Megabytes atau Gigabytes) untuk setiap tenant perusahaan melalui menu Konfigurasi Sistem.
+  - Sistem melacak total pemakaian ruang penyimpanan secara real-time dari seluruh berkas lampiran catatan, dokumen, dan avatar milik pengguna perusahaan terkait.
+  - Indikator persentase penggunaan kuota penyimpanan ditampilkan pada kartu konfigurasi perusahaan.
+- **5.27.2 Batas Maksimal Ukuran File Unggahan (*Max Upload File Size*)**:
+  - Pengaturan batas ukuran maksimal per berkas unggahan (default: 10 MB per berkas, dapat dikonfigurasi).
+  - Validasi ukuran file dilakukan di sisi klien (*pre-flight client check*) dan di sisi server (*ASP.NET Core request filter*) guna mencegah *denial of service* dan konsumsi bandwidth berlebih.
+
+### 5.28 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash Ledger)
+Modul tata kelola transaksi finansial masuk (*accounts receivable & cash inflow*) untuk memantau dan mencatat pelunasan tagihan dari klien secara akurat dan transparan:
+- **5.28.1 Integrasi Alur Bisnis & Menu Navigasi**:
+  - Dapat diakses langsung melalui submenu navigasi *Invoice & Tagihan > Pembayaran Tagihan* (`/invoices/payments`).
+  - Halaman mengadopsi standar tata letak kartu metrik eksekutif, filter dinamis, tabel data modern dengan badge metode pembayaran, serta aksi cepat pencatatan transaksi baru.
+- **5.28.2 4 Kartu KPI Finansial Kas Masuk Real-Time**:
+  - **Total Kas Masuk**: Akumulasi seluruh nominal pembayaran berstatus berhasil yang telah diterima sistem.
+  - **Pembayaran Bulan Ini**: Total penerimaan kas pada bulan kalender berjalan untuk evaluasi target *cashflow*.
+  - **Rata-rata Pembayaran**: Rata-rata nominal per transaksi pembayaran yang masuk.
+  - **Total Transaksi**: Total kuantitas transaksi pembayaran yang tercatat dalam sistem.
+- **5.28.3 Formulir Input Pembayaran Tagihan (Standard Cash Inflow Form)**:
+  - Form modal pencatatan pembayaran memuat 5 elemen data utama yang divalidasi ketat:
+    1. **Tanggal Pembayaran**: Pemilih tanggal (*Interactive Datepicker*) dengan default hari ini.
+    2. **Nama Klien**: Dropdown pemilih klien terintegrasi dengan Master Data Klien (`clients`) dan entitas perusahaan.
+    3. **Metode Pembayaran**: Pilihan baku (*hardcoded options*):
+       - `CASH` (Tunai)
+       - `BANK TRANSFER` (Transfer Antar Bank)
+       - `CREDIT` (Kartu Kredit / Nota Kredit)
+       - `OTHERS` (Metode Lainnya / Giro)
+    4. **Nominal Pembayaran**: Angka desimal presisi tinggi dengan format mata uang Rupiah (`Rp`), validasi nominal $\ge 0$.
+    5. **Catatan Transaksi**: Area teks fleksibel (*Textarea*) hingga maksimal 1.500 karakter untuk mencantumkan nomor referensi transfer bank, nomor bukti setor kas, memo penagihan, atau keterangan khusus.
+- **5.28.4 Filter, Pencarian & Ekspor Laporan Multi-Format**:
+  - Filter rentang tanggal fleksibel (Tanggal Mulai dan Tanggal Akhir).
+  - Filter metode pembayaran (`CASH`, `BANK TRANSFER`, dll.), filter perusahaan tenant, dan filter klien.
+  - Kotak pencarian cerdas yang memfilter secara instan pada kolom catatan transaksi dan nama klien.
+  - Ekspor data transaksi dalam format **Microsoft Excel (.xlsx)**, **CSV**, dan **Cetak PDF Ringkas**.
+- **5.28.5 REST API Endpoints Pembayaran**:
+  - `GET /api/invoices/payments` — Mengambil daftar pembayaran dengan filter halaman, rentang tanggal, metode, klien, dan pencarian.
+  - `POST /api/invoices/payments` — Mencatat transaksi pembayaran baru dan memperbarui status pelunasan invoice terkait.
+  - `DELETE /api/invoices/payments/{id}` — Menghapus rekaman pembayaran (khusus Administrator).
 
 ---
 

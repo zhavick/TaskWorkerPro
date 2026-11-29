@@ -233,4 +233,41 @@ public record InvoiceClientOptionDto(
     string? OwnerCompanyName
 );
 
+public record MasterItemCategoryDto(
+    int Id,
+    string Name,
+    string Code,
+    string? Description,
+    string Color,
+    string Icon,
+    int OrderIndex,
+    bool IsActive,
+    int? CompanyId,
+    string? CompanyName,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt
+);
+
+public record CreateMasterItemCategoryRequest(
+    string Name,
+    string? Code = null,
+    string? Description = null,
+    string? Color = null,
+    string? Icon = null,
+    int? OrderIndex = null,
+    bool IsActive = true,
+    int? CompanyId = null
+);
+
+public record UpdateMasterItemCategoryRequest(
+    string Name,
+    string? Code = null,
+    string? Description = null,
+    string? Color = null,
+    string? Icon = null,
+    int? OrderIndex = null,
+    bool IsActive = true,
+    int? CompanyId = null
+);
+
 

@@ -28,13 +28,16 @@ public class ReportsController : ControllerBase
     private string CurrentUserId => _tenantService.UserId ?? string.Empty;
 
     private bool IsAdmin =>
-        _tenantService.IsAdmin || _tenantService.IsProjectManager ||
+        _tenantService.IsAdmin || _tenantService.IsSuperAdmin || _tenantService.IsProjectManager ||
         (User?.Identity?.IsAuthenticated == true && (User.IsInRole("Administrator") || User.IsInRole("Project Manager") || User.IsInRole("SuperAdmin")));
 
+    private int? EffectiveCompanyId(int? requestedCompanyId = null) =>
+        (_tenantService.IsAdmin || _tenantService.IsSuperAdmin) ? requestedCompanyId : (requestedCompanyId ?? _tenantService.CompanyId);
+
     [HttpGet("filters")]
-    public async Task<IActionResult> GetFilters(CancellationToken ct)
+    public async Task<IActionResult> GetFilters([FromQuery] int? companyId = null, CancellationToken ct = default)
     {
-        var data = await _reportService.GetFilterOptionsAsync(_tenantService.CompanyId, CurrentUserId, IsAdmin, ct);
+        var data = await _reportService.GetFilterOptionsAsync(EffectiveCompanyId(companyId), CurrentUserId, IsAdmin, ct);
         return Ok(new { success = true, isAdmin = IsAdmin, data });
     }
 
@@ -42,10 +45,11 @@ public class ReportsController : ControllerBase
     public async Task<IActionResult> GetTimesheetReport(
         [FromQuery] DateTimeOffset? startDate, [FromQuery] DateTimeOffset? endDate,
         [FromQuery] int? projectId, [FromQuery] string? milestone, [FromQuery] string? userId,
-        CancellationToken ct)
+        [FromQuery] int? companyId = null,
+        CancellationToken ct = default)
     {
         var filter = new ReportFilter(startDate, endDate, projectId, milestone, userId);
-        var data = await _reportService.GetTimesheetReportAsync(filter, _tenantService.CompanyId, CurrentUserId, IsAdmin, ct);
+        var data = await _reportService.GetTimesheetReportAsync(filter, EffectiveCompanyId(companyId), CurrentUserId, IsAdmin, ct);
         return Ok(new { success = true, data });
     }
 
@@ -53,10 +57,11 @@ public class ReportsController : ControllerBase
     public async Task<IActionResult> GetTaskReport(
         [FromQuery] DateTimeOffset? startDate, [FromQuery] DateTimeOffset? endDate,
         [FromQuery] int? projectId, [FromQuery] string? milestone, [FromQuery] string? userId,
-        CancellationToken ct)
+        [FromQuery] int? companyId = null,
+        CancellationToken ct = default)
     {
         var filter = new ReportFilter(startDate, endDate, projectId, milestone, userId);
-        var data = await _reportService.GetTaskReportAsync(filter, _tenantService.CompanyId, CurrentUserId, IsAdmin, ct);
+        var data = await _reportService.GetTaskReportAsync(filter, EffectiveCompanyId(companyId), CurrentUserId, IsAdmin, ct);
         return Ok(new { success = true, data });
     }
 
@@ -64,10 +69,11 @@ public class ReportsController : ControllerBase
     public async Task<IActionResult> GetMemberReport(
         [FromQuery] DateTimeOffset? startDate, [FromQuery] DateTimeOffset? endDate,
         [FromQuery] int? projectId, [FromQuery] string? milestone, [FromQuery] string? userId,
-        CancellationToken ct)
+        [FromQuery] int? companyId = null,
+        CancellationToken ct = default)
     {
         var filter = new ReportFilter(startDate, endDate, projectId, milestone, userId);
-        var data = await _reportService.GetMemberReportAsync(filter, _tenantService.CompanyId, CurrentUserId, IsAdmin, ct);
+        var data = await _reportService.GetMemberReportAsync(filter, EffectiveCompanyId(companyId), CurrentUserId, IsAdmin, ct);
         return Ok(new { success = true, data });
     }
 
@@ -77,6 +83,7 @@ public class ReportsController : ControllerBase
         [FromQuery] string type = "timesheet",
         [FromQuery] DateTimeOffset? startDate = null, [FromQuery] DateTimeOffset? endDate = null,
         [FromQuery] int? projectId = null, [FromQuery] string? milestone = null, [FromQuery] string? userId = null,
+        [FromQuery] int? companyId = null,
         CancellationToken ct = default)
     {
         var normalized = type.ToLowerInvariant();
@@ -86,7 +93,7 @@ public class ReportsController : ControllerBase
         }
 
         var filter = new ReportFilter(startDate, endDate, projectId, milestone, userId);
-        var bytes = await _reportService.ExportExcelAsync(normalized, filter, _tenantService.CompanyId, CurrentUserId, IsAdmin, ct);
+        var bytes = await _reportService.ExportExcelAsync(normalized, filter, EffectiveCompanyId(companyId), CurrentUserId, IsAdmin, ct);
         return File(bytes, XlsxMime, $"Laporan_{normalized}_{DateTimeOffset.UtcNow:yyyyMMdd_HHmmss}.xlsx");
     }
 }

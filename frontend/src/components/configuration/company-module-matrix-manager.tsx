@@ -107,8 +107,32 @@ export function CompanyModuleMatrixManager() {
       });
       return res.data;
     },
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       toast.success(data?.message || "Modul perusahaan berhasil diperbarui!");
+      // Synchronize localMatrix if active
+      setLocalMatrix((prev) => {
+        if (!prev) return null;
+        const updated = prev.map((item) =>
+          item.companyId === variables.companyId
+            ? { ...item, ...variables }
+            : item
+        );
+        // Check if any company still differs from remoteMatrix
+        const anyDiff = updated.some((item) => {
+          if (item.companyId === variables.companyId) return false;
+          const remote = remoteMatrix.find((r) => r.companyId === item.companyId);
+          if (!remote) return false;
+          return (
+            item.enableDms !== remote.enableDms ||
+            item.enableTicketing !== remote.enableTicketing ||
+            item.enableInvoicing !== remote.enableInvoicing
+          );
+        });
+        if (!anyDiff) {
+          setHasUnsavedChanges(false);
+        }
+        return updated;
+      });
       queryClient.invalidateQueries({ queryKey: ["companyModuleMatrix"] });
       queryClient.invalidateQueries({ queryKey: ["currentUserProfile"] });
     },
@@ -572,7 +596,88 @@ export function CompanyModuleMatrixManager() {
             </table>
           </div>
         )}
+
+        {hasUnsavedChanges && (
+          <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/60 dark:bg-amber-950/40">
+            <div className="flex items-center gap-2.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+              <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                Terdapat perubahan matriks modul yang belum disimpan. Anda dapat menyimpannya langsung di sini tanpa perlu kembali ke atas.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setHasUnsavedChanges(false);
+                  setLocalMatrix(null);
+                  refetch();
+                }}
+                disabled={isFetching}
+                className="text-xs text-gray-700 dark:text-gray-300"
+              >
+                Batalkan
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => localMatrix && bulkUpdateMutation.mutate(localMatrix)}
+                disabled={bulkUpdateMutation.isPending}
+                className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700 shadow-md shadow-emerald-600/20 text-xs font-bold"
+              >
+                {bulkUpdateMutation.isPending ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Simpan Seluruh Matriks
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* Floating Save Action Bar for Company Module Matrix */}
+      {hasUnsavedChanges && (
+        <div className="fixed bottom-6 inset-x-0 mx-auto w-full max-w-xl px-4 z-40 animate-in fade-in slide-in-from-bottom-5 duration-200">
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-emerald-200 bg-white/95 px-5 py-3 shadow-xl backdrop-blur-md dark:border-emerald-900/60 dark:bg-gray-900/95">
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-gray-800 dark:text-gray-200">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+              </span>
+              <span>Perubahan matriks modul belum disimpan</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setHasUnsavedChanges(false);
+                  setLocalMatrix(null);
+                  refetch();
+                }}
+                className="text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                Batalkan
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => localMatrix && bulkUpdateMutation.mutate(localMatrix)}
+                disabled={bulkUpdateMutation.isPending}
+                className="gap-1.5 bg-emerald-600 text-xs font-bold text-white shadow-md shadow-emerald-500/30 hover:bg-emerald-700"
+              >
+                {bulkUpdateMutation.isPending ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Simpan Matriks
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

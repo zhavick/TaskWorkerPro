@@ -2,11 +2,11 @@
 # WORK TRACKER PRO (TRACKERKERJA MODERN)
 
 > **Dokumen Spesifikasi Teknis: Arsitektur Pengambilan Data, Controller, API Endpoint, Layanan Backend, Desain Basis Data Relasional, dan Otomasi Deployment**  
-> **Versi Sistem:** v4.3 Master Data Client & Unified Invoice Client Picker, Member 2-Day Consecutive Task Gamification Unlock, Task Re-upload Diff & Attendance Sync Edition  
+> **Versi Sistem:** v4.5 Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition  
 > **Target Framework:** Next.js 16 (React 19, TypeScript), .NET 8.0 (C# 12 Web API), Entity Framework Core 8  
 > **Mesin Basis Data:** PostgreSQL 16 & SQLite 3 (Write-Ahead Logging / WAL Mode)  
 > **Status Dokumen:** Approved & Published  
-> **Tanggal Rilis:** 6 November 2026  
+> **Tanggal Rilis:** 26 November 2026  
 
 ---
 
@@ -38,6 +38,12 @@
    - 2.18 Modul Kompaksi Basis Data & Defragmentasi Storage (VACUUM Engine)
    - 2.19 Panduan Docker Containerization, Git Helper & Postman Collection
    - 2.20 Modul Panduan Pengguna Interaktif (Interactive User Guide & Role-Based Documentation)
+   - 2.21 Modul Deteksi Integritas, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan (Duplicate Tasks Detection & Redundancy Cleanup Engine)
+   - 2.22 Modul Konfigurasi Gamifikasi Dinamis, Nilai Tukar Poin Rupiah & Plafon Anggaran Klaim Bulanan (Dynamic Gamification Settings & Claim Budgeting Engine)
+   - 2.23 Modul Invoice & Penagihan: Registrasi Instan Perusahaan, Master Item Jasa & Dokumen Cetak PDF A4 (Invoices, Instant Client Registration & PDF Export)
+   - 2.24 Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File (Company Storage Quotas & Upload File Size Limits)
+   - 2.25 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash API Architecture)
+   - 2.26 Sinkronisasi Paket Skala Besar 500MB, Air-Gapped Clean Data & PostgreSQL Npgsql 8+ Strict UTC Converter
 3. [SECTION KHUSUS: DATABASE SPECIFICATION & ARCHITECTURE](#3-section-khusus-database-specification--architecture)
    - 3.1 Filosofi Desain Basis Data & Storage Engine
    - 3.2 Entity Relationship Diagram (ERD Lengkap)
@@ -60,11 +66,11 @@
 | Properti Dokumen | Rincian Teknis |
 | :--- | :--- |
 | **Nama Dokumen** | Technical Specification Document (TSD) Work Tracker Pro (TrackerKerja Modern) |
-| **Kode Dokumen** | TSD-WTP-4.3-202611 |
-| **Versi Aplikasi** | v4.3 Master Data Client & Unified Invoice Client Picker, Member 2-Day Consecutive Task Gamification Unlock, Task Re-upload Diff & Attendance Sync Edition |
+| **Kode Dokumen** | TSD-WTP-4.4-202611 |
+| **Versi Aplikasi** | v4.4 Task Redundancy Cleanup, Dynamic Gamification Points & Exchange Rates, Invoice Instant Client Registration & PDF Export Edition |
 | **Arsitek Sistem** | Senior Systems & Software Engineering Team |
 | **Klasifikasi Akses** | Internal Development Team, Technical Leads, DevOps, & DB Administrator |
-| **Tanggal Pembaruan** | 6 November 2026 |
+| **Tanggal Pembaruan** | 23 November 2026 |
 
 ---
 
@@ -1259,6 +1265,330 @@ Modal popup pengumuman (`AnnouncementModal`) memiliki pencegah visual overlap:
 
 ---
 
+### 2.21 Modul Deteksi Integritas, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan (Duplicate Tasks Detection & Redundancy Cleanup Engine)
+
+#### A. Ringkasan Endpoint & Prosedur Kontroler
+
+| Tipe | Route / URL | Controller | Nama Fungsi / Prosedur | Keterangan |
+| :--- | :--- | :--- | :--- | :--- |
+| **API** | `GET /api/dashboard/stats` | `DashboardController` | `Task<IActionResult> GetStats(...)` | Menghitung `duplicateTasksCount`, `duplicateGroupsCount`, dan sampel duplikat |
+| **API** | `GET /api/dashboard/duplicate-tasks` | `DashboardController` | `Task<IActionResult> GetDuplicateTasks()` | Mengambil daftar lengkap seluruh kelompok tugas duplikat identik |
+| **API** | `POST /api/dashboard/duplicate-tasks/cleanup` | `DashboardController` | `Task<IActionResult> CleanupDuplicateTasks([FromBody] req)` | Pembersihan 1-klik seluruh salinan duplikat dengan smart re-linking |
+| **API** | `DELETE /api/dashboard/duplicate-tasks/{id}` | `DashboardController` | `Task<IActionResult> DeleteDuplicateTask(id)` | Menghapus salinan tugas tunggal secara spesifik setelah re-linking |
+
+#### B. Logika Agregasi Kueri Deteksi Duplikasi
+Deteksi duplikasi mengidentifikasi tugas-tugas yang identik tanpa ada perbedaan sedikit pun pada 4 atribut komposit:
+1. `LOWER(TRIM(Title))`
+2. `ProjectId`
+3. `AssignedToUserId`
+4. `CompanyId`
+
+Kueri LINQ pada `DashboardController.cs`:
+```csharp
+var duplicateGroups = await query
+    .GroupBy(t => new {
+        Title = (t.Title ?? "").Trim().ToLower(),
+        t.ProjectId,
+        t.AssignedToUserId,
+        t.CompanyId
+    })
+    .Where(g => g.Count() > 1)
+    .Select(g => new {
+        Key = g.Key,
+        Count = g.Count(),
+        OriginalId = g.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Select(x => x.Id).FirstOrDefault(),
+        Duplicates = g.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Skip(1).ToList()
+    })
+    .ToListAsync();
+```
+
+#### C. Prosedur Smart Re-Linking Dependensi Relasional
+Sebelum rekaman salinan duplikat dihapus dari tabel `Tasks`, seluruh entitas yang berelasi dialihkan secara transaksional:
+```csharp
+using var transaction = await _context.Database.BeginTransactionAsync();
+try
+{
+    foreach (var dup in duplicatesToDelete)
+    {
+        // 1. Re-link sesi waktu kerja (Timesheet Sessions)
+        var sessions = await _context.Sessions.Where(s => s.TaskId == dup.Id).ToListAsync();
+        foreach (var s in sessions) { s.TaskId = originalTaskId; }
+
+        // 2. Re-link catatan kerja (Notes)
+        var notes = await _context.Notes.Where(n => n.TaskId == dup.Id).ToListAsync();
+        foreach (var n in notes) { n.TaskId = originalTaskId; }
+
+        // 3. Re-link subtask anak (Subtasks / ParentTaskId)
+        var childTasks = await _context.Tasks.Where(t => t.ParentTaskId == dup.Id).ToListAsync();
+        foreach (var c in childTasks) { c.ParentTaskId = originalTaskId; }
+
+        _context.Tasks.Remove(dup);
+    }
+    await _context.SaveChangesAsync();
+    await transaction.CommitAsync();
+}
+catch (Exception)
+{
+    await transaction.RollbackAsync();
+    throw;
+}
+```
+
+#### D. Validasi Pencegahan Input Ganda (Anti-Redundancy Guard)
+Pada `TasksController.CreateTask` dan `SyncService`, dilakukan verifikasi pra-insert:
+```csharp
+bool isDuplicate = await _context.Tasks.AnyAsync(t =>
+    t.CompanyId == currentCompanyId &&
+    t.ProjectId == model.ProjectId &&
+    t.AssignedToUserId == model.AssignedToUserId &&
+    t.Title.Trim().ToLower() == model.Title.Trim().ToLower());
+
+if (isDuplicate)
+{
+    return BadRequest(new { message = "Tugas dengan judul, proyek, dan PIC yang sama persis sudah ada." });
+}
+```
+
+---
+
+### 2.22 Modul Konfigurasi Gamifikasi Dinamis, Nilai Tukar Poin Rupiah & Plafon Anggaran Klaim Bulanan (Dynamic Gamification Settings & Claim Budgeting Engine)
+
+#### A. Ringkasan Endpoint & Prosedur Kontroler
+
+| Tipe | Route / URL | Controller | Nama Fungsi / Prosedur | Keterangan |
+| :--- | :--- | :--- | :--- | :--- |
+| **API** | `GET /api/gamification/config` | `GamificationController` | `Task<IActionResult> GetConfig()` | Mengambil setting kurs poin, plafon bulanan, metrik keuangan & batas klaim |
+| **API** | `PUT /api/gamification/config` | `GamificationController` | `Task<IActionResult> UpdateConfig([FromBody] dto)` | Menyimpan pembaruan rasio poin, budget, dan aturan transaksi |
+
+#### B. Skema DTO Konfigurasi (`GamificationConfigDto`)
+```csharp
+public class GamificationConfigDto
+{
+    // Rasio Nilai Poin ke Rupiah
+    public decimal PointValueRupiah { get; set; } = 10m; // Acuan 10 Poin = Rp 100 (Rp 10/poin)
+    public int PointsExchangeRatioBase { get; set; } = 10;
+    public decimal RupiahExchangeRatioBase { get; set; } = 100m;
+
+    // Plafon Anggaran Bulanan & Metrik Pengeluaran
+    public decimal MonthlyClaimExpenseBudgetLimit { get; set; } = 5000000m;
+    public decimal CurrentMonthApprovedExpenseRupiah { get; set; }
+    public decimal RemainingMonthlyBudgetRupiah { get; set; }
+    public decimal AllTimeApprovedExpenseRupiah { get; set; }
+    public int PendingClaimsCount { get; set; }
+    public int TotalPointsRedeemed { get; set; }
+
+    // Kebijakan Batasan Transaksi
+    public int MinimumPointsPerClaim { get; set; } = 50;
+    public int MaximumPointsPerTransaction { get; set; } = 5000;
+    public int DailyCheckInPoints { get; set; } = 10;
+    public int MonthlyStreakBonusPoints { get; set; } = 500;
+    public bool IsClaimRewardEnabled { get; set; } = true;
+}
+```
+
+#### C. Kalkulasi Metrik Keuangan Real-Time
+Pada saat `GetConfig()` dipanggil, sistem menghitung agregasi transaksional secara dinamis:
+```csharp
+var now = DateTimeHelper.Now;
+var firstDayOfMonth = new DateTime(now.Year, now.Month, 1);
+
+var approvedThisMonth = await _context.RewardClaims
+    .Where(c => (c.Status == ClaimStatus.Approved || c.Status == ClaimStatus.Delivered)
+             && c.ProcessedAt >= firstDayOfMonth)
+    .SumAsync(c => (decimal?)c.RupiahEquivalent) ?? 0m;
+
+var allTimeApproved = await _context.RewardClaims
+    .Where(c => c.Status == ClaimStatus.Approved || c.Status == ClaimStatus.Delivered)
+    .SumAsync(c => (decimal?)c.RupiahEquivalent) ?? 0m;
+
+var pendingClaims = await _context.RewardClaims
+    .CountAsync(c => c.Status == ClaimStatus.Pending);
+
+var totalPointsRedeemed = await _context.RewardClaims
+    .Where(c => c.Status == ClaimStatus.Approved || c.Status == ClaimStatus.Delivered)
+    .SumAsync(c => (int?)c.PointsSpent) ?? 0;
+```
+
+---
+
+### 2.23 Modul Invoice & Penagihan: Registrasi Instan Perusahaan, Master Item Jasa & Dokumen Cetak PDF A4 (Invoices, Instant Client Registration & PDF Export)
+
+#### A. Ringkasan Endpoint & Prosedur Kontroler
+
+| Tipe | Route / URL | Controller | Nama Fungsi / Prosedur | Keterangan |
+| :--- | :--- | :--- | :--- | :--- |
+| **API** | `GET /api/invoices` | `InvoicesController` | `Task<IActionResult> GetAll(...)` | Mengambil seluruh invoice dengan filter status, klien, dan pencarian |
+| **API** | `GET /api/invoices/{id}` | `InvoicesController` | `Task<IActionResult> GetById(id)` | Mengambil detail invoice lengkap beserta baris rincian item |
+| **API** | `POST /api/invoices` | `InvoicesController` | `Task<IActionResult> Create([FromBody] dto)` | Membuat invoice baru |
+| **API** | `PUT /api/invoices/{id}` | `InvoicesController` | `Task<IActionResult> Update(id, [FromBody] dto)` | Memperbarui invoice |
+| **API** | `PUT /api/invoices/{id}/status` | `InvoicesController` | `Task<IActionResult> UpdateStatus(id, [FromBody] dto)` | Pembaruan status cepat (Draft, Sent, Paid, etc.) |
+| **API** | `DELETE /api/invoices/{id}` | `InvoicesController` | `Task<IActionResult> Delete(id)` | Menghapus invoice |
+| **API** | `GET /api/master-invoice-items` | `MasterInvoiceItemsController` | `Task<IActionResult> GetAll()` | Mengambil katalog master item tagihan/jasa |
+| **API** | `POST /api/master-invoice-items` | `MasterInvoiceItemsController` | `Task<IActionResult> Create([FromBody] dto)` | Menambah item jasa baru ke katalog |
+| **API** | `POST /api/companies/quick-create` | `CompaniesController` | `Task<IActionResult> QuickCreate([FromBody] dto)` | Registrasi instan perusahaan langsung dari modal invoice |
+
+#### B. Pembaruan Status Invoice Real-Time & Cache Refresh
+Pembaruan status invoice pada UI grid diimplementasikan dengan invalidasi query React Query:
+```typescript
+const updateStatusMutation = useMutation({
+    mutationFn: async ({ id, status }: { id: number; status: string }) => {
+        const res = await api.put(`/invoices/${id}/status`, { status });
+        return res.data;
+    },
+    onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: ['invoices'] });
+        toast.success("Status invoice berhasil diperbarui!");
+    }
+});
+```
+
+#### C. Spesifikasi Dokumen Cetak PDF A4 Standar
+Komponen `InvoicePdfView` menggunakan layout print-media CSS:
+- `@page { size: A4 portrait; margin: 15mm; }`
+- Desain kop dokumen memuat identitas perusahaan penerbit, logo, nomor faktur, tanggal emisi, dan jatuh tempo.
+- Tabel rincian item dengan kolom No, Deskripsi Jasa/Produk, Kuantitas/Satuan, Harga Satuan, dan Total.
+- Ringkasan kalkulasi: Subtotal, Diskon, PPN 11%, dan Total Akhir Tagihan.
+- Blok informasi rekening perbankan dan kolom tanda tangan otorisasi ganda.
+
+---
+
+### 2.24 Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File (Company Storage Quotas & Upload File Size Limits)
+
+#### A. Ringkasan Endpoint & Prosedur Kontroler
+
+| Tipe | Route / URL | Controller | Nama Fungsi / Prosedur | Keterangan |
+| :--- | :--- | :--- | :--- | :--- |
+| **API** | `GET /api/settings/company-storage-limits` | `SettingsController` | `Task<IActionResult> GetStorageLimits()` | Mengambil kuota penyimpanan dan kapasitas upload per perusahaan |
+| **API** | `PUT /api/settings/company-storage-limits` | `SettingsController` | `Task<IActionResult> UpdateStorageLimits([FromBody] dto)` | Memperbarui kuota disk dan batas ukuran per berkas |
+
+#### B. Penegakan Batas Ukuran File
+Pada `NotesApiController.UploadAttachment`:
+```csharp
+var maxFileSizeBytes = await _settingsService.GetMaxUploadFileSizeBytesAsync();
+if (file.Length > maxFileSizeBytes)
+{
+    return BadRequest(new { 
+        message = $"Ukuran berkas ({file.Length / (1024 * 1024)} MB) melebihi batas maksimal ({maxFileSizeBytes / (1024 * 1024)} MB)." 
+    });
+}
+
+var currentStorageUsed = await _storageService.GetCompanyStorageUsageBytesAsync(companyId);
+var companyQuota = await _storageService.GetCompanyStorageQuotaBytesAsync(companyId);
+if (currentStorageUsed + file.Length > companyQuota)
+{
+    return BadRequest(new { message = "Kapasitas kuota penyimpanan perusahaan Anda telah habis." });
+}
+```
+
+---
+
+### 2.25 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash API Architecture)
+
+#### A. Ringkasan Endpoint & Prosedur Kontroler
+
+| Tipe | Route / URL | Controller | Nama Fungsi / Prosedur | Keterangan |
+| :--- | :--- | :--- | :--- | :--- |
+| **API** | `GET /api/invoices/payments` | `InvoicesController` | `Task<IActionResult> GetPayments([FromQuery] ...)` | Mengambil riwayat pembayaran dengan filter paging, rentang tanggal, metode, klien, dan perusahaan |
+| **API** | `POST /api/invoices/payments` | `InvoicesController` | `Task<IActionResult> CreatePayment([FromBody] CreateInvoicePaymentRequest req)` | Mencatat pembayaran baru dan memperbarui status pelunasan invoice |
+| **API** | `DELETE /api/invoices/payments/{id}` | `InvoicesController` | `Task<IActionResult> DeletePayment(int id)` | Menghapus catatan pembayaran (khusus Administrator) |
+
+#### B. Skema Kontrak Data & DTO
+
+```csharp
+public class InvoicePaymentDto
+{
+    public int Id { get; set; }
+    public string PaymentNumber { get; set; } = string.Empty;
+    public int? InvoiceId { get; set; }
+    public string? InvoiceNumber { get; set; }
+    public int? ClientId { get; set; }
+    public string? ClientName { get; set; }
+    public int? CompanyId { get; set; }
+    public string? CompanyName { get; set; }
+    public DateTimeOffset PaymentDate { get; set; }
+    public decimal Amount { get; set; }
+    public string PaymentMethod { get; set; } = "BANK TRANSFER"; // CASH, BANK TRANSFER, CREDIT, OTHERS
+    public string? Notes { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
+}
+
+public class CreateInvoicePaymentRequest
+{
+    public int? InvoiceId { get; set; }
+    public int? ClientId { get; set; }
+    public int? CompanyId { get; set; }
+    public DateTimeOffset PaymentDate { get; set; } = DateTimeOffset.UtcNow;
+    public decimal Amount { get; set; }
+    public string PaymentMethod { get; set; } = "BANK TRANSFER";
+    public string? Notes { get; set; }
+}
+```
+
+#### C. Penomoran Otomatis & Sinkronisasi Status Invoice
+Saat `CreatePayment` dieksekusi:
+1. Nomor bukti pembayaran di-generate secara atomik dengan format `PAY-yyyyMMdd-XXXX` (misal: `PAY-20261126-0001`).
+2. Jika terhubung dengan `InvoiceId`, sistem mengkalkulasi akumulasi pembayaran yang telah diterima:
+   - Jika $\text{Total Bayar} \ge \text{Total Tagihan}$, status invoice berubah otomatis menjadi **Paid** (Lunas).
+   - Jika $\text{Total Bayar} > 0$ dan $< \text{Total Tagihan}$, status invoice berubah menjadi **PartiallyPaid** (Sebagian).
+3. Transaksi dicatat ke dalam audit trail sistem.
+
+---
+
+### 2.26 Sinkronisasi Paket Skala Besar 500MB, Air-Gapped Clean Data & PostgreSQL Npgsql 8+ Strict UTC Converter
+
+#### A. Konfigurasi Streaming Proxy 500MB Next.js 16 (`next.config.ts`)
+Paket sinkronisasi multi-instance yang memuat berkas lampiran zip berukuran puluhan hingga ratusan megabyte diakomodasi melalui konfigurasi streaming proxy:
+```typescript
+const nextConfig: NextConfig = {
+    experimental: {
+        proxyClientMaxBodySize: "500mb",
+        proxyTimeout: 300_000, // 300 detik (5 menit)
+    },
+    // ...
+};
+```
+Konfigurasi ini mencegah pemutusan koneksi socket dini (`ECONNRESET / socket hang up`) yang disebabkan oleh limitasi bawaan 10MB pada Next.js rewrite engine.
+
+#### B. EF Core Global Value Converter untuk Npgsql 8+ Strict UTC
+Driver Npgsql 8+ pada PostgreSQL menolak nilai tanggal bertipe `DateTimeOffset` yang memiliki timezone offset non-nol (non-UTC). Untuk memastikan keandalan mutlak tanpa refactoring ribuan baris model:
+```csharp
+protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+{
+    base.ConfigureConventions(configurationBuilder);
+
+    configurationBuilder.Properties<DateTimeOffset>()
+        .HaveConversion<DateTimeOffsetToUtcConverter>();
+
+    configurationBuilder.Properties<DateTimeOffset?>()
+        .HaveConversion<NullableDateTimeOffsetToUtcConverter>();
+}
+
+public class DateTimeOffsetToUtcConverter : ValueConverter<DateTimeOffset, DateTimeOffset>
+{
+    public DateTimeOffsetToUtcConverter()
+        : base(v => v.ToUniversalTime(), v => v) { }
+}
+```
+
+#### C. Endpoint Pengosongan Data Operasional (`POST /api/sync/clear-data`)
+Endpoint ini dipanggil sebelum proses impor paket baru dilakukan untuk memastikan lingkungan steril:
+```http
+POST /api/sync/clear-data
+Authorization: Bearer <TOKEN_ADMIN>
+X-Sync-Key: <SYNC_API_KEY>
+```
+Prosedur membersihkan entitas:
+- `Tasks`, `Sessions`, `Attendances`, `Notes`, `NoteAttachments`
+- `Projects`, `Invoices`, `InvoiceItems`, `InvoicePayments`, `Clients`
+- `Messages`, `Documents`, `AuditLogs`, `RewardClaims`
+Dengan mempertahankan:
+- Akun Administrator utama (`admin@trackerkerja.local`)
+- Default Company: `MaktabIT Technology` (ID: 4)
+- Master Data Sistem (Prioritas, Status, Milestone, Master Badges, Reward Items)
+
+---
+
 ## 3. SECTION KHUSUS: DATABASE SPECIFICATION & ARCHITECTURE
 
 Bagian ini merupakan rujukan komprehensif arsitektur basis data relasional Work Tracker Pro, mencakup desain sistem, diagram relasi entitas lengkap (ERD), definisi tabel, relasi kunci asing, tipe data, serta contoh data nyata (*sample data*).
@@ -1631,7 +1961,7 @@ Tabel di bawah ini mendokumentasikan pemetaan kunci asing (*Foreign Keys*) beser
 
 ### 3.4 Katalog Skema Tabel, Tipe Data & Atribut Kolom
 
-Berikut adalah spesifikasi teknis lengkap dari seluruh 24 tabel pada skema basis data:
+Berikut adalah spesifikasi teknis lengkap dari seluruh 25 tabel pada skema basis data:
 
 #### 1. Tabel `Companies`
 Menyimpan data tenant perusahaan atau unit kerja.
@@ -1860,6 +2190,18 @@ Menyimpan template email event dinamis berbasis HTML.
   - `UpdatedAt` (`updated_at`, TIMESTAMPTZ, Not Null)
 - `Invoices` (`invoices` - Pembaruan Relasi Klien):
   - `ClientId` (`client_id`, INTEGER, FK -> `clients.id` ON DELETE SET NULL, Nullable) — menghubungkan invoice ke entitas Master Data Client yang dipilih dari tabel `clients` atau hasil sinkronisasi tabel `companies`.
+- `InvoicePayments` (`invoice_payments`):
+  - `Id` (`id`, INTEGER / SERIAL, PK, AutoIncrement)
+  - `PaymentNumber` (`payment_number`, VARCHAR(50), Not Null) — nomor bukti transaksi pembayaran unik (`PAY-yyyyMMdd-XXXX`)
+  - `InvoiceId` (`invoice_id`, INTEGER, FK -> `invoices.id` ON DELETE SET NULL, Nullable)
+  - `ClientId` (`client_id`, INTEGER, FK -> `clients.id` ON DELETE SET NULL, Nullable)
+  - `CompanyId` (`company_id`, INTEGER, FK -> `companies.id` ON DELETE SET NULL, Nullable)
+  - `PaymentDate` (`payment_date`, TIMESTAMPTZ, Not Null)
+  - `Amount` (`amount`, NUMERIC(18,2), Not Null)
+  - `PaymentMethod` (`payment_method`, VARCHAR(50), Not Null, e.g. `CASH`, `BANK TRANSFER`, `CREDIT`, `OTHERS`)
+  - `Notes` (`notes`, VARCHAR(1500), Nullable)
+  - `CreatedAt` (`created_at`, TIMESTAMPTZ, Not Null)
+  - `CreatedBy` (`created_by`, VARCHAR(150), Nullable)
 
 ---
 

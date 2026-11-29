@@ -25,6 +25,9 @@ import {
   Upload,
   Trash2,
   Image as ImageIcon,
+  Heart,
+  BookOpen,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
@@ -33,8 +36,11 @@ import Link from "next/link";
 import {
   AVATAR_COLORS,
   COVER_PRESETS,
+  GENDER_OPTIONS,
+  RELIGION_OPTIONS,
   getCoverGradientClass,
   getInitials,
+  resolveCoverPreset,
 } from "../profile-constants";
 import type { UserProfileResponse } from "../layout";
 
@@ -53,8 +59,11 @@ export default function AccountPage() {
   const [fullName, setFullName] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [gender, setGender] = useState("");
+  const [religion, setReligion] = useState("");
+  const [hobby, setHobby] = useState("");
   const [avatarColor, setAvatarColor] = useState("#6366F1");
-  const [coverPictureUrl, setCoverPictureUrl] = useState("nebula");
+  const [coverPictureUrl, setCoverPictureUrl] = useState("awan");
   const [customCoverUrl, setCustomCoverUrl] = useState("");
   const [isCustomCover, setIsCustomCover] = useState(false);
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState<string | null>(null);
@@ -190,16 +199,16 @@ export default function AccountPage() {
       setFullName(profile.fullName || "");
       setJobTitle(profile.jobTitle || "");
       setPhoneNumber(profile.phoneNumber || "");
+      setGender(profile.gender || "");
+      setReligion(profile.religion || "");
+      setHobby(profile.hobby || "");
       setAvatarColor(profile.avatarColor || "#6366F1");
       setCurrentAvatarUrl(profile.profilePictureUrl || null);
 
-      const cover = profile.coverPictureUrl || "nebula";
-      const isPreset = COVER_PRESETS.some(
-        (p) => p.id === cover || `preset:${p.id}` === cover
-      );
-      if (isPreset) {
-        const cleanId = cover.replace("preset:", "");
-        setCoverPictureUrl(cleanId);
+      const cover = profile.coverPictureUrl || "awan";
+      const resolvedPreset = resolveCoverPreset(cover);
+      if (resolvedPreset && !cover.startsWith("http") && !cover.startsWith("/uploads")) {
+        setCoverPictureUrl(resolvedPreset.id);
         setIsCustomCover(false);
       } else {
         setCustomCoverUrl(cover);
@@ -209,16 +218,20 @@ export default function AccountPage() {
   }, [profile]);
 
   // Check if form is dirty
+  const resolvedProfilePresetId = resolveCoverPreset(profile?.coverPictureUrl)?.id || "awan";
   const isDirty =
     profile &&
     (fullName !== (profile.fullName || "") ||
       jobTitle !== (profile.jobTitle || "") ||
       phoneNumber !== (profile.phoneNumber || "") ||
+      gender !== (profile.gender || "") ||
+      religion !== (profile.religion || "") ||
+      hobby !== (profile.hobby || "") ||
       avatarColor !== (profile.avatarColor || "#6366F1") ||
       currentAvatarUrl !== (profile.profilePictureUrl || null) ||
       (isCustomCover
         ? customCoverUrl !== (profile.coverPictureUrl || "")
-        : coverPictureUrl !== (profile.coverPictureUrl?.replace("preset:", "") || "nebula")));
+        : coverPictureUrl !== resolvedProfilePresetId));
 
   const updateProfileMutation = useMutation({
     mutationFn: async () => {
@@ -228,6 +241,9 @@ export default function AccountPage() {
         jobTitle: jobTitle.trim(),
         avatarColor,
         phoneNumber: phoneNumber.trim() || null,
+        gender: gender.trim(),
+        religion: religion.trim(),
+        hobby: hobby.trim(),
         coverPictureUrl: activeCover || null,
         profilePictureUrl: currentAvatarUrl || null,
       };
@@ -245,6 +261,9 @@ export default function AccountPage() {
             parsed.jobTitle = jobTitle.trim();
             parsed.avatarColor = avatarColor;
             parsed.phoneNumber = phoneNumber.trim() || null;
+            parsed.gender = gender.trim() || null;
+            parsed.religion = religion.trim() || null;
+            parsed.hobby = hobby.trim() || null;
             parsed.profilePictureUrl = currentAvatarUrl || null;
             parsed.coverPictureUrl = isCustomCover ? customCoverUrl.trim() : coverPictureUrl;
             localStorage.setItem("user_profile", JSON.stringify(parsed));
@@ -269,14 +288,15 @@ export default function AccountPage() {
       setFullName(profile.fullName || "");
       setJobTitle(profile.jobTitle || "");
       setPhoneNumber(profile.phoneNumber || "");
+      setGender(profile.gender || "");
+      setReligion(profile.religion || "");
+      setHobby(profile.hobby || "");
       setAvatarColor(profile.avatarColor || "#6366F1");
       setCurrentAvatarUrl(profile.profilePictureUrl || null);
-      const cover = profile.coverPictureUrl || "nebula";
-      const isPreset = COVER_PRESETS.some(
-        (p) => p.id === cover || `preset:${p.id}` === cover
-      );
-      if (isPreset) {
-        setCoverPictureUrl(cover.replace("preset:", ""));
+      const cover = profile.coverPictureUrl || "awan";
+      const resolvedPreset = resolveCoverPreset(cover);
+      if (resolvedPreset && !cover.startsWith("http") && !cover.startsWith("/uploads")) {
+        setCoverPictureUrl(resolvedPreset.id);
         setIsCustomCover(false);
       } else {
         setCustomCoverUrl(cover);
@@ -389,6 +409,81 @@ export default function AccountPage() {
                   placeholder="contoh: +62 812-3456-7890"
                   className="w-full text-sm font-medium"
                 />
+              </div>
+
+              {/* Sub-Header: Data Pribadi */}
+              <div className="sm:col-span-2 pt-2 border-t border-card-border/70">
+                <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  Data Pribadi
+                </p>
+              </div>
+
+              {/* Jenis Kelamin */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5 text-indigo-500" />
+                  Jenis Kelamin
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {GENDER_OPTIONS.map((opt) => {
+                    const isSelected = gender === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setGender(isSelected ? "" : opt.value)}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
+                          isSelected
+                            ? "border-indigo-600 bg-indigo-50 text-indigo-700 shadow-xs dark:border-indigo-400 dark:bg-indigo-950/60 dark:text-indigo-300"
+                            : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300 dark:hover:bg-gray-800"
+                        }`}
+                      >
+                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Agama */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+                  <BookOpen className="h-3.5 w-3.5 text-indigo-500" />
+                  Agama
+                </label>
+                <select
+                  value={religion}
+                  onChange={(e) => setReligion(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-gray-300 bg-white px-3 text-sm font-medium text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+                >
+                  <option value="">-- Pilih Agama --</option>
+                  {RELIGION_OPTIONS.map((rel) => (
+                    <option key={rel} value={rel}>
+                      {rel}
+                    </option>
+                  ))}
+                  {religion && !RELIGION_OPTIONS.includes(religion as any) && (
+                    <option value={religion}>{religion}</option>
+                  )}
+                </select>
+              </div>
+
+              {/* Hobi */}
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+                  <Heart className="h-3.5 w-3.5 text-indigo-500" />
+                  Hobi & Minat
+                </label>
+                <Input
+                  value={hobby}
+                  onChange={(e) => setHobby(e.target.value)}
+                  placeholder="contoh: Membaca, Bersepeda, Fotografi, Ngoding"
+                  className="w-full text-sm font-medium"
+                />
+                <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                  Pisahkan beberapa hobi dengan tanda koma (,) untuk ditampilkan sebagai label di profil Anda.
+                </p>
               </div>
             </div>
           </div>
@@ -535,7 +630,7 @@ export default function AccountPage() {
                     Galeri Banner Cover Panoramik
                   </h3>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Pilih preset gradien atau unggah banner panoramik kustom (maks. 5MB)
+                    Pilih panorama lanskap (Awan, Gunung, Perkebunan, Pantai, Kota Modern, Gurun) atau unggah banner kustom
                   </p>
                 </div>
               </div>
@@ -590,11 +685,19 @@ export default function AccountPage() {
                         : "border-card-border hover:border-gray-400 dark:hover:border-gray-600"
                     }`}
                   >
-                    {/* Visual Preview */}
+                    {/* Visual Scenic Landscape Preview */}
                     <div
-                      className={`h-16 w-full rounded-lg bg-gradient-to-r ${preset.gradient} relative overflow-hidden flex items-end p-2 mb-2 shadow-inner`}
+                      style={{
+                        backgroundImage: `url("${preset.svgDataUri}")`,
+                        backgroundSize: "cover",
+                        backgroundPosition: "center",
+                      }}
+                      className={`h-20 w-full rounded-lg bg-gradient-to-r ${preset.gradient} relative overflow-hidden flex items-end p-2 mb-2 shadow-inner transition-transform duration-300 group-hover:scale-[1.02]`}
                     >
-                      <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:8px_8px]" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+                      <span className="relative z-10 inline-flex items-center rounded-md bg-black/45 backdrop-blur-xs px-2 py-0.5 text-[10px] font-semibold text-white border border-white/15">
+                        {preset.category}
+                      </span>
                       {isSelected && (
                         <div className="absolute top-1.5 right-1.5 size-5 rounded-full bg-white text-indigo-600 flex items-center justify-center shadow-md">
                           <Check className="h-3 w-3 stroke-[3]" />
@@ -730,6 +833,24 @@ export default function AccountPage() {
                   <span className="font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-1">
                     <Phone className="h-3 w-3 text-gray-400" />
                     {profile?.phoneNumber || "Belum diisi"}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-card-border/60">
+                  <span className="text-gray-500">Jenis Kelamin</span>
+                  <span className="font-semibold text-gray-800 dark:text-gray-200">
+                    {profile?.gender || "Belum diisi"}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-card-border/60">
+                  <span className="text-gray-500">Agama</span>
+                  <span className="font-semibold text-gray-800 dark:text-gray-200">
+                    {profile?.religion || "Belum diisi"}
+                  </span>
+                </div>
+                <div className="flex justify-between items-start gap-3 py-1 border-b border-card-border/60">
+                  <span className="text-gray-500 shrink-0">Hobi</span>
+                  <span className="font-semibold text-gray-800 dark:text-gray-200 text-right">
+                    {profile?.hobby || "Belum diisi"}
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-card-border/60">

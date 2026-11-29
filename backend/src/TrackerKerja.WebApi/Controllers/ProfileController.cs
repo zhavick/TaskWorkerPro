@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TrackerKerja.Application.Common.Interfaces;
 using TrackerKerja.Application.DTOs;
+using TrackerKerja.Domain.Entities;
 using TrackerKerja.Infrastructure.Persistence;
 using TrackerKerja.Infrastructure.Services;
 
@@ -17,6 +18,8 @@ public class ProfileController : ControllerBase
     private readonly AppDbContext _context;
     private readonly ICurrentTenantService _tenantService;
     private readonly IWebHostEnvironment? _environment;
+    private static bool _schemaChecked = false;
+    private static readonly SemaphoreSlim _schemaLock = new(1, 1);
 
     public ProfileController(AppDbContext context, ICurrentTenantService tenantService, IWebHostEnvironment? environment = null)
     {
@@ -25,14 +28,90 @@ public class ProfileController : ControllerBase
         _environment = environment;
     }
 
+    private async Task EnsureProfileSchemaAsync()
+    {
+        if (_schemaChecked) return;
+        await _schemaLock.WaitAsync();
+        try
+        {
+            if (_schemaChecked) return;
+            if (_context.Database.IsRelational())
+            {
+                await _context.Database.ExecuteSqlRawAsync(@"
+                    DO $$
+                    BEGIN
+                        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'asp_net_users') THEN
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS gender VARCHAR(30);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS religion VARCHAR(50);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS hobby VARCHAR(500);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+                        END IF;
+                    END $$;
+
+                    CREATE TABLE IF NOT EXISTS user_careers (
+                        id SERIAL PRIMARY KEY,
+                        user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                        company_name VARCHAR(200) NOT NULL,
+                        start_year INTEGER NOT NULL,
+                        start_month INTEGER NOT NULL,
+                        end_year INTEGER,
+                        end_month INTEGER,
+                        is_current BOOLEAN NOT NULL DEFAULT FALSE,
+                        job_title VARCHAR(150) NOT NULL,
+                        position VARCHAR(150) NOT NULL DEFAULT '',
+                        description TEXT,
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);
+
+                    CREATE TABLE IF NOT EXISTS user_skills (
+                        id SERIAL PRIMARY KEY,
+                        user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                        name VARCHAR(120) NOT NULL,
+                        percentage INTEGER NOT NULL DEFAULT 0,
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_user_skills_user_id ON user_skills(user_id);
+                ");
+            }
+            _schemaChecked = true;
+        }
+        catch
+        {
+            // Ignore for non-relational providers
+        }
+        finally
+        {
+            _schemaLock.Release();
+        }
+    }
+
+    internal static (bool isValid, string? normalized) NormalizeGender(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return (true, null);
+        var trimmed = raw.Trim().ToLowerInvariant();
+        return trimmed switch
+        {
+            "laki-laki" or "laki laki" or "pria" or "male" or "l" => (true, "Laki-laki"),
+            "perempuan" or "wanita" or "female" or "p" => (true, "Perempuan"),
+            _ => (false, null)
+        };
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetProfile()
     {
+        await EnsureProfileSchemaAsync();
+
         var userId = _tenantService.UserId;
         if (string.IsNullOrEmpty(userId)) return Unauthorized();
 
         var user = await _context.Users
             .Include(u => u.Company)
+            .Include(u => u.Careers)
+            .Include(u => u.Skills)
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == userId);
 
@@ -62,6 +141,36 @@ public class ProfileController : ControllerBase
             user.Id,
             isAdmin || isPmRole || isPurgeRole);
 
+        var careers = user.Careers
+            .OrderByDescending(c => c.IsCurrent)
+            .ThenByDescending(c => c.StartYear)
+            .ThenByDescending(c => c.StartMonth)
+            .ThenBy(c => c.OrderIndex)
+            .Select(c => new UserCareerDto(
+                c.Id,
+                c.CompanyName,
+                c.StartYear,
+                c.StartMonth,
+                c.EndYear,
+                c.EndMonth,
+                c.IsCurrent,
+                c.JobTitle,
+                c.Position,
+                c.Description
+            ))
+            .ToList();
+
+        var skills = user.Skills
+            .OrderBy(s => s.OrderIndex)
+            .ThenByDescending(s => s.Percentage)
+            .ThenBy(s => s.Id)
+            .Select(s => new UserSkillDto(
+                s.Id,
+                s.Name,
+                s.Percentage
+            ))
+            .ToList();
+
         var profile = new UserProfileDto(
             user.Id,
             user.FullName,
@@ -81,20 +190,55 @@ public class ProfileController : ControllerBase
             user.Company?.EnableTicketing ?? true,
             user.Company?.EnableInvoicing ?? true,
             enableGamification,
-            consecutiveTaskDays
+            consecutiveTaskDays,
+            user.Gender,
+            user.Religion,
+            user.Hobby,
+            careers,
+            skills,
+            user.LastLoginAt
         );
 
         return Ok(new { success = true, data = profile });
     }
 
+    [HttpGet("{id}")]
+    public async Task<IActionResult> GetPublicProfileById(string id)
+    {
+        await EnsureProfileSchemaAsync();
+        return await MembersController.BuildPublicMemberProfileAsync(this, _context, _tenantService, id);
+    }
+
     [HttpPut]
     public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileRequest request)
     {
+        await EnsureProfileSchemaAsync();
+
         var userId = _tenantService.UserId;
         if (string.IsNullOrEmpty(userId)) return Unauthorized();
 
         var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId);
         if (user == null) return NotFound();
+
+        if (request.Gender != null)
+        {
+            var (isValidGender, normalizedGender) = NormalizeGender(request.Gender);
+            if (!isValidGender)
+            {
+                return BadRequest(new { success = false, message = "Jenis kelamin harus dipilih antara Laki-laki atau Perempuan." });
+            }
+            user.Gender = normalizedGender;
+        }
+
+        if (request.Religion != null)
+        {
+            user.Religion = string.IsNullOrWhiteSpace(request.Religion) ? null : request.Religion.Trim();
+        }
+
+        if (request.Hobby != null)
+        {
+            user.Hobby = string.IsNullOrWhiteSpace(request.Hobby) ? null : request.Hobby.Trim();
+        }
 
         user.FullName = request.FullName.Trim();
         user.JobTitle = request.JobTitle.Trim();
@@ -139,6 +283,158 @@ public class ProfileController : ControllerBase
         await _context.SaveChangesAsync();
 
         return Ok(new { success = true, message = "Profil berhasil diperbarui." });
+    }
+
+    [HttpPut("details")]
+    public async Task<IActionResult> UpdateProfileDetails([FromBody] UpdateProfileDetailsRequest request)
+    {
+        await EnsureProfileSchemaAsync();
+
+        var userId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(userId)) return Unauthorized();
+
+        var userExists = await _context.Users.AnyAsync(u => u.Id == userId);
+        if (!userExists) return NotFound(new { success = false, message = "Profil tidak ditemukan." });
+
+        var requestedCareers = request.Careers ?? new List<UserCareerItemRequest>();
+        var requestedSkills = request.Skills ?? new List<UserSkillItemRequest>();
+
+        if (requestedSkills.Count > 10)
+        {
+            return BadRequest(new { success = false, message = "Maksimal 10 skill yang dapat dipilih." });
+        }
+
+        var normalizedSkillNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cleanSkills = new List<UserSkill>();
+        for (var i = 0; i < requestedSkills.Count; i++)
+        {
+            var s = requestedSkills[i];
+            var skillName = s.Name?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(skillName))
+            {
+                return BadRequest(new { success = false, message = "Nama skill tidak boleh kosong." });
+            }
+            if (!normalizedSkillNames.Add(skillName))
+            {
+                return BadRequest(new { success = false, message = $"Skill '{skillName}' sudah ada dalam daftar." });
+            }
+            if (s.Percentage < 0 || s.Percentage > 100)
+            {
+                return BadRequest(new { success = false, message = $"Persentase skill '{skillName}' harus antara 0 hingga 100." });
+            }
+
+            cleanSkills.Add(new UserSkill
+            {
+                UserId = userId,
+                Name = skillName,
+                Percentage = s.Percentage,
+                OrderIndex = i,
+                CreatedAt = DateTimeOffset.UtcNow
+            });
+        }
+
+        var cleanCareers = new List<UserCareer>();
+        for (var i = 0; i < requestedCareers.Count; i++)
+        {
+            var c = requestedCareers[i];
+            var companyName = c.CompanyName?.Trim() ?? string.Empty;
+            var jobTitle = c.JobTitle?.Trim() ?? string.Empty;
+            var position = c.Position?.Trim() ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(companyName))
+            {
+                return BadRequest(new { success = false, message = "Nama perusahaan pada karir pekerjaan wajib diisi." });
+            }
+            if (string.IsNullOrWhiteSpace(jobTitle))
+            {
+                return BadRequest(new { success = false, message = "Jabatan pada karir pekerjaan wajib diisi." });
+            }
+            if (c.StartYear < 1950 || c.StartYear > 2100 || c.StartMonth < 1 || c.StartMonth > 12)
+            {
+                return BadRequest(new { success = false, message = $"Tahun atau bulan bergabung untuk '{companyName}' tidak valid." });
+            }
+
+            int? endYear = c.IsCurrent ? null : c.EndYear;
+            int? endMonth = c.IsCurrent ? null : c.EndMonth;
+
+            if (!c.IsCurrent)
+            {
+                if (!endYear.HasValue || !endMonth.HasValue)
+                {
+                    return BadRequest(new { success = false, message = $"Tahun dan bulan keluar wajib diisi untuk '{companyName}' jika sudah tidak bekerja di sana." });
+                }
+                if (endYear.Value < 1950 || endYear.Value > 2100 || endMonth.Value < 1 || endMonth.Value > 12)
+                {
+                    return BadRequest(new { success = false, message = $"Tahun atau bulan keluar untuk '{companyName}' tidak valid." });
+                }
+                if ((endYear.Value * 12 + endMonth.Value) < (c.StartYear * 12 + c.StartMonth))
+                {
+                    return BadRequest(new { success = false, message = $"Tanggal keluar tidak boleh lebih awal dari tanggal bergabung pada '{companyName}'." });
+                }
+            }
+
+            cleanCareers.Add(new UserCareer
+            {
+                UserId = userId,
+                CompanyName = companyName,
+                StartYear = c.StartYear,
+                StartMonth = c.StartMonth,
+                EndYear = endYear,
+                EndMonth = endMonth,
+                IsCurrent = c.IsCurrent,
+                JobTitle = jobTitle,
+                Position = position,
+                Description = string.IsNullOrWhiteSpace(c.Description) ? null : c.Description.Trim(),
+                OrderIndex = i,
+                CreatedAt = DateTimeOffset.UtcNow
+            });
+        }
+
+        var existingCareers = await _context.UserCareers.Where(c => c.UserId == userId).ToListAsync();
+        var existingSkills = await _context.UserSkills.Where(s => s.UserId == userId).ToListAsync();
+
+        _context.UserCareers.RemoveRange(existingCareers);
+        _context.UserSkills.RemoveRange(existingSkills);
+
+        if (cleanCareers.Count > 0) await _context.UserCareers.AddRangeAsync(cleanCareers);
+        if (cleanSkills.Count > 0) await _context.UserSkills.AddRangeAsync(cleanSkills);
+
+        await _context.SaveChangesAsync();
+
+        var savedCareers = cleanCareers
+            .OrderByDescending(c => c.IsCurrent)
+            .ThenByDescending(c => c.StartYear)
+            .ThenByDescending(c => c.StartMonth)
+            .ThenBy(c => c.OrderIndex)
+            .Select(c => new UserCareerDto(
+                c.Id,
+                c.CompanyName,
+                c.StartYear,
+                c.StartMonth,
+                c.EndYear,
+                c.EndMonth,
+                c.IsCurrent,
+                c.JobTitle,
+                c.Position,
+                c.Description
+            ))
+            .ToList();
+
+        var savedSkills = cleanSkills
+            .OrderBy(s => s.OrderIndex)
+            .Select(s => new UserSkillDto(
+                s.Id,
+                s.Name,
+                s.Percentage
+            ))
+            .ToList();
+
+        return Ok(new
+        {
+            success = true,
+            message = "Detail karir dan skill berhasil disimpan.",
+            data = new { careers = savedCareers, skills = savedSkills }
+        });
     }
 
     [HttpPut("change-password")]

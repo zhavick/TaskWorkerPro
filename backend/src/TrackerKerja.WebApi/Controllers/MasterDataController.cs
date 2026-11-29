@@ -927,4 +927,348 @@ public class MasterDataController : ControllerBase
             updatedCount
         });
     }
+
+    // ==========================================
+    // ITEM CATEGORIES (MASTER DATA KATEGORI ITEM JASA & PRODUK)
+    // ==========================================
+
+    private static bool _itemCategoriesTableChecked = false;
+    private static readonly SemaphoreSlim _itemCategoriesTableLock = new(1, 1);
+
+    private async Task EnsureItemCategoriesTableAsync()
+    {
+        if (_itemCategoriesTableChecked) return;
+        await _itemCategoriesTableLock.WaitAsync();
+        try
+        {
+            if (_itemCategoriesTableChecked) return;
+            if (_context.Database.IsRelational())
+            {
+                await _context.Database.ExecuteSqlRawAsync(@"
+                    CREATE TABLE IF NOT EXISTS master_item_categories (
+                        id SERIAL PRIMARY KEY,
+                        name VARCHAR(150) NOT NULL,
+                        code VARCHAR(50) NOT NULL DEFAULT '',
+                        description TEXT,
+                        color VARCHAR(50) NOT NULL DEFAULT '#6366F1',
+                        icon VARCHAR(50) NOT NULL DEFAULT 'tag',
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
+                    CREATE INDEX IF NOT EXISTS ix_master_item_categories_name ON master_item_categories(name);
+                ");
+            }
+            _itemCategoriesTableChecked = true;
+        }
+        catch
+        {
+            // Ignore if already created or using in-memory provider
+        }
+        finally
+        {
+            _itemCategoriesTableLock.Release();
+        }
+    }
+
+    private static readonly (string Name, string Code, string Color, string Icon, string Description, int OrderIndex)[] DefaultItemCategoryPresets = new[]
+    {
+        ("Jasa Pengembangan", "DEV", "#3B82F6", "code", "Pengembangan aplikasi, website, modul sistem, dan integrasi API.", 1),
+        ("Desain & Kreatif", "DESIGN", "#EC4899", "palette", "Desain UI/UX, prototipe figma, ilustrasi grafis, dan aset media visual.", 2),
+        ("Quality Assurance", "QA", "#10B981", "check-circle", "Pengujian fungsional, performa, otomatisasi QA, dan security audit.", 3),
+        ("Pemeliharaan & SLA", "MAINT", "#F59E0B", "wrench", "Dukungan operasional berkelanjutan, pemeliharaan bugfix, dan SLA server berkala.", 4),
+        ("Produk & Lisensi", "PROD", "#8B5CF6", "box", "Lisensi software, paket produk jadi, dan langganan sistem.", 5),
+        ("Konsultasi IT", "CONSULT", "#06B6D4", "lightbulb", "Konsultasi arsitektur sistem, audit teknologi, dan advis teknis.", 6),
+        ("Cloud & Infrastruktur", "CLOUD", "#6366F1", "cloud", "Penyewaan server hosting, cloud VPS, domain, dan infrastruktur devops.", 7),
+        ("Lainnya", "OTHER", "#64748B", "tag", "Kategori umum operasional atau jasa lain-lain.", 8)
+    };
+
+    private async Task EnsureDefaultItemCategoriesSeededAsync()
+    {
+        if (!await _context.MasterItemCategories.IgnoreQueryFilters().AnyAsync())
+        {
+            var seedList = DefaultItemCategoryPresets.Select(p => new MasterItemCategory
+            {
+                Name = p.Name,
+                Code = p.Code,
+                Color = p.Color,
+                Icon = p.Icon,
+                Description = p.Description,
+                OrderIndex = p.OrderIndex,
+                IsActive = true,
+                CompanyId = null,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow
+            }).ToList();
+
+            _context.MasterItemCategories.AddRange(seedList);
+            await _context.SaveChangesAsync();
+        }
+    }
+
+    [HttpGet("item-categories")]
+    public async Task<IActionResult> GetItemCategories(
+        [FromQuery] string? search = null,
+        [FromQuery] int? companyId = null,
+        [FromQuery] bool? onlyActive = null)
+    {
+        await EnsureItemCategoriesTableAsync();
+        await EnsureDefaultItemCategoriesSeededAsync();
+
+        var query = _context.MasterItemCategories
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Include(c => c.Company)
+            .AsQueryable();
+
+        if (companyId.HasValue)
+        {
+            query = query.Where(c => c.CompanyId == null || c.CompanyId == companyId.Value);
+        }
+
+        if (onlyActive == true)
+        {
+            query = query.Where(c => c.IsActive);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim().ToLower();
+            query = query.Where(c =>
+                c.Name.ToLower().Contains(s) ||
+                c.Code.ToLower().Contains(s) ||
+                (c.Description != null && c.Description.ToLower().Contains(s)));
+        }
+
+        var categories = await query
+            .OrderBy(c => c.OrderIndex)
+            .ThenBy(c => c.Name)
+            .Select(c => new MasterItemCategoryDto(
+                c.Id,
+                c.Name,
+                c.Code,
+                c.Description,
+                c.Color,
+                c.Icon,
+                c.OrderIndex,
+                c.IsActive,
+                c.CompanyId,
+                c.Company != null ? c.Company.Name : null,
+                c.CreatedAt,
+                c.UpdatedAt
+            ))
+            .ToListAsync();
+
+        return Ok(new { success = true, data = categories });
+    }
+
+    [HttpGet("item-categories/{id:int}")]
+    public async Task<IActionResult> GetItemCategoryById(int id)
+    {
+        await EnsureItemCategoriesTableAsync();
+
+        var category = await _context.MasterItemCategories
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Include(c => c.Company)
+            .FirstOrDefaultAsync(c => c.Id == id);
+
+        if (category == null)
+            return NotFound(new { success = false, message = "Kategori item jasa / produk tidak ditemukan." });
+
+        var dto = new MasterItemCategoryDto(
+            category.Id,
+            category.Name,
+            category.Code,
+            category.Description,
+            category.Color,
+            category.Icon,
+            category.OrderIndex,
+            category.IsActive,
+            category.CompanyId,
+            category.Company != null ? category.Company.Name : null,
+            category.CreatedAt,
+            category.UpdatedAt
+        );
+
+        return Ok(new { success = true, data = dto });
+    }
+
+    [HttpPost("item-categories")]
+    [Authorize]
+    public async Task<IActionResult> CreateItemCategory([FromBody] CreateMasterItemCategoryRequest request)
+    {
+        await EnsureItemCategoriesTableAsync();
+
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return BadRequest(new { success = false, message = "Nama kategori item jasa / produk wajib diisi." });
+
+        var trimmedName = request.Name.Trim();
+        var exists = await _context.MasterItemCategories
+            .IgnoreQueryFilters()
+            .AnyAsync(c => c.Name.ToLower() == trimmedName.ToLower() &&
+                           (c.CompanyId == request.CompanyId || (c.CompanyId == null && request.CompanyId == null)));
+
+        if (exists)
+            return BadRequest(new { success = false, message = $"Kategori dengan nama '{trimmedName}' sudah ada." });
+
+        var code = string.IsNullOrWhiteSpace(request.Code)
+            ? (trimmedName.Length >= 4 ? trimmedName.Substring(0, 4).ToUpperInvariant() : trimmedName.ToUpperInvariant())
+            : request.Code.Trim().ToUpperInvariant();
+
+        var category = new MasterItemCategory
+        {
+            Name = trimmedName,
+            Code = code,
+            Description = request.Description?.Trim(),
+            Color = string.IsNullOrWhiteSpace(request.Color) ? "#6366F1" : request.Color.Trim(),
+            Icon = string.IsNullOrWhiteSpace(request.Icon) ? "tag" : request.Icon.Trim(),
+            OrderIndex = request.OrderIndex ?? 0,
+            IsActive = request.IsActive,
+            CompanyId = request.CompanyId,
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+
+        _context.MasterItemCategories.Add(category);
+        await _context.SaveChangesAsync();
+
+        var company = category.CompanyId.HasValue
+            ? await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == category.CompanyId.Value)
+            : null;
+
+        var dto = new MasterItemCategoryDto(
+            category.Id,
+            category.Name,
+            category.Code,
+            category.Description,
+            category.Color,
+            category.Icon,
+            category.OrderIndex,
+            category.IsActive,
+            category.CompanyId,
+            company?.Name,
+            category.CreatedAt,
+            category.UpdatedAt
+        );
+
+        return Ok(new { success = true, message = "Kategori item jasa / produk berhasil ditambahkan.", data = dto });
+    }
+
+    [HttpPut("item-categories/{id:int}")]
+    [Authorize]
+    public async Task<IActionResult> UpdateItemCategory(int id, [FromBody] UpdateMasterItemCategoryRequest request)
+    {
+        await EnsureItemCategoriesTableAsync();
+
+        var category = await _context.MasterItemCategories
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.Id == id);
+
+        if (category == null)
+            return NotFound(new { success = false, message = "Kategori item jasa / produk tidak ditemukan." });
+
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return BadRequest(new { success = false, message = "Nama kategori item jasa / produk wajib diisi." });
+
+        var trimmedName = request.Name.Trim();
+        var exists = await _context.MasterItemCategories
+            .IgnoreQueryFilters()
+            .AnyAsync(c => c.Id != id &&
+                           c.Name.ToLower() == trimmedName.ToLower() &&
+                           (c.CompanyId == request.CompanyId || (c.CompanyId == null && request.CompanyId == null)));
+
+        if (exists)
+            return BadRequest(new { success = false, message = $"Kategori dengan nama '{trimmedName}' sudah digunakan." });
+
+        var oldName = category.Name;
+
+        category.Name = trimmedName;
+        if (!string.IsNullOrWhiteSpace(request.Code))
+            category.Code = request.Code.Trim().ToUpperInvariant();
+        category.Description = request.Description?.Trim();
+        if (!string.IsNullOrWhiteSpace(request.Color))
+            category.Color = request.Color.Trim();
+        if (!string.IsNullOrWhiteSpace(request.Icon))
+            category.Icon = request.Icon.Trim();
+        if (request.OrderIndex.HasValue)
+            category.OrderIndex = request.OrderIndex.Value;
+        category.IsActive = request.IsActive;
+        category.CompanyId = request.CompanyId;
+        category.UpdatedAt = DateTimeOffset.UtcNow;
+
+        // If category name changed, synchronize existing MasterInvoiceItems that used the old category name
+        if (!string.Equals(oldName, trimmedName, StringComparison.OrdinalIgnoreCase))
+        {
+            var affectedItems = await _context.MasterInvoiceItems
+                .IgnoreQueryFilters()
+                .Where(i => i.Category.ToLower() == oldName.ToLower())
+                .ToListAsync();
+
+            foreach (var item in affectedItems)
+            {
+                item.Category = trimmedName;
+                item.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+        }
+
+        await _context.SaveChangesAsync();
+
+        var company = category.CompanyId.HasValue
+            ? await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == category.CompanyId.Value)
+            : null;
+
+        var dto = new MasterItemCategoryDto(
+            category.Id,
+            category.Name,
+            category.Code,
+            category.Description,
+            category.Color,
+            category.Icon,
+            category.OrderIndex,
+            category.IsActive,
+            category.CompanyId,
+            company?.Name,
+            category.CreatedAt,
+            category.UpdatedAt
+        );
+
+        return Ok(new { success = true, message = "Kategori item jasa / produk berhasil diperbarui.", data = dto });
+    }
+
+    [HttpDelete("item-categories/{id:int}")]
+    [Authorize]
+    public async Task<IActionResult> DeleteItemCategory(int id)
+    {
+        await EnsureItemCategoriesTableAsync();
+
+        var category = await _context.MasterItemCategories
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.Id == id);
+
+        if (category == null)
+            return NotFound(new { success = false, message = "Kategori item jasa / produk tidak ditemukan." });
+
+        // Cek apakah kategori masih dipakai oleh MasterInvoiceItems
+        var usedCount = await _context.MasterInvoiceItems
+            .IgnoreQueryFilters()
+            .CountAsync(i => i.Category.ToLower() == category.Name.ToLower());
+
+        if (usedCount > 0)
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = $"Kategori '{category.Name}' tidak dapat dihapus karena masih digunakan oleh {usedCount} item dalam katalog jasa/produk. Anda dapat menonaktifkan status kategori ini."
+            });
+        }
+
+        _context.MasterItemCategories.Remove(category);
+        await _context.SaveChangesAsync();
+
+        return Ok(new { success = true, message = $"Kategori '{category.Name}' berhasil dihapus." });
+    }
 }

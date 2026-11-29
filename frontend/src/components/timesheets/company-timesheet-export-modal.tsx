@@ -147,10 +147,19 @@ export function CompanyTimesheetExportModal({
 
       onOpenChange(false);
     } catch (err: any) {
-      toast.error(
-        err?.response?.data?.message || "Gagal melakukan ekspor berkas timesheet standar.",
-        { id: "exportCompanyTimesheet" }
-      );
+      let errMsg = "Gagal melakukan ekspor berkas timesheet standar.";
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.message) errMsg = parsed.message;
+        } catch {
+          // ignore
+        }
+      } else if (err?.response?.data?.message) {
+        errMsg = err.response.data.message;
+      }
+      toast.error(errMsg, { id: "exportCompanyTimesheet" });
     } finally {
       setIsExporting(false);
     }

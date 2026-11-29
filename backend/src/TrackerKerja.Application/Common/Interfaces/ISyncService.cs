@@ -14,5 +14,6 @@ public interface ISyncService
     Task<SyncOperationResult> ProcessReceivedPayloadAsync(SyncPayload payload, string? triggeredByUserId);
     Task<SyncOperationResult> PushToHostAsync(SyncPushRequest request, string? triggeredByUserId);
     Task<SyncOperationResult> PullFromHostAsync(SyncPullRequest request, string? triggeredByUserId);
+    Task<int> ClearTransactionalDataAsync();
     Task<IReadOnlyList<SyncHistoryDto>> GetSyncHistoryAsync(int limit = 30);
 }

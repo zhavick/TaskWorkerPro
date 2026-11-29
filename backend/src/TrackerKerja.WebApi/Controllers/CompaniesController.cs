@@ -4,7 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using TrackerKerja.Application.Common.Interfaces;
 using TrackerKerja.Application.DTOs;
 using TrackerKerja.Domain.Entities;
+using TrackerKerja.Domain.Enums;
 using TrackerKerja.Infrastructure.Persistence;
+using TrackerKerja.Infrastructure.Services;
 
 namespace TrackerKerja.WebApi.Controllers;
 
@@ -28,19 +30,36 @@ public class CompaniesController : ControllerBase
                (User?.Identity?.IsAuthenticated == true && (User?.IsInRole("Administrator") ?? false));
     }
 
+    private async Task<int?> ResolveUserCompanyIdAsync()
+    {
+        if (_tenantService.CompanyId.HasValue) return _tenantService.CompanyId.Value;
+        if (!string.IsNullOrEmpty(_tenantService.UserId))
+        {
+            var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _tenantService.UserId);
+            return user?.CompanyId;
+        }
+        return null;
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetCompanies([FromQuery] string? search = null)
     {
         var query = _context.Companies
+            .Include(c => c.CreatedByCompany)
             .Include(c => c.Users)
             .Include(c => c.Projects)
             .Include(c => c.Tasks)
             .AsNoTracking()
             .AsQueryable();
 
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue)
+        var userCompanyId = await ResolveUserCompanyIdAsync();
+        CompanyRelationshipSummary? rel = null;
+
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue)
         {
-            query = query.Where(c => c.Id == _tenantService.CompanyId.Value);
+            rel = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, userCompanyId.Value);
+            var allowedIds = new HashSet<int>(rel.AllConnectedCompanyIds) { userCompanyId.Value };
+            query = query.Where(c => allowedIds.Contains(c.Id));
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -49,9 +68,8 @@ public class CompaniesController : ControllerBase
             query = query.Where(c => c.Name.ToLower().Contains(s) || c.Code.ToLower().Contains(s));
         }
 
-        var companies = await query
-            .OrderBy(c => c.Name)
-            .Select(c => new CompanyDto(
+        var rawCompanies = await query.OrderBy(c => c.Name).ToListAsync();
+        var companies = rawCompanies.Select(c => new CompanyDto(
                 c.Id,
                 c.Name,
                 c.Code,
@@ -66,9 +84,14 @@ public class CompaniesController : ControllerBase
                 c.EnableTicketing,
                 c.EnableInvoicing,
                 c.MaxStorageSizeBytes,
-                c.MaxUploadFileSizeBytes
+                c.MaxUploadFileSizeBytes,
+                c.CreatedByCompanyId,
+                c.CreatedByCompany?.Name,
+                userCompanyId.HasValue
+                    ? (c.Id == userCompanyId.Value ? "Own" : CompanyRelationshipHelper.GetRelationshipLabel(userCompanyId, c.Id, rel))
+                    : "Own"
             ))
-            .ToListAsync();
+            .ToList();
 
         return Ok(new { success = true, data = companies });
     }
@@ -77,6 +100,7 @@ public class CompaniesController : ControllerBase
     public async Task<IActionResult> GetCompanyById(int id)
     {
         var company = await _context.Companies
+            .Include(c => c.CreatedByCompany)
             .Include(c => c.Users)
             .Include(c => c.Projects)
             .Include(c => c.Tasks)
@@ -88,9 +112,15 @@ public class CompaniesController : ControllerBase
             return NotFound(new { success = false, message = "Perusahaan tidak ditemukan." });
         }
 
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && id != _tenantService.CompanyId.Value)
+        var userCompanyId = await ResolveUserCompanyIdAsync();
+        CompanyRelationshipSummary? rel = null;
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && id != userCompanyId.Value)
         {
-            return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses data perusahaan lain." });
+            rel = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, userCompanyId.Value);
+            if (!rel.AllConnectedCompanyIds.Contains(id))
+            {
+                return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses data perusahaan lain." });
+            }
         }
 
         var dto = new CompanyDto(
@@ -108,7 +138,12 @@ public class CompaniesController : ControllerBase
             company.EnableTicketing,
             company.EnableInvoicing,
             company.MaxStorageSizeBytes,
-            company.MaxUploadFileSizeBytes
+            company.MaxUploadFileSizeBytes,
+            company.CreatedByCompanyId,
+            company.CreatedByCompany?.Name,
+            userCompanyId.HasValue
+                ? (company.Id == userCompanyId.Value ? "Own" : CompanyRelationshipHelper.GetRelationshipLabel(userCompanyId, company.Id, rel))
+                : "Own"
         );
 
         return Ok(new { success = true, data = dto });
@@ -117,7 +152,7 @@ public class CompaniesController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> CreateCompany([FromBody] CreateCompanyRequest request)
     {
-        if (!_tenantService.IsSuperAdmin)
+        if (!_tenantService.IsSuperAdmin && !CheckIsAdmin() && !_tenantService.IsProjectManager)
         {
             return Forbid();
         }
@@ -140,6 +175,9 @@ public class CompaniesController : ControllerBase
             return BadRequest(new { success = false, message = $"Perusahaan dengan kode '{cleanCode}' atau nama tersebut sudah terdaftar." });
         }
 
+        var creatorUserId = _tenantService.UserId;
+        var creatorCompanyId = await ResolveUserCompanyIdAsync();
+
         var company = new Company
         {
             Name = request.Name.Trim(),
@@ -152,11 +190,208 @@ public class CompaniesController : ControllerBase
             EnableInvoicing = request.EnableInvoicing,
             MaxStorageSizeBytes = request.MaxStorageSizeBytes ?? 1073741824,
             MaxUploadFileSizeBytes = request.MaxUploadFileSizeBytes ?? 52428800,
+            CreatedByCompanyId = creatorCompanyId,
+            CreatedByUserId = creatorUserId,
             CreatedAt = DateTimeOffset.UtcNow
         };
 
         _context.Companies.Add(company);
         await _context.SaveChangesAsync();
+
+        // Tambah Anggota Tim / PIC Perusahaan Awal (Opsional)
+        AppUser? initialUser = null;
+        if (!string.IsNullOrWhiteSpace(request.InitialMemberFullName) && !string.IsNullOrWhiteSpace(request.InitialMemberEmail))
+        {
+            var cleanMemberEmail = request.InitialMemberEmail.Trim().ToLowerInvariant();
+            var existingUser = await _context.Users.FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanMemberEmail);
+            if (existingUser == null)
+            {
+                initialUser = new AppUser
+                {
+                    Id = Guid.NewGuid().ToString(),
+                    FullName = request.InitialMemberFullName.Trim(),
+                    Email = cleanMemberEmail,
+                    NormalizedEmail = cleanMemberEmail.ToUpperInvariant(),
+                    UserName = cleanMemberEmail,
+                    NormalizedUserName = cleanMemberEmail.ToUpperInvariant(),
+                    JobTitle = string.IsNullOrWhiteSpace(request.InitialMemberJobTitle) ? "PIC / Anggota Tim" : request.InitialMemberJobTitle.Trim(),
+                    CompanyId = company.Id,
+                    PasswordHash = PasswordHasher.HashPassword(string.IsNullOrWhiteSpace(request.InitialMemberPassword) ? "Tracker2026!" : request.InitialMemberPassword),
+                    IsApproved = true,
+                    ApprovedAt = DateTimeOffset.UtcNow,
+                    ApprovedByUserId = _tenantService.UserId,
+                    IsActive = true,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    EmailConfirmed = true
+                };
+                _context.Users.Add(initialUser);
+                await _context.SaveChangesAsync();
+            }
+            else
+            {
+                initialUser = existingUser;
+            }
+        }
+
+        // Asosiasi ke Proyek (Jika belum ada, buat proyek baru langsung)
+        Project? targetProject = null;
+        var currentUserId = _tenantService.UserId;
+        int? userCompanyId = _tenantService.CompanyId;
+        if (!userCompanyId.HasValue && !string.IsNullOrEmpty(currentUserId))
+        {
+            var curUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == currentUserId);
+            userCompanyId = curUser?.CompanyId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.NewProjectName))
+        {
+            targetProject = new Project
+            {
+                Name = request.NewProjectName.Trim(),
+                Description = string.IsNullOrWhiteSpace(request.NewProjectDescription)
+                    ? $"Proyek kerja sama operasional dan penagihan dengan {company.Name}"
+                    : request.NewProjectDescription.Trim(),
+                Color = "#6366F1",
+                Status = ProjectStatus.Active,
+                CompanyId = userCompanyId ?? company.Id,
+                ClientCompanyId = company.Id,
+                IsSharedWithClient = true,
+                ClientName = company.Name,
+                ProjectManagerId = currentUserId,
+                Budget = request.NewProjectBudget ?? 0.00m,
+                Deadline = request.NewProjectDeadline,
+                CreatedAt = DateTimeOffset.UtcNow
+            };
+            _context.Projects.Add(targetProject);
+            await _context.SaveChangesAsync();
+
+            if (targetProject.CompanyId != company.Id)
+            {
+                _context.ProjectSharedCompanies.Add(new ProjectSharedCompany
+                {
+                    ProjectId = targetProject.Id,
+                    CompanyId = company.Id,
+                    SharedByUserId = currentUserId,
+                    CreatedAt = DateTimeOffset.UtcNow
+                });
+                await _context.SaveChangesAsync();
+            }
+        }
+        else if (request.AssociateProjectId.HasValue)
+        {
+            targetProject = await _context.Projects
+                .Include(p => p.SharedCompanies)
+                .FirstOrDefaultAsync(p => p.Id == request.AssociateProjectId.Value);
+            if (targetProject != null)
+            {
+                if (string.IsNullOrEmpty(targetProject.ClientName))
+                {
+                    targetProject.ClientName = company.Name;
+                }
+                if (targetProject.CompanyId != company.Id)
+                {
+                    targetProject.ClientCompanyId ??= company.Id;
+                    targetProject.IsSharedWithClient = true;
+                    if (!targetProject.SharedCompanies.Any(sc => sc.CompanyId == company.Id))
+                    {
+                        _context.ProjectSharedCompanies.Add(new ProjectSharedCompany
+                        {
+                            ProjectId = targetProject.Id,
+                            CompanyId = company.Id,
+                            SharedByUserId = currentUserId,
+                            CreatedAt = DateTimeOffset.UtcNow
+                        });
+                    }
+                }
+                await _context.SaveChangesAsync();
+            }
+        }
+
+        // Jika proyek terbentuk/terpilih, masukkan user pembuat dan user penerima ke dalam 1 proyek namun berbeda perusahaan
+        if (targetProject != null)
+        {
+            var recipientUser = initialUser ?? await _context.Users.FirstOrDefaultAsync(u => u.CompanyId == company.Id && u.IsApproved);
+            if (recipientUser == null && !string.IsNullOrWhiteSpace(company.ContactEmail))
+            {
+                var fallbackEmail = company.ContactEmail.Trim().ToLowerInvariant();
+                recipientUser = await _context.Users.FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == fallbackEmail);
+                if (recipientUser == null)
+                {
+                    recipientUser = new AppUser
+                    {
+                        Id = Guid.NewGuid().ToString(),
+                        FullName = $"PIC Finance {company.Name}",
+                        Email = fallbackEmail,
+                        NormalizedEmail = fallbackEmail.ToUpperInvariant(),
+                        UserName = fallbackEmail,
+                        NormalizedUserName = fallbackEmail.ToUpperInvariant(),
+                        JobTitle = "PIC / Penerima Invoice",
+                        CompanyId = company.Id,
+                        PasswordHash = PasswordHasher.HashPassword("Tracker2026!"),
+                        IsApproved = true,
+                        ApprovedAt = DateTimeOffset.UtcNow,
+                        ApprovedByUserId = currentUserId,
+                        IsActive = true,
+                        CreatedAt = DateTimeOffset.UtcNow,
+                        EmailConfirmed = true
+                    };
+                    _context.Users.Add(recipientUser);
+                    await _context.SaveChangesAsync();
+                }
+            }
+
+            // Task 1: Untuk user pembuat invoice (Perusahaan Pengirim/Klien Utama)
+            if (!string.IsNullOrEmpty(currentUserId))
+            {
+                var taskCreator = new WorkTask
+                {
+                    Title = $"Koordinasi Penagihan & Scope of Work - {company.Name}",
+                    Description = $"Penyusunan ruang lingkup kerja dan koordinasi penagihan invoice dengan pihak {company.Name}.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.InProgress,
+                    Progress = 20,
+                    Milestone = "INVOICING",
+                    Tags = "INVOICE,COLLABORATION",
+                    ProjectId = targetProject.Id,
+                    CompanyId = targetProject.CompanyId,
+                    CreatedByUserId = currentUserId,
+                    AssignedToUserId = currentUserId,
+                    StartDate = DateTimeOffset.UtcNow,
+                    DueDate = targetProject.Deadline ?? DateTimeOffset.UtcNow.AddDays(14),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                };
+                _context.Tasks.Add(taskCreator);
+            }
+
+            // Task 2: Untuk user penerima invoice (Perusahaan Mitra/Klien Ditagihkan)
+            if (recipientUser != null && recipientUser.Id != currentUserId)
+            {
+                var taskRecipient = new WorkTask
+                {
+                    Title = $"Review Tagihan & Deliverable Proyek - {recipientUser.FullName}",
+                    Description = $"Verifikasi rincian tagihan invoice dan konfirmasi penerimaan pengerjaan proyek untuk {company.Name}.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.Todo,
+                    Progress = 0,
+                    Milestone = "INVOICING",
+                    Tags = "INVOICE,CLIENT_PIC",
+                    ProjectId = targetProject.Id,
+                    CompanyId = targetProject.CompanyId,
+                    CreatedByUserId = currentUserId,
+                    AssignedToUserId = recipientUser.Id,
+                    StartDate = DateTimeOffset.UtcNow,
+                    DueDate = targetProject.Deadline ?? DateTimeOffset.UtcNow.AddDays(14),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                };
+                _context.Tasks.Add(taskRecipient);
+            }
+
+            await _context.SaveChangesAsync();
+        }
+
+        var totalMembers = await _context.Users.CountAsync(u => u.CompanyId == company.Id && u.IsApproved);
 
         var dto = new CompanyDto(
             company.Id,
@@ -166,17 +401,46 @@ public class CompaniesController : ControllerBase
             company.Address,
             company.ContactEmail,
             company.CreatedAt,
-            0,
-            0,
+            totalMembers,
+            targetProject != null ? 1 : 0,
             0,
             company.EnableDms,
             company.EnableTicketing,
             company.EnableInvoicing,
             company.MaxStorageSizeBytes,
-            company.MaxUploadFileSizeBytes
+            company.MaxUploadFileSizeBytes,
+            company.CreatedByCompanyId,
+            creatorCompanyId.HasValue ? (await _context.Companies.AsNoTracking().Where(x => x.Id == creatorCompanyId.Value).Select(x => x.Name).FirstOrDefaultAsync()) : null,
+            creatorCompanyId.HasValue && company.Id != creatorCompanyId.Value ? "Perusahaan Client" : "Own"
         );
 
-        return CreatedAtAction(nameof(GetCompanyById), new { id = company.Id }, new { success = true, data = dto, message = "Perusahaan berhasil ditambahkan." });
+        return CreatedAtAction(nameof(GetCompanyById), new { id = company.Id }, new
+        {
+            success = true,
+            data = new
+            {
+                dto.Id,
+                dto.Name,
+                dto.Code,
+                dto.Description,
+                dto.Address,
+                dto.ContactEmail,
+                dto.CreatedAt,
+                dto.TotalMembers,
+                dto.TotalProjects,
+                dto.TotalTasks,
+                dto.EnableDms,
+                dto.EnableTicketing,
+                dto.EnableInvoicing,
+                dto.MaxStorageSizeBytes,
+                dto.MaxUploadFileSizeBytes,
+                associatedProjectId = targetProject?.Id,
+                associatedProjectName = targetProject?.Name
+            },
+            message = targetProject != null
+                ? $"Perusahaan '{company.Name}' berhasil ditambahkan dan dimasukkan ke dalam proyek '{targetProject.Name}'."
+                : "Perusahaan berhasil ditambahkan."
+        });
     }
 
     [HttpPut("{id:int}")]
@@ -235,7 +499,14 @@ public class CompaniesController : ControllerBase
             company.EnableTicketing,
             company.EnableInvoicing,
             company.MaxStorageSizeBytes,
-            company.MaxUploadFileSizeBytes
+            company.MaxUploadFileSizeBytes,
+            company.CreatedByCompanyId,
+            company.CreatedByCompanyId.HasValue
+                ? (await _context.Companies.AsNoTracking().Where(x => x.Id == company.CreatedByCompanyId.Value).Select(x => x.Name).FirstOrDefaultAsync())
+                : null,
+            company.CreatedByCompanyId.HasValue && _tenantService.CompanyId == company.CreatedByCompanyId.Value
+                ? "Perusahaan Client"
+                : (company.CreatedByCompanyId.HasValue && _tenantService.CompanyId == company.Id ? "Perusahaan Pembuat" : "Own")
         );
 
         return Ok(new { success = true, data = dto, message = "Data perusahaan berhasil diperbarui." });

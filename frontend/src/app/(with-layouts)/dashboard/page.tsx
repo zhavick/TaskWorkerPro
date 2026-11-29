@@ -25,8 +25,18 @@ import {
   ArrowRight,
   Check,
   Loader2,
+  Copy,
+  Trash2,
+  Files,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogBody,
+} from "@/components/tailgrids/core/dialog";
 import { toast } from "sonner";
 import Link from "next/link";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -190,7 +200,7 @@ export default function DashboardPage() {
   });
 
   // 1. Dashboard Stats Query (TSD 2.13)
-  const { data: statsData } = useQuery({
+  const { data: statsData, refetch: refetchStats } = useQuery({
     queryKey: ["dashboardStats", selectedCompanyId],
     queryFn: async () => {
       try {
@@ -393,6 +403,75 @@ export default function DashboardPage() {
     onError: (err: any) => toast.error(err.response?.data?.message || "Gagal check-in hari ini"),
   });
 
+  // States for duplicate tasks inspection & cleanup
+  const [duplicateModalOpen, setDuplicateModalOpen] = useState(false);
+  const [confirmCleanupAllOpen, setConfirmCleanupAllOpen] = useState(false);
+
+  // Query detailed duplicate tasks list
+  const {
+    data: duplicateTasksData,
+    isLoading: isLoadingDuplicateTasks,
+    refetch: refetchDuplicateTasks,
+  } = useQuery<{
+    totalDuplicateGroups: number;
+    totalRedundantTasks: number;
+    groups: any[];
+  }>({
+    queryKey: ["duplicateTasksList", selectedCompanyId],
+    queryFn: async () => {
+      const url = selectedCompanyId
+        ? `/dashboard/duplicate-tasks?companyId=${selectedCompanyId}`
+        : "/dashboard/duplicate-tasks";
+      const res = await apiClient.get(url);
+      return res.data?.data;
+    },
+    enabled: duplicateModalOpen,
+  });
+
+  // Mutation to cleanup all or selected duplicates
+  const cleanupDuplicatesMutation = useMutation({
+    mutationFn: async (duplicateTaskIds?: number[] | void) => {
+      const payload = {
+        companyId: selectedCompanyId,
+        duplicateTaskIds: Array.isArray(duplicateTaskIds) ? duplicateTaskIds : undefined,
+      };
+      const res = await apiClient.post("/dashboard/duplicate-tasks/cleanup", payload);
+      return res.data;
+    },
+    onSuccess: (data) => {
+      toast.success(data?.message || "Data duplikat berhasil dibersihkan!");
+      queryClient.invalidateQueries({ queryKey: ["dashboardStats"] });
+      queryClient.invalidateQueries({ queryKey: ["duplicateTasksList"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      refetchStats();
+      refetchDuplicateTasks();
+      setConfirmCleanupAllOpen(false);
+      setDuplicateModalOpen(false);
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || "Gagal membersihkan data duplikat.");
+    },
+  });
+
+  // Mutation to delete a single duplicate task
+  const deleteSingleDuplicateMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiClient.delete(`/dashboard/duplicate-tasks/${id}`);
+      return res.data;
+    },
+    onSuccess: (data) => {
+      toast.success(data?.message || "Tugas duplikat berhasil dihapus!");
+      queryClient.invalidateQueries({ queryKey: ["dashboardStats"] });
+      queryClient.invalidateQueries({ queryKey: ["duplicateTasksList"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      refetchStats();
+      refetchDuplicateTasks();
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || "Gagal menghapus tugas duplikat.");
+    },
+  });
+
   // Prepare fallback productivity chart data if empty
   const defaultChartData = [
     { day: "Sen", tasks: 0, hours: 0 },
@@ -537,6 +616,9 @@ export default function DashboardPage() {
     tasksWithoutProjectSample: [],
     emptyProjectsCount: 0,
     emptyProjectsSample: [],
+    duplicateTasksCount: 0,
+    duplicateGroupsCount: 0,
+    duplicateTasksSample: [],
   };
 
   return (
@@ -693,6 +775,88 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+      )}
+
+      {/* 2.4 Peringatan Duplikasi Data Tugas (Mencegah Redudansi & Data Bertambah 2x Lipat) */}
+      {integrity.duplicateTasksCount > 0 && (
+        <div className="rounded-2xl border border-rose-300 bg-rose-50/80 p-4.5 shadow-xs dark:border-rose-900/60 dark:bg-rose-950/30">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-600 text-white shadow-md shadow-rose-500/20">
+              <Copy className="h-6 w-6" />
+            </div>
+            <div className="flex-1">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-sm font-bold text-rose-950 dark:text-rose-200">
+                    Peringatan Duplikasi Data Tugas: Terdeteksi {integrity.duplicateTasksCount} Tugas Redundan
+                  </h4>
+                  <span className="rounded-full bg-rose-200 px-2.5 py-0.5 text-[10px] font-black text-rose-800 dark:bg-rose-900 dark:text-rose-200">
+                    {integrity.duplicateGroupsCount} Kelompok Duplikat
+                  </span>
+                </div>
+                <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">
+                  Audit Integritas &amp; Redundansi
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-rose-900/80 dark:text-rose-300/80 leading-relaxed">
+                Sistem mendeteksi adanya data tugas yang identik tanpa perbedaan sedikit pun (judul, proyek, dan personil sama persis) yang berpotensi menggandakan data menjadi 2 kali lipat dari semestinya. Anda dapat menghapus data duplikat ini dengan mudah agar tidak terjadi redudansi data.
+              </p>
+
+              {/* Sample duplicate items */}
+              {integrity.duplicateTasksSample && integrity.duplicateTasksSample.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {integrity.duplicateTasksSample.slice(0, 3).map((item: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-2 rounded-lg border border-rose-200/80 bg-white/90 px-3 py-1.5 text-xs shadow-2xs dark:border-rose-900/50 dark:bg-gray-900/80"
+                    >
+                      <span className="font-bold text-gray-900 dark:text-white truncate max-w-[200px]">
+                        {item.title}
+                      </span>
+                      <span className="text-[10px] text-gray-500 dark:text-gray-400">
+                        ({item.projectName || "Umum"} &bull; {item.assignedToUserName || "Unassigned"})
+                      </span>
+                      <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                        {item.totalCopies}x salinan
+                      </span>
+                    </div>
+                  ))}
+                  {integrity.duplicateGroupsCount > 3 && (
+                    <span className="flex items-center text-[11px] font-medium text-rose-700 dark:text-rose-400">
+                      +{integrity.duplicateGroupsCount - 3} kelompok lainnya...
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Action buttons */}
+              <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+                <Button
+                  onClick={() => setConfirmCleanupAllOpen(true)}
+                  disabled={cleanupDuplicatesMutation.isPending}
+                  size="sm"
+                  className="gap-1.5 bg-rose-600 text-xs font-semibold text-white shadow-md shadow-rose-500/20 hover:bg-rose-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Hapus Semua Duplikat ({integrity.duplicateTasksCount} Tugas)
+                </Button>
+
+                <Button
+                  onClick={() => {
+                    setDuplicateModalOpen(true);
+                    refetchDuplicateTasks();
+                  }}
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 border-rose-300 text-xs font-semibold text-rose-700 hover:bg-rose-100/60 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/60"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Lihat Rincian &amp; Hapus Terpilih
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 2.5 Informasi Penting Integritas Operasional: Task Tanpa Proyek & Proyek Kosong */}
@@ -1611,6 +1775,194 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* DIALOG: RINCIAN & PEMBERSIHAN DATA TUGAS DUPLIKAT */}
+      <Dialog isOpen={duplicateModalOpen} onOpenChange={setDuplicateModalOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-bold text-gray-900 dark:text-white">
+              <Copy className="h-5 w-5 text-rose-600" />
+              Kelola &amp; Bersihkan Duplikasi Data Tugas
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody className="space-y-4 max-h-[70vh] overflow-y-auto">
+            <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+              Daftar di bawah menunjukkan kelompok tugas dengan judul, proyek, dan anggota yang identik persis. Sistem secara otomatis mempertahankan <strong>Data Asli (Pertama Dibuat)</strong> dan menandai <strong>Data Salinan Duplikat</strong> untuk dihapus agar tidak terjadi redudansi 2 kali lipat.
+            </p>
+
+            {isLoadingDuplicateTasks ? (
+              <div className="flex items-center justify-center py-8 text-xs text-gray-500">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-rose-600" />
+                Memeriksa data tugas duplikat...
+              </div>
+            ) : !duplicateTasksData || duplicateTasksData.totalRedundantTasks === 0 ? (
+              <div className="flex flex-col items-center justify-center py-8 text-center text-gray-500">
+                <CheckCircle2 className="h-8 w-8 text-emerald-500 mb-2" />
+                <p className="text-xs font-semibold text-gray-900 dark:text-white">
+                  Seluruh data tugas bersih dari duplikasi!
+                </p>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Tidak ditemukan tugas redundan yang identik.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {duplicateTasksData.groups.map((group: any) => (
+                  <div
+                    key={group.groupKey}
+                    className="rounded-xl border border-gray-200/90 bg-gray-50/60 p-3.5 dark:border-gray-800 dark:bg-gray-800/40 space-y-2.5"
+                  >
+                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between border-b border-gray-200/60 pb-2 dark:border-gray-700/60">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-gray-900 dark:text-white">
+                            {group.title}
+                          </span>
+                          <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                            {group.totalCopies}x Terduplikasi
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3 text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                          <span>Proyek: <strong>{group.projectName || "Tanpa Proyek"}</strong></span>
+                          <span>&bull;</span>
+                          <span>Personil: <strong>{group.assignedToUserName || "Unassigned"}</strong></span>
+                        </div>
+                      </div>
+
+                      <Button
+                        onClick={() => {
+                          const dupIds = group.duplicateCopies.map((d: any) => d.id);
+                          cleanupDuplicatesMutation.mutate(dupIds);
+                        }}
+                        disabled={cleanupDuplicatesMutation.isPending}
+                        variant="outline"
+                        size="sm"
+                        className="text-rose-600 border-rose-200 hover:bg-rose-50 text-[11px] shrink-0"
+                      >
+                        <Trash2 className="h-3 w-3 mr-1" />
+                        Hapus Salinan ({group.redundantCopiesCount})
+                      </Button>
+                    </div>
+
+                    {/* Original vs Duplicates */}
+                    <div className="space-y-1.5 text-xs">
+                      {/* Primary / Original */}
+                      <div className="flex items-center justify-between rounded-lg bg-emerald-50/80 px-2.5 py-1.5 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                        <div className="flex items-center gap-2">
+                          <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black text-white uppercase tracking-wider">
+                            Asli (Dipertahankan)
+                          </span>
+                          <span className="font-bold">ID #{group.primaryTask.id}</span>
+                          <span className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                            Dibuat: {new Date(group.primaryTask.createdAt).toLocaleString("id-ID")}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                          Status: {group.primaryTask.status}
+                        </span>
+                      </div>
+
+                      {/* Duplicate Copies */}
+                      {group.duplicateCopies.map((dup: any) => (
+                        <div
+                          key={dup.id}
+                          className="flex items-center justify-between rounded-lg bg-rose-50/70 px-2.5 py-1.5 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200 border border-rose-200/60 dark:border-rose-900/50"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white uppercase tracking-wider">
+                              Duplikat Redundan
+                            </span>
+                            <span className="font-bold">ID #{dup.id}</span>
+                            <span className="text-[11px] text-rose-700 dark:text-rose-300">
+                              Dibuat: {new Date(dup.createdAt).toLocaleString("id-ID")}
+                            </span>
+                          </div>
+
+                          <Button
+                            onClick={() => deleteSingleDuplicateMutation.mutate(dup.id)}
+                            disabled={deleteSingleDuplicateMutation.isPending}
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-[11px] text-rose-600 hover:bg-rose-100 hover:text-rose-800"
+                          >
+                            <Trash2 className="h-3 w-3 mr-1" />
+                            Hapus
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Bottom Actions */}
+            <div className="flex items-center justify-between pt-3 border-t border-gray-100 dark:border-gray-800">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setDuplicateModalOpen(false)}
+                className="text-xs"
+              >
+                Tutup
+              </Button>
+
+              {duplicateTasksData && duplicateTasksData.totalRedundantTasks > 0 && (
+                <Button
+                  onClick={() => {
+                    setConfirmCleanupAllOpen(true);
+                  }}
+                  disabled={cleanupDuplicatesMutation.isPending}
+                  size="sm"
+                  className="bg-rose-600 text-xs font-semibold text-white hover:bg-rose-700 gap-1.5"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Hapus Seluruh {duplicateTasksData.totalRedundantTasks} Data Duplikat
+                </Button>
+              )}
+            </div>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+
+      {/* CONFIRMATION DIALOG: CLEANUP ALL DUPLICATES */}
+      <Dialog isOpen={confirmCleanupAllOpen} onOpenChange={setConfirmCleanupAllOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-bold text-rose-600">
+              <AlertTriangle className="h-5 w-5 text-rose-600" />
+              Konfirmasi Pembersihan Data Duplikat
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">
+              Apakah Anda yakin ingin menghapus <strong>{integrity.duplicateTasksCount} data tugas duplikat redundan</strong>?
+            </p>
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+              <strong>Catatan Keamanan:</strong> Data asli (tugas pertama yang dibuat) akan tetap dipertahankan. Seluruh sesi kerja, catatan, dan riwayat yang pernah tercatat pada data salinan akan otomatis dialihkan ke tugas asli.
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmCleanupAllOpen(false)}
+                className="text-xs"
+              >
+                Batal
+              </Button>
+              <Button
+                onClick={() => cleanupDuplicatesMutation.mutate()}
+                disabled={cleanupDuplicatesMutation.isPending}
+                size="sm"
+                className="bg-rose-600 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                {cleanupDuplicatesMutation.isPending ? "Membersihkan..." : "Ya, Hapus Semua Duplikat"}
+              </Button>
+            </div>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

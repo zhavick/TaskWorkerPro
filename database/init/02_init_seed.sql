@@ -7,15 +7,21 @@
 -- 1. Peran Pengguna (Roles)
 INSERT INTO asp_net_roles (id, name, normalized_name, concurrency_stamp) VALUES
 ('r-admin', 'Administrator', 'ADMINISTRATOR', gen_random_uuid()::text),
+('r-pm', 'Project Manager', 'PROJECT MANAGER', gen_random_uuid()::text),
 ('r-analyst', 'System Analyst', 'SYSTEM ANALYST', gen_random_uuid()::text),
 ('r-writer', 'Technical Writer', 'TECHNICAL WRITER', gen_random_uuid()::text),
 ('r-member', 'Member', 'MEMBER', gen_random_uuid()::text)
 ON CONFLICT (id) DO NOTHING;
 
--- 2. Perusahaan Default (HQ Tenant)
-INSERT INTO companies (id, name, code, description, address, contact_email) VALUES
-(1, 'Wahana Central Holding', 'WCH', 'Headquarter Enterprise Organization', 'Jakarta, Indonesia', 'admin@trackerkerja.local')
-ON CONFLICT (id) DO NOTHING;
+-- 2. Perusahaan Default MaktabIT (HQ Tenant)
+INSERT INTO companies (id, name, code, description, address, contact_email, enable_invoicing, enable_ticketing, enable_dms) VALUES
+(4, 'MaktabIT Technology', 'MAKTABIT', 'Technology & IT Solutions Provider', 'Jl. Kampung Melayu Kecil II No. 2 Rt 01/10, Bukit Duri, Tebet', 'zhavick@gmail.com', true, true, true)
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    code = EXCLUDED.code,
+    description = EXCLUDED.description,
+    address = EXCLUDED.address,
+    contact_email = EXCLUDED.contact_email;
 
 -- 3. Akun Administrator Bawaan (Password: AdminSecurePassword2026!)
 -- Hash PBKDF2 Identity kompatibel atau temporary seeder
@@ -37,10 +43,10 @@ INSERT INTO asp_net_users (
     'Super Administrator',
     'Lead Systems Architect',
     '#6366F1',
-    1,
+    4,
     true,
     CURRENT_TIMESTAMP
-) ON CONFLICT (id) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_approved = true;
+) ON CONFLICT (id) DO UPDATE SET password_hash = EXCLUDED.password_hash, company_id = 4, is_approved = true;
 
 -- 3b. Akun Administrator Tambahan (admin@trackerkerja.com, Password: AdminSecure@2026!!)
 INSERT INTO asp_net_users (
@@ -61,10 +67,10 @@ INSERT INTO asp_net_users (
     'Administrator TrackerKerja',
     'System Administrator',
     '#4F46E5',
-    1,
+    4,
     true,
     CURRENT_TIMESTAMP
-) ON CONFLICT (id) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_approved = true;
+) ON CONFLICT (id) DO UPDATE SET password_hash = EXCLUDED.password_hash, company_id = 4, is_approved = true;
 
 -- Assign Admin Role
 INSERT INTO asp_net_user_roles (user_id, role_id) VALUES
@@ -106,6 +112,18 @@ INSERT INTO categories (id, name, color, description) VALUES
 (5, 'Documentation', '#8B5CF6', 'Dokumentasi teknis, user manual, dan SOP')
 ON CONFLICT (id) DO NOTHING;
 
+-- 7b. Master Data Kategori Item Jasa & Produk
+INSERT INTO master_item_categories (id, name, code, color, icon, order_index, description, is_active, company_id) VALUES
+(1, 'Jasa Pengembangan', 'DEV', '#3B82F6', 'code', 1, 'Pengembangan aplikasi, website, modul sistem, dan integrasi API.', true, NULL),
+(2, 'Desain & Kreatif', 'DESIGN', '#EC4899', 'palette', 2, 'Desain UI/UX, prototipe figma, ilustrasi grafis, dan aset media visual.', true, NULL),
+(3, 'Quality Assurance', 'QA', '#10B981', 'check-circle', 3, 'Pengujian fungsional, performa, otomatisasi QA, dan security audit.', true, NULL),
+(4, 'Pemeliharaan & SLA', 'MAINT', '#F59E0B', 'wrench', 4, 'Dukungan operasional berkelanjutan, pemeliharaan bugfix, dan SLA server berkala.', true, NULL),
+(5, 'Produk & Lisensi', 'PROD', '#8B5CF6', 'box', 5, 'Lisensi software, paket produk jadi, dan langganan sistem.', true, NULL),
+(6, 'Konsultasi IT', 'CONSULT', '#06B6D4', 'lightbulb', 6, 'Konsultasi arsitektur sistem, audit teknologi, dan advis teknis.', true, NULL),
+(7, 'Cloud & Infrastruktur', 'CLOUD', '#6366F1', 'cloud', 7, 'Penyewaan server hosting, cloud VPS, domain, dan infrastruktur devops.', true, NULL),
+(8, 'Lainnya', 'OTHER', '#64748B', 'tag', 8, 'Kategori umum operasional atau jasa lain-lain.', true, NULL)
+ON CONFLICT (id) DO NOTHING;
+
 -- 8. Pengaturan Sistem Global 4-Tab (Default Settings)
 INSERT INTO system_settings (key, value, description) VALUES
 ('App:PublicBaseUrl', 'http://localhost:3000', 'URL publik aplikasi frontend Next.js'),
@@ -118,7 +136,13 @@ INSERT INTO system_settings (key, value, description) VALUES
 ('Database:VacuumSchedule', 'Weekly', 'Jadwal otomatis pemeliharaan pembersihan database VACUUM'),
 ('Smtp:Host', 'smtp.gmail.com', 'Alamat host mail server SMTP'),
 ('Smtp:Port', '587', 'Port server SMTP'),
-('Smtp:EnableSsl', 'true', 'Gunakan koneksi terenkripsi SSL/TLS')
+('Smtp:EnableSsl', 'true', 'Gunakan koneksi terenkripsi SSL/TLS'),
+('Gamification:RequireMonthlyLoginForBadgeUnlock', 'true', 'Syarat login bulanan untuk membuka badge'),
+('Gamification:MonthlyBadgeUnlockDaysThreshold', '22', 'Target hari login per bulan untuk unlock badge'),
+('Gamification:BadgeDirectPointsEnabled', 'false', 'Apakah badge langsung menambahkan poin tanpa syarat login bulanan'),
+('Gamification:DailyCheckInPoints', '10', 'Poin reward per daily check-in'),
+('Gamification:MonthlyMilestonePoints', '500', 'Bonus poin streak 30 hari milestone'),
+('Gamification:EnableRewardClaims', 'true', 'Status aktif/nonaktif modul klaim hadiah')
 ON CONFLICT (key) DO NOTHING;
 
 -- 9. Template Email Event Bawaan
@@ -167,10 +191,10 @@ ON CONFLICT (id) DO NOTHING;
 
 -- 11b. Master Data Clients Awal
 INSERT INTO clients (id, name, code, email, phone, contact_person, address, tax_id, notes, is_active, company_id, source_company_id) VALUES
-(1, 'PT Tugu Pratama Indonesia Tbk (Tugu Insurance)', 'TUGU', 'finance@tugu.com', '021-52961777', 'Divisi IT & Finance Settlement', 'Wisma Tugu I, Jl. H.R. Rasuna Said Kav. C8-9, Kuningan, Jakarta Selatan', '01.308.524.6-093.000', 'Klien utama proyek TCES & TICS Settlement', true, 1, NULL),
-(2, 'PT Sinar Mandiri Korporindo', 'SMK', 'finance@sinarmandiri.co.id', '021-29881100', 'Budi Hartono (VP Finance)', 'Menara Sudirman Lt. 18, Jl. Jend. Sudirman Kav. 60, Jakarta Selatan', '02.419.882.1-077.000', 'Klien korporat implementasi ERP & modul penagihan', true, 1, NULL),
-(3, 'Wahana Central Holding', 'CL-WCH', 'admin@trackerkerja.local', '021-5550100', 'Corporate Secretariat', 'Jakarta, Indonesia', NULL, 'Diambil dari Master Perusahaan', true, 1, 1)
-ON CONFLICT (id) DO NOTHING;
+(1, 'PT Tugu Pratama Indonesia Tbk (Tugu Insurance)', 'TUGU', 'finance@tugu.com', '021-52961777', 'Divisi IT & Finance Settlement', 'Wisma Tugu I, Jl. H.R. Rasuna Said Kav. C8-9, Kuningan, Jakarta Selatan', '01.308.524.6-093.000', 'Klien utama proyek TCES & TICS Settlement', true, 4, NULL),
+(2, 'PT Sinar Mandiri Korporindo', 'SMK', 'finance@sinarmandiri.co.id', '021-29881100', 'Budi Hartono (VP Finance)', 'Menara Sudirman Lt. 18, Jl. Jend. Sudirman Kav. 60, Jakarta Selatan', '02.419.882.1-077.000', 'Klien korporat implementasi ERP & modul penagihan', true, 4, NULL),
+(3, 'MaktabIT Technology', 'CL-MAKTABIT', 'zhavick@gmail.com', '021-5550100', 'Corporate Secretariat', 'Jl. Kampung Melayu Kecil II No. 2 Rt 01/10, Bukit Duri, Tebet', NULL, 'Diambil dari Master Perusahaan', true, 4, 4)
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, code = EXCLUDED.code, company_id = EXCLUDED.company_id, source_company_id = EXCLUDED.source_company_id;
 
 -- 12. Sinkronisasi Sequence SERIAL setelah insert ID eksplisit
 SELECT setval('companies_id_seq', (SELECT COALESCE(MAX(id), 1) FROM companies));
@@ -179,6 +203,7 @@ SELECT setval('master_priorities_id_seq', (SELECT COALESCE(MAX(id), 1) FROM mast
 SELECT setval('master_statuses_id_seq', (SELECT COALESCE(MAX(id), 1) FROM master_statuses));
 SELECT setval('master_milestones_id_seq', (SELECT COALESCE(MAX(id), 1) FROM master_milestones));
 SELECT setval('categories_id_seq', (SELECT COALESCE(MAX(id), 1) FROM categories));
+SELECT setval('master_item_categories_id_seq', (SELECT COALESCE(MAX(id), 1) FROM master_item_categories));
 SELECT setval('email_templates_id_seq', (SELECT COALESCE(MAX(id), 1) FROM email_templates));
 SELECT setval('master_badges_id_seq', (SELECT COALESCE(MAX(id), 1) FROM master_badges));
 SELECT setval('reward_items_id_seq', (SELECT COALESCE(MAX(id), 1) FROM reward_items));

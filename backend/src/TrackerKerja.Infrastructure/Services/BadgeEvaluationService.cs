@@ -70,6 +70,53 @@ public class BadgeEvaluationService : IBadgeEvaluationService
         var totalCheckIns = checkIns.Count;
         var maxStreak = checkIns.Count > 0 ? checkIns.Max(c => c.StreakDay) : 0;
 
+        // Check if monthly login is required to unlock badges
+        var requireMonthlySetting = await _context.SystemSettings
+            .Where(s => s.Key == "Gamification:RequireMonthlyLoginForBadgeUnlock")
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync();
+
+        bool requireMonthly = false;
+        if (!string.IsNullOrEmpty(requireMonthlySetting) && bool.TryParse(requireMonthlySetting, out var rm))
+        {
+            requireMonthly = rm;
+        }
+
+        if (requireMonthly)
+        {
+            var directPointsSetting = await _context.SystemSettings
+                .Where(s => s.Key == "Gamification:BadgeDirectPointsEnabled")
+                .Select(s => s.Value)
+                .FirstOrDefaultAsync();
+            bool directPoints = false;
+            if (!string.IsNullOrEmpty(directPointsSetting) && bool.TryParse(directPointsSetting, out var dp))
+            {
+                directPoints = dp;
+            }
+
+            if (!directPoints)
+            {
+                var thresholdSetting = await _context.SystemSettings
+                    .Where(s => s.Key == "Gamification:MonthlyBadgeUnlockDaysThreshold")
+                    .Select(s => s.Value)
+                    .FirstOrDefaultAsync();
+                int threshold = 22;
+                if (!string.IsNullOrEmpty(thresholdSetting) && int.TryParse(thresholdSetting, out var th))
+                {
+                    threshold = th > 0 ? th : 22;
+                }
+
+                var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                var checkInsThisMonth = checkIns.Count(c => c.CheckInDate.Month == today.Month && c.CheckInDate.Year == today.Year);
+
+                if (checkInsThisMonth < threshold)
+                {
+                    // User has not reached the monthly check-in threshold; badges remain locked!
+                    return new List<MasterBadge>();
+                }
+            }
+        }
+
         var totalNotes = await _context.Notes
             .CountAsync(n => n.AuthorUserId == userId);
 

@@ -129,12 +129,27 @@ public class Invoice
     [Column(TypeName = "decimal(18,2)")]
     public decimal TotalAmount { get; set; } = 0.00m;
 
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal PaidAmount { get; set; } = 0.00m;
+
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal ShortfallAmount { get; set; } = 0.00m;
+
     public string? Notes { get; set; }
 
     [MaxLength(450)]
     public string? CreatedByUserId { get; set; }
 
     public DateTimeOffset? PaidAt { get; set; }
+
+    [MaxLength(50)]
+    public string? PaymentMethod { get; set; }
+
+    [MaxLength(500)]
+    public string? PaymentProofUrl { get; set; }
+
+    public string? PaymentNotes { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
@@ -144,6 +159,46 @@ public class Invoice
     public Client? Client { get; set; }
     public AppUser? CreatedByUser { get; set; }
     public ICollection<InvoiceItem> Items { get; set; } = new List<InvoiceItem>();
+    public ICollection<InvoicePayment> Payments { get; set; } = new List<InvoicePayment>();
+}
+
+public class InvoicePayment
+{
+    public int Id { get; set; }
+    public int? InvoiceId { get; set; }
+    public int? ClientId { get; set; }
+
+    [Required]
+    [MaxLength(255)]
+    public string ClientName { get; set; } = string.Empty;
+
+    public int CompanyId { get; set; }
+    public DateTimeOffset PaymentDate { get; set; } = DateTimeOffset.UtcNow;
+
+    [Required]
+    [MaxLength(50)]
+    public string PaymentMethod { get; set; } = "CASH"; // CASH, BANK TRANSFER, CREDIT, OTHERS
+
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal Amount { get; set; } = 0.00m;
+
+    [MaxLength(1500)]
+    public string? Notes { get; set; }
+
+    [MaxLength(500)]
+    public string? PaymentProofUrl { get; set; }
+
+    [MaxLength(450)]
+    public string? CreatedByUserId { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    // Navigation properties
+    public Invoice? Invoice { get; set; }
+    public Client? Client { get; set; }
+    public Company? Company { get; set; }
+    public AppUser? CreatedByUser { get; set; }
 }
 
 public class InvoiceItem

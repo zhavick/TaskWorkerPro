@@ -19,6 +19,7 @@ export interface NavItemProps {
   items?: Array<{ title: string; url?: string }>;
   collapsed?: boolean;
   onItemClick?: () => void;
+  badge?: number | string | null;
 }
 
 export default function NavItem({
@@ -29,12 +30,16 @@ export default function NavItem({
   items,
   collapsed,
   onItemClick,
+  badge,
 }: NavItemProps) {
   const pathname = usePathname();
 
   const isActive = href ? isPathActive(href, pathname) : false;
 
   const hasActiveChild = items?.some((item) => item.url && isPathActive(item.url, pathname));
+
+  const hasBadge = Boolean(badge && (typeof badge === "number" ? badge > 0 : true));
+  const badgeDisplay = typeof badge === "number" && badge > 99 ? "99+" : badge;
 
   // Collapsed: icon-only button centered, no dropdown
   if (collapsed) {
@@ -48,17 +53,24 @@ export default function NavItem({
               href={href ?? items?.[0]?.url ?? "#"}
               onClick={onItemClick}
               className={cn(
-                "flex items-center justify-center rounded-lg px-3 py-2.5",
+                "relative flex items-center justify-center rounded-lg px-3 py-2.5",
                 isActive || hasActiveChild
                   ? "bg-sidebar-navigation-nav-item-nav-hover-background text-icon-primary"
                   : "text-icon-tertiary transition-colors duration-200 hover:bg-sidebar-navigation-nav-item-nav-hover-background hover:text-icon-primary",
               )}
             >
               {icon}
+              {hasBadge && (
+                <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white shadow-xs animate-pulse">
+                  {badgeDisplay}
+                </span>
+              )}
             </Link>
           </TooltipTrigger>
           <TooltipContent>
-            <p>{label}</p>
+            <p>
+              {label} {hasBadge ? `(${badgeDisplay} baru)` : ""}
+            </p>
           </TooltipContent>
         </Tooltip>
       </div>
@@ -143,14 +155,21 @@ export default function NavItem({
         href={href}
         onClick={onItemClick}
         className={cn(
-          "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+          "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
           isActive
             ? "bg-sidebar-navigation-nav-item-nav-hover-background text-text-primary"
             : "text-text-secondary hover:bg-sidebar-navigation-nav-item-nav-hover-background hover:text-text-primary",
         )}
       >
-        <span className="text-icon-tertiary">{icon}</span>
-        <span>{label}</span>
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="text-icon-tertiary shrink-0">{icon}</span>
+          <span className="truncate">{label}</span>
+        </div>
+        {hasBadge && (
+          <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white shadow-xs">
+            {badgeDisplay}
+          </span>
+        )}
       </Link>
     )
   );

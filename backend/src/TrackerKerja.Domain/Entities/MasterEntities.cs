@@ -120,3 +120,20 @@ public class MasterInvoiceItem
     public Company? Company { get; set; }
 }
 
+public class MasterItemCategory
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Code { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public string Color { get; set; } = "#6366F1";
+    public string Icon { get; set; } = "tag";
+    public int OrderIndex { get; set; } = 0;
+    public bool IsActive { get; set; } = true;
+    public int? CompanyId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public Company? Company { get; set; }
+}
+

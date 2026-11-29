@@ -10,6 +10,8 @@ public class Project
     public string Color { get; set; } = "#6366F1";
     public ProjectStatus Status { get; set; } = ProjectStatus.Active;
     public int? CompanyId { get; set; }
+    public int? ClientCompanyId { get; set; }
+    public bool IsSharedWithClient { get; set; } = false;
     public string? ClientName { get; set; }
     public string? ProjectManagerId { get; set; }
     public decimal Budget { get; set; } = 0.00m;
@@ -21,8 +23,22 @@ public class Project
 
     // Navigation properties
     public Company? Company { get; set; }
+    public Company? ClientCompany { get; set; }
     public AppUser? ProjectManager { get; set; }
+    public ICollection<ProjectSharedCompany> SharedCompanies { get; set; } = new List<ProjectSharedCompany>();
     public ICollection<WorkTask> Tasks { get; set; } = new List<WorkTask>();
+}
+
+public class ProjectSharedCompany
+{
+    public int Id { get; set; }
+    public int ProjectId { get; set; }
+    public int CompanyId { get; set; }
+    public string? SharedByUserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public Project? Project { get; set; }
+    public Company? Company { get; set; }
 }
 
 public class WorkTask

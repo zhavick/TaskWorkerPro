@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS companies (
     enable_dms BOOLEAN NOT NULL DEFAULT TRUE,
     enable_ticketing BOOLEAN NOT NULL DEFAULT TRUE,
     enable_invoicing BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    created_by_user_id VARCHAR(450),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -47,6 +49,9 @@ CREATE TABLE IF NOT EXISTS asp_net_users (
     avatar_color VARCHAR(7) NOT NULL DEFAULT '#6366F1',
     profile_picture_url VARCHAR(300),
     cover_picture_url VARCHAR(300),
+    gender VARCHAR(30),
+    religion VARCHAR(50),
+    hobby VARCHAR(500),
     company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
     is_approved BOOLEAN NOT NULL DEFAULT FALSE,
     approved_at TIMESTAMPTZ,
@@ -55,8 +60,36 @@ CREATE TABLE IF NOT EXISTS asp_net_users (
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     resigned_at TIMESTAMPTZ,
     resignation_reason VARCHAR(500),
+    last_login_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS user_careers (
+    id SERIAL PRIMARY KEY,
+    user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    company_name VARCHAR(200) NOT NULL,
+    start_year INTEGER NOT NULL,
+    start_month INTEGER NOT NULL,
+    end_year INTEGER,
+    end_month INTEGER,
+    is_current BOOLEAN NOT NULL DEFAULT FALSE,
+    job_title VARCHAR(150) NOT NULL,
+    position VARCHAR(150) NOT NULL DEFAULT '',
+    description TEXT,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);
+
+CREATE TABLE IF NOT EXISTS user_skills (
+    id SERIAL PRIMARY KEY,
+    user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    percentage INTEGER NOT NULL DEFAULT 0,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_skills_user_id ON user_skills(user_id);
 
 -- ============================================================================
 -- 3. TABEL ASP_NET_ROLES, USER_ROLES & REFRESH TOKENS
@@ -157,6 +190,22 @@ CREATE TABLE IF NOT EXISTS categories (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS master_item_categories (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    code VARCHAR(50) NOT NULL DEFAULT '',
+    description TEXT,
+    color VARCHAR(50) NOT NULL DEFAULT '#6366F1',
+    icon VARCHAR(50) NOT NULL DEFAULT 'tag',
+    order_index INTEGER NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
+CREATE INDEX IF NOT EXISTS ix_master_item_categories_name ON master_item_categories(name);
+
 CREATE TABLE IF NOT EXISTS system_settings (
     key VARCHAR(100) PRIMARY KEY,
     value TEXT NOT NULL,
@@ -188,6 +237,8 @@ CREATE TABLE IF NOT EXISTS projects (
     color VARCHAR(7) NOT NULL DEFAULT '#6366F1',
     status INTEGER NOT NULL DEFAULT 0, -- 0=Active, 1=Completed, 2=Archived
     company_id INTEGER REFERENCES companies(id) ON DELETE CASCADE,
+    client_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    is_shared_with_client BOOLEAN NOT NULL DEFAULT FALSE,
     client_name VARCHAR(150),
     project_manager_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
     budget NUMERIC(18,2) NOT NULL DEFAULT 0.00,
@@ -197,6 +248,17 @@ CREATE TABLE IF NOT EXISTS projects (
     deadline TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS project_shared_companies (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    shared_by_user_id VARCHAR(450),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_project_shared_company UNIQUE (project_id, company_id)
+);
+CREATE INDEX IF NOT EXISTS ix_project_shared_companies_project_id ON project_shared_companies(project_id);
+CREATE INDEX IF NOT EXISTS ix_project_shared_companies_company_id ON project_shared_companies(company_id);
 
 -- ============================================================================
 -- 6. TABEL TASKS (MANAJEMEN TUGAS & SUB-TUGAS)
@@ -557,12 +619,21 @@ CREATE TABLE IF NOT EXISTS invoices (
     sub_total NUMERIC(18,2) NOT NULL DEFAULT 0.00,
     tax_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
     total_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+    paid_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+    shortfall_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
     notes TEXT,
     created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
     paid_at TIMESTAMPTZ,
+    payment_method VARCHAR(50),
+    payment_proof_url VARCHAR(500),
+    payment_notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
 CREATE INDEX IF NOT EXISTS ix_invoices_company_id ON invoices(company_id);
 CREATE INDEX IF NOT EXISTS ix_invoices_status ON invoices(status);
 
@@ -575,6 +646,25 @@ CREATE TABLE IF NOT EXISTS invoice_items (
     amount NUMERIC(18,2) NOT NULL DEFAULT 0.00
 );
 CREATE INDEX IF NOT EXISTS ix_invoice_items_invoice_id ON invoice_items(invoice_id);
+
+CREATE TABLE IF NOT EXISTS invoice_payments (
+    id SERIAL PRIMARY KEY,
+    invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+    client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+    client_name VARCHAR(255) NOT NULL,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    payment_date TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    payment_method VARCHAR(50) NOT NULL,
+    amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+    notes VARCHAR(1500),
+    payment_proof_url VARCHAR(500),
+    created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_invoice_payments_company_id ON invoice_payments(company_id);
+CREATE INDEX IF NOT EXISTS ix_invoice_payments_invoice_id ON invoice_payments(invoice_id);
+CREATE INDEX IF NOT EXISTS ix_invoice_payments_client_id ON invoice_payments(client_id);
 
 -- B. Issues & Ticketing
 CREATE TABLE IF NOT EXISTS issue_tickets (
@@ -624,3 +714,24 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 CREATE INDEX IF NOT EXISTS ix_documents_company_id ON documents(company_id);
 CREATE INDEX IF NOT EXISTS ix_documents_category ON documents(category);
+
+-- D. User Direct Messages & Internal Communication
+CREATE TABLE IF NOT EXISTS user_messages (
+    id SERIAL PRIMARY KEY,
+    sender_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    receiver_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    sender_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    receiver_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    subject VARCHAR(250) NOT NULL,
+    content TEXT NOT NULL,
+    attachment_url VARCHAR(500),
+    attachment_file_name VARCHAR(250),
+    attachment_file_size BIGINT,
+    attachment_content_type VARCHAR(100),
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    read_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_messages_sender_id ON user_messages(sender_id);
+CREATE INDEX IF NOT EXISTS ix_user_messages_receiver_id ON user_messages(receiver_id);
+CREATE INDEX IF NOT EXISTS ix_user_messages_created_at ON user_messages(created_at);

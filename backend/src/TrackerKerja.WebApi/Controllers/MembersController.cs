@@ -41,7 +41,38 @@ public class MembersController : ControllerBase
                             ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
                             ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS resigned_at TIMESTAMPTZ;
                             ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS resignation_reason VARCHAR(500);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS gender VARCHAR(30);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS religion VARCHAR(50);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS hobby VARCHAR(500);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
                         END IF;
+
+                        CREATE TABLE IF NOT EXISTS user_careers (
+                            id SERIAL PRIMARY KEY,
+                            user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                            company_name VARCHAR(200) NOT NULL,
+                            start_year INTEGER NOT NULL,
+                            start_month INTEGER NOT NULL,
+                            end_year INTEGER,
+                            end_month INTEGER,
+                            is_current BOOLEAN NOT NULL DEFAULT FALSE,
+                            job_title VARCHAR(150) NOT NULL,
+                            position VARCHAR(150) NOT NULL DEFAULT '',
+                            description TEXT,
+                            order_index INTEGER NOT NULL DEFAULT 0,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                        );
+                        CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);
+
+                        CREATE TABLE IF NOT EXISTS user_skills (
+                            id SERIAL PRIMARY KEY,
+                            user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                            name VARCHAR(120) NOT NULL,
+                            percentage INTEGER NOT NULL DEFAULT 0,
+                            order_index INTEGER NOT NULL DEFAULT 0,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                        );
+                        CREATE INDEX IF NOT EXISTS ix_user_skills_user_id ON user_skills(user_id);
                     END $$;
                 ");
             }
@@ -124,11 +155,30 @@ public class MembersController : ControllerBase
             .AsNoTracking()
             .AsQueryable();
 
-        // Isolasi multi-tenant jika bukan superadmin (1 perusahaan yang sama)
+        int? viewerCompanyId = null;
+        CompanyRelationshipSummary? relSummary = null;
+
+        // Isolasi multi-tenant jika bukan superadmin (perusahaan sendiri + perusahaan client/pembuat/mitra proyek shared)
         if (!_tenantService.IsSuperAdmin)
         {
-            var userCompanyId = await GetUserCompanyIdAsync();
-            query = query.Where(u => u.CompanyId == userCompanyId);
+            viewerCompanyId = await GetUserCompanyIdAsync();
+            relSummary = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, viewerCompanyId);
+            if (viewerCompanyId.HasValue)
+            {
+                var connectedIds = relSummary.AllConnectedCompanyIds;
+                query = query.Where(u =>
+                    u.CompanyId == viewerCompanyId.Value ||
+                    (u.CompanyId.HasValue && connectedIds.Contains(u.CompanyId.Value)));
+            }
+            else
+            {
+                query = query.Where(u => u.CompanyId == viewerCompanyId);
+            }
+
+            if (companyId.HasValue)
+            {
+                query = query.Where(u => u.CompanyId == companyId.Value);
+            }
         }
         else if (companyId.HasValue)
         {
@@ -224,7 +274,10 @@ public class MembersController : ControllerBase
                 IsActive: u.IsActive,
                 ResignedAt: u.ResignedAt,
                 ResignationReason: u.ResignationReason,
-                RejectionReason: u.RejectionReason
+                RejectionReason: u.RejectionReason,
+                RelationshipType: _tenantService.IsSuperAdmin
+                    ? "Internal"
+                    : CompanyRelationshipHelper.GetRelationshipLabel(viewerCompanyId, u.CompanyId, relSummary)
             );
         }).ToList();
 
@@ -247,10 +300,55 @@ public class MembersController : ControllerBase
     }
 
     [HttpGet("{id}")]
-    public async Task<IActionResult> GetMemberById(string id)
+    public Task<IActionResult> GetMemberById(string id)
     {
-        var user = await _context.Users
+        return BuildPublicMemberProfileAsync(this, _context, _tenantService, id);
+    }
+
+    internal static async Task<IActionResult> BuildPublicMemberProfileAsync(
+        ControllerBase controller,
+        AppDbContext context,
+        ICurrentTenantService tenantService,
+        string id)
+    {
+        if (!_schemaChecked)
+        {
+            await _schemaLock.WaitAsync();
+            try
+            {
+                if (!_schemaChecked && context.Database.IsRelational())
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"
+                        DO $$
+                        BEGIN
+                            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'asp_net_users') THEN
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS resigned_at TIMESTAMPTZ;
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS resignation_reason VARCHAR(500);
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS gender VARCHAR(30);
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS religion VARCHAR(50);
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS hobby VARCHAR(500);
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+                            END IF;
+                        END $$;
+                    ");
+                    _schemaChecked = true;
+                }
+            }
+            catch
+            {
+                // Ignore for in-memory provider
+            }
+            finally
+            {
+                _schemaLock.Release();
+            }
+        }
+
+        var user = await context.Users
             .Include(u => u.Company)
+            .Include(u => u.Careers)
+            .Include(u => u.Skills)
             .Include(u => u.AssignedTasks)
                 .ThenInclude(t => t.Project)
             .Include(u => u.WorkSessions)
@@ -261,26 +359,38 @@ public class MembersController : ControllerBase
 
         if (user == null)
         {
-            return NotFound(new { success = false, message = "Anggota tidak ditemukan." });
+            return controller.NotFound(new { success = false, message = "Anggota tidak ditemukan." });
         }
 
-        // Validasi isolasi tenant
-        if (!_tenantService.IsSuperAdmin)
+        int? viewerCompanyId = tenantService.CompanyId;
+        if (!viewerCompanyId.HasValue && !string.IsNullOrEmpty(tenantService.UserId))
         {
-            var userCompanyId = await GetUserCompanyIdAsync();
-            if (userCompanyId.HasValue && user.CompanyId.HasValue && user.CompanyId != userCompanyId)
-            {
-                return Forbid();
-            }
+            var viewer = await context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == tenantService.UserId);
+            viewerCompanyId = viewer?.CompanyId;
         }
+
+        // Validasi isolasi tenant (izinkan jika sesama perusahaan atau perusahaan pembuat <-> client / mitra proyek shared)
+        var relSummary = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(context, viewerCompanyId);
+        bool isSameCompany = !viewerCompanyId.HasValue || !user.CompanyId.HasValue || user.CompanyId == viewerCompanyId;
+        bool isConnectedPartner = !isSameCompany && await CompanyRelationshipHelper.AreCompaniesConnectedAsync(context, viewerCompanyId, user.CompanyId);
+
+        if (!tenantService.IsSuperAdmin && !isSameCompany && !isConnectedPartner)
+        {
+            return controller.Forbid();
+        }
+
+        var relationshipType = tenantService.IsSuperAdmin
+            ? "Internal"
+            : CompanyRelationshipHelper.GetRelationshipLabel(viewerCompanyId, user.CompanyId, relSummary);
+        var canManage = tenantService.IsSuperAdmin || isSameCompany;
 
         var isUserAdmin = user.Id == "usr-superadmin" ||
-                          await _context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-admin" || _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == "Administrator"))) ||
+                          await context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-admin" || context.Roles.Any(r => r.Id == ur.RoleId && r.Name == "Administrator"))) ||
                           (user.Email != null && user.Email.Equals("admin@trackerkerja.local", StringComparison.OrdinalIgnoreCase)) ||
                           user.JobTitle.Contains("Admin", StringComparison.OrdinalIgnoreCase);
 
-        var isUserPurgeAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-purge-admin" || _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == "DataPurgeAdmin")));
-        var isUserPm = await _context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-pm" || _context.Roles.Any(r => r.Id == ur.RoleId && (r.Name == "Project Manager" || r.Name == "ProjectManager")))) || user.JobTitle.Contains("Project Manager", StringComparison.OrdinalIgnoreCase);
+        var isUserPurgeAdmin = await context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-purge-admin" || context.Roles.Any(r => r.Id == ur.RoleId && r.Name == "DataPurgeAdmin")));
+        var isUserPm = await context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-pm" || context.Roles.Any(r => r.Id == ur.RoleId && (r.Name == "Project Manager" || r.Name == "ProjectManager")))) || user.JobTitle.Contains("Project Manager", StringComparison.OrdinalIgnoreCase);
         var memberRoles = new List<string>();
         if (isUserAdmin) memberRoles.Add("Administrator");
         if (isUserPm && !isUserAdmin) memberRoles.Add("Project Manager");
@@ -290,10 +400,21 @@ public class MembersController : ControllerBase
             memberRoles.Add("Member");
         }
 
+        var lastLoginAt = user.LastLoginAt ?? await context.UserRefreshTokens
+            .Where(r => r.UserId == user.Id)
+            .OrderByDescending(r => r.CreatedAt)
+            .Select(r => (DateTimeOffset?)r.CreatedAt)
+            .FirstOrDefaultAsync();
+
+        var now = DateTimeOffset.UtcNow;
         var totalTasks = user.AssignedTasks.Count;
         var completedTasks = user.AssignedTasks.Count(t => t.Status == Domain.Enums.TaskStatus.Done);
         var inProgressTasks = user.AssignedTasks.Count(t => t.Status == Domain.Enums.TaskStatus.InProgress);
+        var reviewTasks = user.AssignedTasks.Count(t => t.Status == Domain.Enums.TaskStatus.Review);
         var todoTasks = user.AssignedTasks.Count(t => t.Status == Domain.Enums.TaskStatus.Todo);
+        var overdueTasks = user.AssignedTasks.Count(t =>
+            t.Status == Domain.Enums.TaskStatus.Overdue ||
+            (t.Status != Domain.Enums.TaskStatus.Done && t.DueDate.HasValue && t.DueDate.Value < now));
         var totalHours = Math.Round(user.WorkSessions.Where(s => s.EndTime != null).Sum(s => s.Duration) / 3600.0, 1);
         var completionRate = totalTasks > 0 ? (int)Math.Round((double)completedTasks / totalTasks * 100) : 0;
 
@@ -322,7 +443,14 @@ public class MembersController : ControllerBase
             .Select(p => {
                 var pTasks = user.AssignedTasks.Where(t => t.ProjectId == p.Id).ToList();
                 var pCompleted = pTasks.Count(t => t.Status == Domain.Enums.TaskStatus.Done);
+                var pInProgress = pTasks.Count(t => t.Status == Domain.Enums.TaskStatus.InProgress);
+                var pReview = pTasks.Count(t => t.Status == Domain.Enums.TaskStatus.Review);
+                var pTodo = pTasks.Count(t => t.Status == Domain.Enums.TaskStatus.Todo);
+                var pOverdue = pTasks.Count(t =>
+                    t.Status == Domain.Enums.TaskStatus.Overdue ||
+                    (t.Status != Domain.Enums.TaskStatus.Done && t.DueDate.HasValue && t.DueDate.Value < now));
                 var pDurationSec = user.WorkSessions.Where(s => s.Task != null && s.Task.ProjectId == p.Id && s.EndTime != null).Sum(s => s.Duration);
+                var pProgressPercent = pTasks.Count > 0 ? (int)Math.Round((double)pCompleted / pTasks.Count * 100) : 0;
                 return new
                 {
                     id = p.Id,
@@ -333,12 +461,48 @@ public class MembersController : ControllerBase
                     clientName = p.ClientName,
                     totalTasks = pTasks.Count,
                     completedTasks = pCompleted,
+                    inProgressTasks = pInProgress,
+                    reviewTasks = pReview,
+                    todoTasks = pTodo,
+                    overdueTasks = pOverdue,
+                    progressPercent = pProgressPercent,
                     totalHours = Math.Round(pDurationSec / 3600.0, 1),
                     deadline = p.Deadline
                 };
             })
             .OrderBy(p => p.name)
             .ToList();
+
+        var statusDistribution = new[]
+        {
+            new { status = "Done", label = "Selesai", count = completedTasks, color = "#10B981" },
+            new { status = "InProgress", label = "Dikerjakan", count = inProgressTasks, color = "#3B82F6" },
+            new { status = "Review", label = "Review", count = reviewTasks, color = "#8B5CF6" },
+            new { status = "Todo", label = "Antrean (Todo)", count = todoTasks, color = "#6366F1" },
+            new { status = "Overdue", label = "Terlambat", count = user.AssignedTasks.Count(t => t.Status == Domain.Enums.TaskStatus.Overdue), color = "#EF4444" },
+        }.Where(x => x.count > 0).ToList();
+
+        var priorityDistribution = new[]
+        {
+            new { priority = "Critical", label = "Kritis", count = user.AssignedTasks.Count(t => t.Priority == Domain.Enums.TaskPriority.Critical), color = "#EF4444" },
+            new { priority = "High", label = "Tinggi", count = user.AssignedTasks.Count(t => t.Priority == Domain.Enums.TaskPriority.High), color = "#F59E0B" },
+            new { priority = "Medium", label = "Sedang", count = user.AssignedTasks.Count(t => t.Priority == Domain.Enums.TaskPriority.Medium), color = "#3B82F6" },
+            new { priority = "Low", label = "Rendah", count = user.AssignedTasks.Count(t => t.Priority == Domain.Enums.TaskPriority.Low), color = "#10B981" },
+        };
+
+        var projectDistribution = projectsList.Select(p => new
+        {
+            projectId = p.id,
+            projectName = p.name,
+            projectColor = p.color,
+            totalTasks = p.totalTasks,
+            doneTasks = p.completedTasks,
+            inProgressTasks = p.inProgressTasks,
+            reviewTasks = p.reviewTasks,
+            todoTasks = p.todoTasks,
+            overdueTasks = p.overdueTasks,
+            totalHours = p.totalHours
+        }).ToList();
 
         var recentSessions = user.WorkSessions
             .Where(s => s.EndTime != null)
@@ -359,7 +523,7 @@ public class MembersController : ControllerBase
             })
             .ToList();
 
-        return Ok(new
+        return controller.Ok(new
         {
             success = true,
             data = new
@@ -379,17 +543,61 @@ public class MembersController : ControllerBase
                 canPurgeData = isUserAdmin || isUserPurgeAdmin,
                 phoneNumber = user.PhoneNumber,
                 createdAt = user.CreatedAt,
+                lastLoginAt,
                 isActive = user.IsActive,
                 resignedAt = user.ResignedAt,
                 resignationReason = user.ResignationReason,
+                relationshipType,
+                canManage,
+                gender = user.Gender,
+                religion = user.Religion,
+                hobby = user.Hobby,
+                careers = user.Careers
+                    .OrderByDescending(c => c.IsCurrent)
+                    .ThenByDescending(c => c.StartYear)
+                    .ThenByDescending(c => c.StartMonth)
+                    .ThenBy(c => c.OrderIndex)
+                    .Select(c => new
+                    {
+                        id = c.Id,
+                        companyName = c.CompanyName,
+                        startYear = c.StartYear,
+                        startMonth = c.StartMonth,
+                        endYear = c.EndYear,
+                        endMonth = c.EndMonth,
+                        isCurrent = c.IsCurrent,
+                        jobTitle = c.JobTitle,
+                        position = c.Position,
+                        description = c.Description
+                    })
+                    .ToList(),
+                skills = user.Skills
+                    .OrderBy(s => s.OrderIndex)
+                    .ThenByDescending(s => s.Percentage)
+                    .ThenBy(s => s.Id)
+                    .Select(s => new
+                    {
+                        id = s.Id,
+                        name = s.Name,
+                        percentage = s.Percentage
+                    })
+                    .ToList(),
                 kpi = new
                 {
                     totalTasks,
                     completedTasks,
                     inProgressTasks,
+                    reviewTasks,
                     todoTasks,
+                    overdueTasks,
                     totalHours,
                     completionRate
+                },
+                charts = new
+                {
+                    statusDistribution,
+                    priorityDistribution,
+                    projectDistribution
                 },
                 tasks = tasksList,
                 projects = projectsList,
@@ -434,6 +642,23 @@ public class MembersController : ControllerBase
         if (!string.IsNullOrWhiteSpace(request.AvatarColor))
         {
             user.AvatarColor = request.AvatarColor;
+        }
+        if (request.Gender != null)
+        {
+            var (isValidGender, normalizedGender) = ProfileController.NormalizeGender(request.Gender);
+            if (!isValidGender)
+            {
+                return BadRequest(new { success = false, message = "Jenis kelamin harus dipilih antara Laki-laki atau Perempuan." });
+            }
+            user.Gender = normalizedGender;
+        }
+        if (request.Religion != null)
+        {
+            user.Religion = string.IsNullOrWhiteSpace(request.Religion) ? null : request.Religion.Trim();
+        }
+        if (request.Hobby != null)
+        {
+            user.Hobby = string.IsNullOrWhiteSpace(request.Hobby) ? null : request.Hobby.Trim();
         }
 
         // Admin dapat memperbarui alamat email pengguna

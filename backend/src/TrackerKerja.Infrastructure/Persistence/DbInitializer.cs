@@ -33,6 +33,10 @@ public static class DbInitializer
                             ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
                             ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS resigned_at TIMESTAMPTZ;
                             ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS resignation_reason VARCHAR(500);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS gender VARCHAR(30);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS religion VARCHAR(50);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS hobby VARCHAR(500);
+                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
                         END IF;
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'tasks') THEN 
@@ -44,6 +48,8 @@ public static class DbInitializer
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'projects') THEN 
                             ALTER TABLE projects ADD COLUMN IF NOT EXISTS use_budget BOOLEAN NOT NULL DEFAULT FALSE;
                             ALTER TABLE projects ADD COLUMN IF NOT EXISTS tags VARCHAR(200);
+                            ALTER TABLE projects ADD COLUMN IF NOT EXISTS client_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL;
+                            ALTER TABLE projects ADD COLUMN IF NOT EXISTS is_shared_with_client BOOLEAN NOT NULL DEFAULT FALSE;
                         END IF;
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'attendances') THEN 
@@ -69,6 +75,8 @@ public static class DbInitializer
                             ALTER TABLE companies ADD COLUMN IF NOT EXISTS enable_invoicing BOOLEAN NOT NULL DEFAULT TRUE;
                             ALTER TABLE companies ADD COLUMN IF NOT EXISTS max_storage_size_bytes BIGINT NOT NULL DEFAULT 1073741824;
                             ALTER TABLE companies ADD COLUMN IF NOT EXISTS max_upload_file_size_bytes BIGINT NOT NULL DEFAULT 52428800;
+                            ALTER TABLE companies ADD COLUMN IF NOT EXISTS created_by_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL;
+                            ALTER TABLE companies ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(450);
                         END IF;
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'json_histories') THEN 
@@ -81,6 +89,10 @@ public static class DbInitializer
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'invoices') THEN 
                             ALTER TABLE invoices ALTER COLUMN created_by_user_id DROP NOT NULL;
+                            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+                            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+                            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+                            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
                         END IF;
 
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'issue_tickets') THEN 
@@ -108,6 +120,17 @@ public static class DbInitializer
                     );
                     CREATE INDEX IF NOT EXISTS ix_user_badge_snapshots_batch_id ON user_badge_snapshots(snapshot_batch_id);
                     CREATE INDEX IF NOT EXISTS ix_user_badge_snapshots_user_id ON user_badge_snapshots(user_id);
+
+                    CREATE TABLE IF NOT EXISTS project_shared_companies (
+                        id SERIAL PRIMARY KEY,
+                        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+                        shared_by_user_id VARCHAR(450),
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        CONSTRAINT uq_project_shared_company UNIQUE (project_id, company_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_project_shared_companies_project_id ON project_shared_companies(project_id);
+                    CREATE INDEX IF NOT EXISTS ix_project_shared_companies_company_id ON project_shared_companies(company_id);
 
                     CREATE TABLE IF NOT EXISTS import_logs (
                         id SERIAL PRIMARY KEY,
@@ -181,6 +204,49 @@ public static class DbInitializer
                     );
                     CREATE INDEX IF NOT EXISTS ix_user_notifications_user_id ON user_notifications(user_id);
                     CREATE INDEX IF NOT EXISTS ix_user_notifications_created_at ON user_notifications(created_at DESC);
+
+                    CREATE TABLE IF NOT EXISTS master_item_categories (
+                        id SERIAL PRIMARY KEY,
+                        name VARCHAR(150) NOT NULL,
+                        code VARCHAR(50) NOT NULL DEFAULT '',
+                        description TEXT,
+                        color VARCHAR(50) NOT NULL DEFAULT '#6366F1',
+                        icon VARCHAR(50) NOT NULL DEFAULT 'tag',
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
+                    CREATE INDEX IF NOT EXISTS ix_master_item_categories_name ON master_item_categories(name);
+
+                    CREATE TABLE IF NOT EXISTS user_careers (
+                        id SERIAL PRIMARY KEY,
+                        user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                        company_name VARCHAR(200) NOT NULL,
+                        start_year INTEGER NOT NULL,
+                        start_month INTEGER NOT NULL,
+                        end_year INTEGER,
+                        end_month INTEGER,
+                        is_current BOOLEAN NOT NULL DEFAULT FALSE,
+                        job_title VARCHAR(150) NOT NULL,
+                        position VARCHAR(150) NOT NULL DEFAULT '',
+                        description TEXT,
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);
+
+                    CREATE TABLE IF NOT EXISTS user_skills (
+                        id SERIAL PRIMARY KEY,
+                        user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                        name VARCHAR(120) NOT NULL,
+                        percentage INTEGER NOT NULL DEFAULT 0,
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_user_skills_user_id ON user_skills(user_id);
                 ");
             }
             catch
@@ -324,13 +390,23 @@ public static class DbInitializer
                         sub_total NUMERIC(18,2) NOT NULL DEFAULT 0.00,
                         tax_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
                         total_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+                        paid_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+                        shortfall_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
                         notes TEXT,
                         created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
                         paid_at TIMESTAMPTZ,
+                        payment_method VARCHAR(50),
+                        payment_proof_url VARCHAR(500),
+                        payment_notes TEXT,
                         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
                     );
                     ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00;
+                    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS shortfall_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00;
                     CREATE INDEX IF NOT EXISTS ix_invoices_company_id ON invoices(company_id);
                     CREATE INDEX IF NOT EXISTS ix_invoices_status ON invoices(status);
 
@@ -343,6 +419,25 @@ public static class DbInitializer
                         amount NUMERIC(18,2) NOT NULL DEFAULT 0.00
                     );
                     CREATE INDEX IF NOT EXISTS ix_invoice_items_invoice_id ON invoice_items(invoice_id);
+
+                    CREATE TABLE IF NOT EXISTS invoice_payments (
+                        id SERIAL PRIMARY KEY,
+                        invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+                        client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+                        client_name VARCHAR(255) NOT NULL,
+                        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+                        payment_date TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        payment_method VARCHAR(50) NOT NULL,
+                        amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+                        notes VARCHAR(1500),
+                        payment_proof_url VARCHAR(500),
+                        created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_invoice_payments_company_id ON invoice_payments(company_id);
+                    CREATE INDEX IF NOT EXISTS ix_invoice_payments_invoice_id ON invoice_payments(invoice_id);
+                    CREATE INDEX IF NOT EXISTS ix_invoice_payments_client_id ON invoice_payments(client_id);
 
                     CREATE TABLE IF NOT EXISTS master_invoice_items (
                         id SERIAL PRIMARY KEY,
@@ -469,22 +564,155 @@ public static class DbInitializer
             catch { }
         }
 
-        // 1. Pastikan Perusahaan Default (HQ Tenant)
-        var company = await context.Companies.FirstOrDefaultAsync(c => c.Code == "WCH");
+        // 1. Pastikan Perusahaan Default MaktabIT (HQ Tenant)
+        var company = await context.Companies.FirstOrDefaultAsync(c => c.Code == "MAKTABIT" || c.Name.Contains("MaktabIT"));
         if (company == null)
         {
             company = new Company
             {
-                Name = "Wahana Central Holding",
-                Code = "WCH",
-                Description = "Headquarter Enterprise Organization",
-                Address = "Jakarta, Indonesia",
-                ContactEmail = "admin@trackerkerja.local",
+                Id = 4,
+                Name = "MaktabIT Technology",
+                Code = "MAKTABIT",
+                Description = "Technology & IT Solutions Provider",
+                Address = "Jl. Kampung Melayu Kecil II No. 2 Rt 01/10, Bukit Duri, Tebet",
+                ContactEmail = "zhavick@gmail.com",
+                EnableInvoicing = true,
+                EnableTicketing = true,
+                EnableDms = true,
                 CreatedAt = DateTimeOffset.UtcNow
             };
             context.Companies.Add(company);
             await context.SaveChangesAsync();
         }
+        else
+        {
+            company.EnableInvoicing = true;
+            company.EnableTicketing = true;
+            company.EnableDms = true;
+            await context.SaveChangesAsync();
+        }
+
+        // 1a. Pastikan Perusahaan Demo PT. Demo Aplikasi Sejahtera
+        var demoCompany = await context.Companies.FirstOrDefaultAsync(c => c.Code == "DEMOAPP" || c.Name.Contains("Demo Aplikasi Sejahtera"));
+        if (demoCompany == null)
+        {
+            demoCompany = new Company
+            {
+                Id = 1,
+                Name = "PT. Demo Aplikasi Sejahtera",
+                Code = "DEMOAPP",
+                Description = "Perusahaan Solusi Perangkat Lunak & Transformasi Digital Modern",
+                Address = "Jl. Jenderal Sudirman Kav. 52-53, SCBD, Jakarta Selatan",
+                ContactEmail = "kontak@demoaplikasisejahtera.co.id",
+                EnableInvoicing = true,
+                EnableTicketing = true,
+                EnableDms = true,
+                CreatedAt = DateTimeOffset.UtcNow
+            };
+            context.Companies.Add(demoCompany);
+            await context.SaveChangesAsync();
+        }
+        else
+        {
+            demoCompany.EnableInvoicing = true;
+            demoCompany.EnableTicketing = true;
+            demoCompany.EnableDms = true;
+            await context.SaveChangesAsync();
+        }
+
+        // 1b. Bersihkan Perusahaan Wahana Central Holding & Hapus User Duplikat Mock
+        try
+        {
+            var duplicateMockUserIds = new[]
+            {
+                "usr-syafix", "usr-haviz", "usr-danang", "usr-athallah",
+                "usr-iqbal", "usr-glenn", "usr-heni", "usr-syifa", "usr-pending"
+            };
+
+            // Hapus referensi data relasional untuk mock duplicate users
+            var mockUserRoles = await context.UserRoles.Where(ur => duplicateMockUserIds.Contains(ur.UserId)).ToListAsync();
+            if (mockUserRoles.Count > 0) context.UserRoles.RemoveRange(mockUserRoles);
+
+            var mockBadges = await context.UserBadges.Where(ub => duplicateMockUserIds.Contains(ub.UserId)).ToListAsync();
+            if (mockBadges.Count > 0) context.UserBadges.RemoveRange(mockBadges);
+
+            var mockCheckIns = await context.DailyCheckIns.Where(dc => duplicateMockUserIds.Contains(dc.UserId)).ToListAsync();
+            if (mockCheckIns.Count > 0) context.DailyCheckIns.RemoveRange(mockCheckIns);
+
+            var mockClaims = await context.RewardClaims.Where(rc => duplicateMockUserIds.Contains(rc.UserId)).ToListAsync();
+            if (mockClaims.Count > 0) context.RewardClaims.RemoveRange(mockClaims);
+
+            var mockSessions = await context.Sessions.Where(s => duplicateMockUserIds.Contains(s.UserId)).ToListAsync();
+            if (mockSessions.Count > 0) context.Sessions.RemoveRange(mockSessions);
+
+            var mockAttendances = await context.Attendances.Where(a => duplicateMockUserIds.Contains(a.UserId)).ToListAsync();
+            if (mockAttendances.Count > 0) context.Attendances.RemoveRange(mockAttendances);
+
+            var mockMessages = await context.Messages.Where(m => duplicateMockUserIds.Contains(m.SenderId) || duplicateMockUserIds.Contains(m.ReceiverId)).ToListAsync();
+            if (mockMessages.Count > 0) context.Messages.RemoveRange(mockMessages);
+
+            var mockTokens = await context.UserRefreshTokens.Where(rt => duplicateMockUserIds.Contains(rt.UserId)).ToListAsync();
+            if (mockTokens.Count > 0) context.UserRefreshTokens.RemoveRange(mockTokens);
+
+            var mockNotifs = await context.UserNotifications.Where(un => duplicateMockUserIds.Contains(un.UserId)).ToListAsync();
+            if (mockNotifs.Count > 0) context.UserNotifications.RemoveRange(mockNotifs);
+
+            // Reassign or clear tasks / projects assigned to mock users
+            var realSyafix = await context.Users.FirstOrDefaultAsync(u => u.Email == "syafix.said@elistec.com" && !duplicateMockUserIds.Contains(u.Id));
+            var fallbackAssigneeId = realSyafix?.Id ?? "usr-superadmin";
+
+            var tasksToReassign = await context.Tasks.Where(t => t.AssignedToUserId != null && duplicateMockUserIds.Contains(t.AssignedToUserId)).ToListAsync();
+            foreach (var t in tasksToReassign) t.AssignedToUserId = fallbackAssigneeId;
+
+            var tasksCreatedBy = await context.Tasks.Where(t => t.CreatedByUserId != null && duplicateMockUserIds.Contains(t.CreatedByUserId)).ToListAsync();
+            foreach (var t in tasksCreatedBy) t.CreatedByUserId = "usr-superadmin";
+
+            var projectsPm = await context.Projects.Where(p => p.ProjectManagerId != null && duplicateMockUserIds.Contains(p.ProjectManagerId)).ToListAsync();
+            foreach (var p in projectsPm) p.ProjectManagerId = "61a409f1-d790-465d-9b58-52d94c01e899"; // Zhavick
+
+            var mockUsers = await context.Users.Where(u => duplicateMockUserIds.Contains(u.Id)).ToListAsync();
+            if (mockUsers.Count > 0) context.Users.RemoveRange(mockUsers);
+
+            await context.SaveChangesAsync();
+
+            // Bersihkan Perusahaan Wahana Central Holding
+            var wahanaCompany = await context.Companies.FirstOrDefaultAsync(c => c.Code == "WCH" || c.Name.Contains("Wahana Central Holding"));
+            if (wahanaCompany != null)
+            {
+                var wahanaProjects = await context.Projects.Where(p => p.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var p in wahanaProjects) p.CompanyId = company.Id;
+
+                var wahanaTasks = await context.Tasks.Where(t => t.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var t in wahanaTasks) t.CompanyId = company.Id;
+
+                var wahanaInvoices = await context.Invoices.Where(i => i.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var i in wahanaInvoices) i.CompanyId = company.Id;
+
+                var wahanaDocuments = await context.Documents.Where(d => d.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var d in wahanaDocuments) d.CompanyId = company.Id;
+
+                var wahanaClients = await context.Clients.Where(cl => cl.CompanyId == wahanaCompany.Id || cl.SourceCompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var cl in wahanaClients)
+                {
+                    if (cl.Name.Contains("Wahana Central Holding", StringComparison.OrdinalIgnoreCase))
+                    {
+                        context.Clients.Remove(cl);
+                    }
+                    else
+                    {
+                        if (cl.CompanyId == wahanaCompany.Id) cl.CompanyId = company.Id;
+                        if (cl.SourceCompanyId == wahanaCompany.Id) cl.SourceCompanyId = company.Id;
+                    }
+                }
+
+                var wahanaUsers = await context.Users.Where(u => u.CompanyId == wahanaCompany.Id).ToListAsync();
+                foreach (var u in wahanaUsers) u.CompanyId = company.Id;
+
+                context.Companies.Remove(wahanaCompany);
+                await context.SaveChangesAsync();
+            }
+        }
+        catch { }
 
         // 2b. Pastikan Akun Administrator Standar (admin@trackerkerja.com / AdminSecure@2026!!)
         var comAdminEmail = "admin@trackerkerja.com";
@@ -511,9 +739,13 @@ public static class DbInitializer
             context.Users.Add(comAdminUser);
             await context.SaveChangesAsync();
         }
-        else if (string.IsNullOrEmpty(comAdminUser.PasswordHash) || !comAdminUser.PasswordHash.Contains(':') || !PasswordHasher.VerifyPassword("AdminSecure@2026!!", comAdminUser.PasswordHash))
+        else
         {
-            comAdminUser.PasswordHash = PasswordHasher.HashPassword("AdminSecure@2026!!");
+            comAdminUser.CompanyId = company.Id;
+            if (string.IsNullOrEmpty(comAdminUser.PasswordHash) || !comAdminUser.PasswordHash.Contains(':') || !PasswordHasher.VerifyPassword("AdminSecure@2026!!", comAdminUser.PasswordHash))
+            {
+                comAdminUser.PasswordHash = PasswordHasher.HashPassword("AdminSecure@2026!!");
+            }
             comAdminUser.IsApproved = true;
             await context.SaveChangesAsync();
         }
@@ -577,12 +809,15 @@ public static class DbInitializer
                 context.Users.Add(adminUser);
                 await context.SaveChangesAsync();
             }
-            else if (string.IsNullOrEmpty(adminUser.PasswordHash) || !adminUser.PasswordHash.Contains(':') || !adminUser.IsApproved)
+            else
             {
-                adminUser.PasswordHash = PasswordHasher.HashPassword(admPass);
-                adminUser.IsApproved = true;
-                adminUser.ApprovedAt ??= DateTimeOffset.UtcNow;
-                adminUser.CompanyId ??= company.Id;
+                adminUser.CompanyId = company.Id;
+                if (string.IsNullOrEmpty(adminUser.PasswordHash) || !adminUser.PasswordHash.Contains(':') || !adminUser.IsApproved)
+                {
+                    adminUser.PasswordHash = PasswordHasher.HashPassword(admPass);
+                    adminUser.IsApproved = true;
+                    adminUser.ApprovedAt ??= DateTimeOffset.UtcNow;
+                }
                 await context.SaveChangesAsync();
             }
 
@@ -596,6 +831,62 @@ public static class DbInitializer
                 await context.SaveChangesAsync();
             }
 
+        }
+
+        // 2c. Pastikan Pengguna Demo (Frontend: user.ui@demo.com, Backend: user.backend@demo.com, PM: user.pm@demo.com - Password: "Password123!")
+        var demoUsers = new List<(string Id, string Email, string FullName, string JobTitle, string AvatarColor, string PrimaryRole)>
+        {
+            ("usr-demo-ui", "user.ui@demo.com", "Frontend UI Specialist", "Frontend Developer", "#3B82F6", "r-member"),
+            ("usr-demo-backend", "user.backend@demo.com", "Backend API Engineer", "Backend Developer", "#10B981", "r-member"),
+            ("usr-demo-pm", "user.pm@demo.com", "Project Manager Demo", "Project Manager", "#8B5CF6", "r-pm")
+        };
+
+        const string demoPassHash = "qw2xPwG8h1xdet1VgvsuEA==:F0TntQXrz3Jcp65MQvMTpKUSd1/AsH+QT6AUB/Lsymc="; // Password123!
+
+        foreach (var (uId, uEmail, uName, uJob, uColor, uRole) in demoUsers)
+        {
+            var demoUser = await context.Users.FirstOrDefaultAsync(u => u.Email == uEmail || u.Id == uId);
+            if (demoUser == null)
+            {
+                demoUser = new AppUser
+                {
+                    Id = uId,
+                    UserName = uEmail,
+                    NormalizedUserName = uEmail.ToUpperInvariant(),
+                    Email = uEmail,
+                    NormalizedEmail = uEmail.ToUpperInvariant(),
+                    EmailConfirmed = true,
+                    FullName = uName,
+                    JobTitle = uJob,
+                    AvatarColor = uColor,
+                    CompanyId = demoCompany.Id,
+                    IsApproved = true,
+                    ApprovedAt = DateTimeOffset.UtcNow,
+                    PasswordHash = demoPassHash,
+                    CreatedAt = DateTimeOffset.UtcNow
+                };
+                context.Users.Add(demoUser);
+                await context.SaveChangesAsync();
+            }
+            else
+            {
+                demoUser.CompanyId = demoCompany.Id;
+                demoUser.PasswordHash = demoPassHash;
+                demoUser.IsApproved = true;
+                demoUser.ApprovedAt ??= DateTimeOffset.UtcNow;
+                await context.SaveChangesAsync();
+            }
+
+            if (!await context.UserRoles.AnyAsync(ur => ur.UserId == demoUser.Id && ur.RoleId == uRole))
+            {
+                context.UserRoles.Add(new AppUserRole { UserId = demoUser.Id, RoleId = uRole });
+                await context.SaveChangesAsync();
+            }
+            if (uRole != "r-member" && !await context.UserRoles.AnyAsync(ur => ur.UserId == demoUser.Id && ur.RoleId == "r-member"))
+            {
+                context.UserRoles.Add(new AppUserRole { UserId = demoUser.Id, RoleId = "r-member" });
+                await context.SaveChangesAsync();
+            }
         }
 
         // Pastikan seluruh perusahaan default memiliki modul invoicing dan ticketing aktif
@@ -905,118 +1196,290 @@ public static class DbInitializer
         }
         catch { }
 
-        // 9. Inisialisasi Otomatis Data Tugas dari Task Tracker v2.xlsx Jika Tabel Kosong
-        await AutoSeedTaskTrackerExcelAsync(context, excelImportService);
+        // 8c. Pastikan Master Kategori Item Jasa & Produk
+        try
+        {
+            if (!await context.MasterItemCategories.IgnoreQueryFilters().AnyAsync())
+            {
+                var defaultItemCategories = new List<MasterItemCategory>
+                {
+                    new MasterItemCategory { Name = "Jasa Pengembangan", Code = "DEV", Color = "#3B82F6", Icon = "code", Description = "Pengembangan aplikasi, website, modul sistem, dan integrasi API.", OrderIndex = 1, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Desain & Kreatif", Code = "DESIGN", Color = "#EC4899", Icon = "palette", Description = "Desain UI/UX, prototipe figma, ilustrasi grafis, dan aset media visual.", OrderIndex = 2, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Quality Assurance", Code = "QA", Color = "#10B981", Icon = "check-circle", Description = "Pengujian fungsional, performa, otomatisasi QA, dan security audit.", OrderIndex = 3, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Pemeliharaan & SLA", Code = "MAINT", Color = "#F59E0B", Icon = "wrench", Description = "Dukungan operasional berkelanjutan, pemeliharaan bugfix, dan SLA server berkala.", OrderIndex = 4, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Produk & Lisensi", Code = "PROD", Color = "#8B5CF6", Icon = "box", Description = "Lisensi software, paket produk jadi, dan langganan sistem.", OrderIndex = 5, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Konsultasi IT", Code = "CONSULT", Color = "#06B6D4", Icon = "lightbulb", Description = "Konsultasi arsitektur sistem, audit teknologi, dan advis teknis.", OrderIndex = 6, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Cloud & Infrastruktur", Code = "CLOUD", Color = "#6366F1", Icon = "cloud", Description = "Penyewaan server hosting, cloud VPS, domain, dan infrastruktur devops.", OrderIndex = 7, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow },
+                    new MasterItemCategory { Name = "Lainnya", Code = "OTHER", Color = "#64748B", Icon = "tag", Description = "Kategori umum operasional atau jasa lain-lain.", OrderIndex = 8, IsActive = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow }
+                };
 
-        // 10. Inisialisasi Otomatis Presensi Kehadiran Anggota (1 Agustus 2026 s/d 25 Oktober 2026)
-        await AutoSeedAttendancesAsync(context);
+                context.MasterItemCategories.AddRange(defaultItemCategories);
+                await context.SaveChangesAsync();
+            }
+        }
+        catch { }
 
-        // 11. Inisialisasi Otomatis Master Data Hari Libur Nasional 2026 Jika Kosong
+        // 9. Inisialisasi Otomatis Data Proyek & 10 Tugas Demo PT. Demo Aplikasi Sejahtera Jika Kosong
+        await AutoSeedDemoProjectsAndTasksAsync(context);
+
+        // 10. Inisialisasi Otomatis Master Data Hari Libur Nasional 2026 Jika Kosong
         await AutoSeedHolidaysAsync(context);
     }
 
-    private static async Task AutoSeedTaskTrackerExcelAsync(AppDbContext context, ITaskExcelImportService? excelImportService)
+    private static async Task AutoSeedDemoProjectsAndTasksAsync(AppDbContext context)
     {
-        if (await context.Tasks.AnyAsync()) return;
+        var demoCompany = await context.Companies.FirstOrDefaultAsync(c => c.Code == "DEMOAPP" || c.Name.Contains("Demo Aplikasi Sejahtera"));
+        var demoCompanyId = demoCompany?.Id ?? 1;
 
-        var candidatePaths = new[]
+        if (!await context.Projects.AnyAsync(p => p.CompanyId == demoCompanyId))
         {
-            "/app/seed-data/Task Tracker v2.xlsx",
-            Path.Combine(AppContext.BaseDirectory, "seed-data/Task Tracker v2.xlsx"),
-            Path.Combine(Directory.GetCurrentDirectory(), "Sample Source DB/Task Tracker v2.xlsx"),
-            Path.Combine(AppContext.BaseDirectory, "../../../../../../Sample Source DB/Task Tracker v2.xlsx"),
-            Path.Combine(AppContext.BaseDirectory, "../../../../../Sample Source DB/Task Tracker v2.xlsx"),
-            Path.Combine(AppContext.BaseDirectory, "../../../../Sample Source DB/Task Tracker v2.xlsx"),
-            "/Users/mac/Projects/2026/taskpro/TaskWorkerPro/Sample Source DB/Task Tracker v2.xlsx"
-        };
-
-        string? foundPath = candidatePaths.FirstOrDefault(File.Exists);
-        if (foundPath == null) return;
-
-        try
-        {
-            var service = excelImportService ?? new TaskExcelImportService(context);
-            using var fileStream = File.OpenRead(foundPath);
-            var preview = await service.PreviewImportAsync(fileStream, Path.GetFileName(foundPath), companyId: 1);
-
-            var commitReq = new TaskImportCommitRequest(
-                DefaultProjectId: null,
-                BulkAssignUserId: null,
-                SelectedRowIndexes: null,
-                Rows: preview.Rows,
-                AutoCreateMissingUsers: true,
-                DefaultJobTitle: "Staff Pelaksana",
-                DefaultPassword: "TrackerKerja2026!",
-                EmailDomain: "elistec.com",
-                AutoApproveNewUsers: true
-            );
-
-            await service.CommitImportAsync(commitReq, companyId: 1);
-        }
-        catch
-        {
-            // Abaikan kesalahan auto-import jika file rusak atau tidak diizinkan agar startup tetap berjalan
-        }
-    }
-
-    private static async Task AutoSeedAttendancesAsync(AppDbContext context)
-    {
-        if (await context.Attendances.AnyAsync()) return;
-
-        // Ambil seluruh user anggota tim di perusahaan (kecuali user pending)
-        var users = await context.Users
-            .Where(u => u.Id != "usr-pending" && (u.CompanyId == 1 || u.CompanyId == null))
-            .ToListAsync();
-
-        if (!users.Any()) return;
-
-        var startDate = new DateOnly(2026, 8, 1);
-        var endDate = new DateOnly(2026, 10, 25);
-        var rand = new Random(42);
-        var attendances = new List<Attendance>();
-
-        for (var cur = startDate; cur <= endDate; cur = cur.AddDays(1))
-        {
-            if (cur.DayOfWeek == DayOfWeek.Saturday || cur.DayOfWeek == DayOfWeek.Sunday)
+            var p1 = new Project
             {
-                continue;
-            }
-
-            foreach (var user in users)
+                Id = 1,
+                Name = "Sistem Portal Layanan Pelanggan & Dashboard Terpadu",
+                Description = "Pengembangan portal interaktif pelanggan terintegrasi dengan backend API service dan modul analitik operasional.",
+                Color = "#3B82F6",
+                Status = ProjectStatus.Active,
+                CompanyId = demoCompanyId,
+                ClientName = "PT Nusantara Mega Sentosa",
+                ProjectManagerId = "usr-demo-pm",
+                Budget = 150000000.00m,
+                ActualCost = 45000000.00m,
+                Tags = "portal,frontend,dashboard,customer-service",
+                UseBudget = true,
+                Deadline = DateTimeOffset.UtcNow.AddDays(60),
+                CreatedAt = DateTimeOffset.UtcNow.AddDays(-15)
+            };
+            var p2 = new Project
             {
-                int inTotalSec = (7 * 3600) + (30 * 60) + (rand.Next(0, 61) * 60) + rand.Next(0, 60);
-                var inTime = new TimeOnly(inTotalSec / 3600, (inTotalSec % 3600) / 60, inTotalSec % 60);
-
-                int outTotalSec = (17 * 3600) + (rand.Next(0, 56) * 60) + rand.Next(0, 60);
-                var outTime = new TimeOnly(outTotalSec / 3600, (outTotalSec % 3600) / 60, outTotalSec % 60);
-
-                var clockIn = new DateTimeOffset(cur.Year, cur.Month, cur.Day, inTime.Hour, inTime.Minute, inTime.Second, TimeSpan.FromHours(7));
-                var clockOut = new DateTimeOffset(cur.Year, cur.Month, cur.Day, outTime.Hour, outTime.Minute, outTime.Second, TimeSpan.FromHours(7));
-
-                var totalHours = Math.Round((clockOut - clockIn).TotalHours, 2);
-                var workLocation = rand.NextDouble() < 0.70 ? WorkLocation.WFO : WorkLocation.WFH;
-                var locLabel = workLocation == WorkLocation.WFO ? "WFO Kantor Pusat" : "WFH Reguler";
-
-                attendances.Add(new Attendance
-                {
-                    UserId = user.Id,
-                    Date = cur,
-                    Type = AttendanceType.Present,
-                    WorkLocation = workLocation,
-                    ClockIn = clockIn,
-                    ClockOut = clockOut,
-                    TotalHours = totalHours,
-                    Notes = $"Presensi kerja reguler {locLabel}",
-                    Status = 1,
-                    CreatedAt = clockIn,
-                    UpdatedAt = clockOut
-                });
-            }
+                Id = 2,
+                Name = "Gateway Integrasi API Pembayaran & Transaksi Digital",
+                Description = "Modernisasi middleware gateway pembayaran multi-channel, modul invoice otomatis, dan rekonsiliasi data transaksi.",
+                Color = "#10B981",
+                Status = ProjectStatus.Active,
+                CompanyId = demoCompanyId,
+                ClientName = "PT Mitra Finansial Utama",
+                ProjectManagerId = "usr-demo-pm",
+                Budget = 180000000.00m,
+                ActualCost = 60000000.00m,
+                Tags = "backend,api,payment,gateway,settlement",
+                UseBudget = true,
+                Deadline = DateTimeOffset.UtcNow.AddDays(90),
+                CreatedAt = DateTimeOffset.UtcNow.AddDays(-20)
+            };
+            context.Projects.AddRange(p1, p2);
+            await context.SaveChangesAsync();
         }
 
-        if (attendances.Any())
+        if (!await context.Tasks.AnyAsync())
         {
-            context.Attendances.AddRange(attendances);
+            var demoTasks = new List<WorkTask>
+            {
+                new() {
+                    Id = 1,
+                    Title = "Perancangan Wireframe & Design System Komponen Dashboard",
+                    Description = "Menyiapkan komponen UI modern, typography, color palette Tailwind, dan tata letak responsive dashboard.",
+                    Priority = TaskPriority.Medium,
+                    Status = Domain.Enums.TaskStatus.Done,
+                    Progress = 100,
+                    Milestone = "Design & Architecture",
+                    Obstacle = "Penyesuaian konsistensi palette warna dark & light mode.",
+                    Solution = "Menstandarkan variabel semantic color di CSS layout.",
+                    Tags = "ui,figma,design-system",
+                    ProjectId = 1,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-12),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(-8),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-14),
+                    UpdatedAt = DateTimeOffset.UtcNow.AddDays(-8)
+                },
+                new() {
+                    Id = 2,
+                    Title = "Implementasi Layout Utama & Navigasi Sidebar Responsif",
+                    Description = "Membangun antarmuka layout utama dengan navigasi sidebar dinamis, collapsible menu, dan header profil pengguna.",
+                    Priority = TaskPriority.Medium,
+                    Status = Domain.Enums.TaskStatus.Done,
+                    Progress = 100,
+                    Milestone = "Implementation & Coding",
+                    Solution = "Implementasi animasi sidebar dengan state persistence di local storage.",
+                    Tags = "layout,sidebar,frontend",
+                    ProjectId = 1,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-8),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(-4),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-10),
+                    UpdatedAt = DateTimeOffset.UtcNow.AddDays(-4)
+                },
+                new() {
+                    Id = 3,
+                    Title = "Integrasi Komponen Grafik Statistik & Widget KPI Pelanggan",
+                    Description = "Menghubungkan chart visualisasi data pelanggan mingguan/bulanan dengan state management dan skeleton loading state.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.InProgress,
+                    Progress = 65,
+                    Milestone = "Implementation & Coding",
+                    Obstacle = "Data series pada resolusi mobile perlu peringkasan sumbu X.",
+                    Solution = "Mengaktifkan tooltips adaptif dan chart zooming pada layar kecil.",
+                    Tags = "chart,analytics,kpi",
+                    ProjectId = 1,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-3),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(3),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-5),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 4,
+                    Title = "Penyusunan REST API Endpoint Profil Pengguna & Preferensi Notifikasi",
+                    Description = "Membuat endpoint CRUD profil, pengaturan notifikasi, dan upload avatar dengan validasi DTO ketat.",
+                    Priority = TaskPriority.Medium,
+                    Status = Domain.Enums.TaskStatus.Done,
+                    Progress = 100,
+                    Milestone = "Implementation & Coding",
+                    Solution = "Penggunaan ASP.NET FluentValidation & pipeline filter terpadu.",
+                    Tags = "api,profile,auth",
+                    ProjectId = 1,
+                    CategoryId = 1,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-10),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(-5),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-12),
+                    UpdatedAt = DateTimeOffset.UtcNow.AddDays(-5)
+                },
+                new() {
+                    Id = 5,
+                    Title = "Pengujian Unit & Integrasi Modul Autentikasi Pengguna",
+                    Description = "Menyusun pengujian unit controller profil, refresh token flow, dan validasi sesi keamanan frontend.",
+                    Priority = TaskPriority.Low,
+                    Status = Domain.Enums.TaskStatus.Todo,
+                    Progress = 0,
+                    Milestone = "Testing & QA Matrix",
+                    Solution = "Penyusunan test fixture xUnit dan WebApplicationFactory.",
+                    Tags = "testing,unit-test,xunit",
+                    ProjectId = 1,
+                    CategoryId = 4,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(1),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(7),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-2),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 6,
+                    Title = "Desain Arsitektur Database & Skema Tabel Transaksi Pembayaran",
+                    Description = "Merancang skema relasional tabel payment, ledger settlement, constraint foreign key, dan indeks performa query.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.Done,
+                    Progress = 100,
+                    Milestone = "Design & Architecture",
+                    Solution = "Normalisasi 3NF dan indeks komposit pada kolom tenant & tanggal transaksi.",
+                    Tags = "database,postgresql,schema",
+                    ProjectId = 2,
+                    CategoryId = 1,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-18),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(-14),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-20),
+                    UpdatedAt = DateTimeOffset.UtcNow.AddDays(-14)
+                },
+                new() {
+                    Id = 7,
+                    Title = "Implementasi Webhook Handler Notifikasi Pembayaran Bank & E-Wallet",
+                    Description = "Membangun listener webhook dengan verifikasi signature HMAC-SHA256, idempotency key, dan auto-retry mechanism.",
+                    Priority = TaskPriority.Critical,
+                    Status = Domain.Enums.TaskStatus.InProgress,
+                    Progress = 70,
+                    Milestone = "Implementation & Coding",
+                    Obstacle = "Idempotency key duplicate requests dari network timeout gateway.",
+                    Solution = "Redis/in-memory lock berdurasi 60 detik sebelum commit ledger.",
+                    Tags = "webhook,payment,idempotency",
+                    ProjectId = 2,
+                    CategoryId = 1,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-5),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(2),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-7),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 8,
+                    Title = "Pembuatan Antarmuka Riwayat Transaksi & Filter Laporan Keuangan",
+                    Description = "Membangun halaman data table riwayat transaksi dengan filter rentang tanggal, search keyword, dan pagination.",
+                    Priority = TaskPriority.Medium,
+                    Status = Domain.Enums.TaskStatus.InProgress,
+                    Progress = 50,
+                    Milestone = "Implementation & Coding",
+                    Solution = "Implementasi debounced search dan URL query parameter synchronizer.",
+                    Tags = "transactions,datatable,finance",
+                    ProjectId = 2,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(-4),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(4),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-6),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 9,
+                    Title = "Integrasi Dialog Konfirmasi Pembayaran & QR Code Dynamic Generator",
+                    Description = "Menampilkan modal pembayaran dengan countdown timer expired, QRIS dynamic display, dan auto-checking polling status.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.Todo,
+                    Progress = 0,
+                    Milestone = "Implementation & Coding",
+                    Solution = "Integrasi modul QR canvas dengan event callback onSuccess.",
+                    Tags = "modal,qris,payment-dialog",
+                    ProjectId = 2,
+                    CategoryId = 2,
+                    AssignedToUserId = "usr-demo-ui",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(2),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(8),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-3),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                },
+                new() {
+                    Id = 10,
+                    Title = "Benchmark Uji Beban & Penanganan Concurrency High-Traffic Settlement",
+                    Description = "Melakukan load testing simulasi 500 RPS settlement transaksi, optimasi database pooling, dan rate limiting middleware.",
+                    Priority = TaskPriority.High,
+                    Status = Domain.Enums.TaskStatus.Todo,
+                    Progress = 0,
+                    Milestone = "Testing & QA Matrix",
+                    Solution = "Konfigurasi pgBouncer dan ASP.NET Core ConcurrencyLimiter.",
+                    Tags = "load-testing,performance,k6",
+                    ProjectId = 2,
+                    CategoryId = 1,
+                    AssignedToUserId = "usr-demo-backend",
+                    CreatedByUserId = "usr-demo-pm",
+                    CompanyId = demoCompanyId,
+                    StartDate = DateTimeOffset.UtcNow.AddDays(5),
+                    DueDate = DateTimeOffset.UtcNow.AddDays(12),
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(-1),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                }
+            };
+            context.Tasks.AddRange(demoTasks);
             await context.SaveChangesAsync();
         }
     }

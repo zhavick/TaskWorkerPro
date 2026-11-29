@@ -89,14 +89,14 @@ public class ClosedXmlCompanyTimesheetExportService : ICompanyTimesheetExportSer
 
     public async Task<byte[]> ExportUserTimesheetAsync(int companyId, int periodId, string userId)
     {
-        var company = await _context.Companies.FirstOrDefaultAsync(c => c.Id == companyId);
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        var company = await _context.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.Id == companyId);
+        var user = await _context.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == userId);
         if (user == null) throw new InvalidOperationException($"Pengguna dengan ID '{userId}' tidak ditemukan.");
 
-        var period = await _context.TimesheetPeriods.FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == companyId);
+        var period = await _context.TimesheetPeriods.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == companyId);
         if (period == null) throw new InvalidOperationException($"Periode dengan ID '{periodId}' tidak ditemukan.");
 
-        var config = await _context.CompanyTimesheetConfigs.FirstOrDefaultAsync(c => c.CompanyId == companyId);
+        var config = await _context.CompanyTimesheetConfigs.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.CompanyId == companyId);
         var templatePath = ResolveTemplatePath(config?.TemplateFilePath);
 
         using var workbook = LoadOrCreateWorkbook(templatePath);
@@ -118,6 +118,7 @@ public class ClosedXmlCompanyTimesheetExportService : ICompanyTimesheetExportSer
         var endDateTime = new DateTimeOffset(period.EndDate.Year, period.EndDate.Month, period.EndDate.Day, 23, 59, 59, tzOffset).ToUniversalTime();
 
         var sessions = await _context.Sessions
+            .IgnoreQueryFilters()
             .Include(s => s.Task).ThenInclude(t => t.Project)
             .Include(s => s.Task).ThenInclude(t => t.Category)
             .AsNoTracking()
@@ -126,13 +127,15 @@ public class ClosedXmlCompanyTimesheetExportService : ICompanyTimesheetExportSer
             .ToListAsync();
 
         var userTasks = await _context.Tasks
+            .IgnoreQueryFilters()
             .Include(t => t.Project)
             .Include(t => t.Category)
             .AsNoTracking()
-            .Where(t => t.CompanyId == companyId && (t.AssignedToUserId == userId || t.AssignedToUserId == null))
+            .Where(t => (t.CompanyId == companyId || (t.Project != null && t.Project.CompanyId == companyId)) && (t.AssignedToUserId == userId || t.AssignedToUserId == null))
             .ToListAsync();
 
         var attendances = await _context.Attendances
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(a => a.UserId == userId && a.Date >= period.StartDate && a.Date <= period.EndDate)
             .ToListAsync();
@@ -140,6 +143,7 @@ public class ClosedXmlCompanyTimesheetExportService : ICompanyTimesheetExportSer
         var attendanceMap = attendances.ToDictionary(a => a.Date, a => a);
 
         var holidays = await _context.Holidays
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(h => (h.IsNational || h.CompanyId == companyId) && h.Date >= period.StartDate && h.Date <= period.EndDate)
             .ToListAsync();
@@ -414,11 +418,12 @@ public class ClosedXmlCompanyTimesheetExportService : ICompanyTimesheetExportSer
 
     public async Task<byte[]> ExportBulkCompanyTimesheetsZipAsync(int companyId, int periodId)
     {
-        var company = await _context.Companies.FirstOrDefaultAsync(c => c.Id == companyId);
-        var period = await _context.TimesheetPeriods.FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == companyId);
+        var company = await _context.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.Id == companyId);
+        var period = await _context.TimesheetPeriods.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == companyId);
         if (period == null) throw new InvalidOperationException("Periode tidak ditemukan.");
 
         var users = await _context.Users
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(u => u.CompanyId == companyId && u.RejectionReason == null)
             .OrderBy(u => u.FullName)

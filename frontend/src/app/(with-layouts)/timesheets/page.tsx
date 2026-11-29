@@ -484,8 +484,20 @@ export default function TimesheetsPage() {
       window.URL.revokeObjectURL(url);
 
       toast.success("File Excel berhasil diunduh!", { id: "exportExcel" });
-    } catch {
-      toast.error("Gagal mengunduh laporan excel", { id: "exportExcel" });
+    } catch (err: any) {
+      let errMsg = "Gagal mengunduh laporan excel";
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.message) errMsg = parsed.message;
+        } catch {
+          // ignore
+        }
+      } else if (err?.response?.data?.message) {
+        errMsg = err.response.data.message;
+      }
+      toast.error(errMsg, { id: "exportExcel" });
     }
   };
 
@@ -545,14 +557,16 @@ export default function TimesheetsPage() {
             Ekspor Excel Resmi (.xlsx)
           </Button>
 
-          <Button
-            onClick={() => setAutoGenModalOpen(true)}
-            variant="outline"
-            className="gap-2 border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/30 dark:text-emerald-400 dark:hover:bg-emerald-950/40 font-semibold text-xs"
-          >
-            <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            Generate Otomatis 8 Jam
-          </Button>
+          {isAdmin && (
+            <Button
+              onClick={() => setAutoGenModalOpen(true)}
+              variant="outline"
+              className="gap-2 border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/30 dark:text-emerald-400 dark:hover:bg-emerald-950/40 font-semibold text-xs"
+            >
+              <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              Generate Otomatis 8 Jam
+            </Button>
+          )}
 
           <Button
             onClick={() => {

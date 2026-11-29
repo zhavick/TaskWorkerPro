@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Building2,
   Users,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/tailgrids/core/button";
@@ -42,6 +43,8 @@ export default function ProjectsPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [clientName, setClientName] = useState("");
+  const [clientCompanyId, setClientCompanyId] = useState<string>("");
+  const [isSharedWithClient, setIsSharedWithClient] = useState<boolean>(false);
   const [color, setColor] = useState("#4680FF");
   const [budget, setBudget] = useState("50000000");
   const [actualCost, setActualCost] = useState("0");
@@ -55,6 +58,8 @@ export default function ProjectsPage() {
   const [editName, setEditName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editClientName, setEditClientName] = useState("");
+  const [editClientCompanyId, setEditClientCompanyId] = useState<string>("");
+  const [editIsSharedWithClient, setEditIsSharedWithClient] = useState<boolean>(false);
   const [editColor, setEditColor] = useState("#4680FF");
   const [editStatus, setEditStatus] = useState("0");
   const [editBudget, setEditBudget] = useState("0");
@@ -111,6 +116,48 @@ export default function ProjectsPage() {
       return res.data.data;
     },
     enabled: !!selectedProjectForAssign,
+  });
+
+  // 5. Unassigned Tasks Summary (Global/Company)
+  const { data: unassignedSummary } = useQuery<any>({
+    queryKey: ["unassignedTasksSummary"],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get("/projects/unassigned-tasks-summary");
+        return res.data;
+      } catch {
+        return { count: 0, hasUnassignedTasks: false };
+      }
+    },
+  });
+
+  const [projectToDelete, setProjectToDelete] = useState<any | null>(null);
+
+  // Delete Project Mutation
+  const deleteProjectMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiClient.delete(`/projects/${id}`);
+      return res.data;
+    },
+    onSuccess: (data: any) => {
+      const detachedCount = data?.detachedTaskCount ?? 0;
+      toast.success(data?.message || "Proyek berhasil dihapus.");
+      if (detachedCount > 0) {
+        toast.warning(
+          `Perhatian: Terdapat ${detachedCount} tugas yang dilepaskan dan saat ini tidak memiliki proyek.`,
+          {
+            duration: 8000,
+          }
+        );
+      }
+      setProjectToDelete(null);
+      queryClient.invalidateQueries({ queryKey: ["projectsList"] });
+      queryClient.invalidateQueries({ queryKey: ["unassignedTasksSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    },
+    onError: (err: any) => {
+      toast.error(err.response?.data?.message || err.message || "Gagal menghapus proyek.");
+    },
   });
 
   const safeProjects = Array.isArray(projects) ? projects : [];
@@ -174,6 +221,8 @@ export default function ProjectsPage() {
     setName("");
     setDescription("");
     setClientName("");
+    setClientCompanyId("");
+    setIsSharedWithClient(false);
     setColor("#4680FF");
     setBudget("50000000");
     setActualCost("0");
@@ -190,6 +239,8 @@ export default function ProjectsPage() {
     setEditName(p.name || "");
     setEditDescription(p.description || "");
     setEditClientName(p.clientName || "");
+    setEditClientCompanyId(p.clientCompanyId ? String(p.clientCompanyId) : "");
+    setEditIsSharedWithClient(Boolean(p.isSharedWithClient));
     setEditColor(p.color || "#4680FF");
     const statusVal = typeof p.status === "string" ? (p.status.toLowerCase() === "completed" ? "1" : "0") : String(p.status ?? 0);
     setEditStatus(statusVal);
@@ -210,10 +261,14 @@ export default function ProjectsPage() {
       if (!selectedCompanyId) {
         throw new Error("Perusahaan wajib dipilih.");
       }
+      const targetClientCompId = clientCompanyId ? Number(clientCompanyId) : null;
       const res = await apiClient.post("/projects", {
         name: name.trim(),
         description: description.trim(),
         clientName: clientName.trim(),
+        clientCompanyId: targetClientCompId,
+        isSharedWithClient: Boolean(targetClientCompId && isSharedWithClient),
+        sharedCompanyIds: targetClientCompId && isSharedWithClient ? [targetClientCompId] : [],
         color,
         status: 0,
         companyId: Number(selectedCompanyId),
@@ -236,10 +291,14 @@ export default function ProjectsPage() {
   const updateProjectMutation = useMutation({
     mutationFn: async () => {
       if (!editingProject) return;
+      const targetEditClientCompId = editClientCompanyId ? Number(editClientCompanyId) : null;
       const res = await apiClient.put(`/projects/${editingProject.id}`, {
         name: editName.trim(),
         description: editDescription.trim(),
         clientName: editClientName.trim(),
+        clientCompanyId: targetEditClientCompId,
+        isSharedWithClient: Boolean(targetEditClientCompId && editIsSharedWithClient),
+        sharedCompanyIds: targetEditClientCompId && editIsSharedWithClient ? [targetEditClientCompId] : [],
         color: editColor,
         status: parseInt(editStatus, 10),
         companyId: editCompanyId ? Number(editCompanyId) : null,
@@ -307,6 +366,34 @@ export default function ProjectsPage() {
           </Button>
         )}
       </div>
+
+      {/* Notifikasi Banner: Tugas Tanpa Proyek */}
+      {unassignedSummary?.count > 0 && (
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-200/90 bg-amber-50/90 p-4 shadow-xs dark:border-amber-900/50 dark:bg-amber-950/30">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="size-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-amber-950 dark:text-amber-200">
+                Pemberitahuan: Terdapat {unassignedSummary.count} Tugas Tanpa Proyek
+              </h4>
+              <p className="text-xs text-amber-800/80 dark:text-amber-300/80">
+                Tugas-tugas ini telah dilepaskan dari proyek (misalnya akibat penghapusan proyek) dan saat ini belum dialokasikan ke proyek mana pun.
+              </p>
+            </div>
+          </div>
+          <Link href="/tasks">
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-amber-300 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:text-amber-200 dark:hover:bg-amber-900/40 text-xs font-semibold gap-1.5 shrink-0"
+            >
+              Lihat di Daftar Tugas
+            </Button>
+          </Link>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between bg-white dark:bg-gray-900 p-3.5 rounded-2xl border border-gray-200/80 dark:border-gray-800 shadow-xs">
@@ -439,6 +526,16 @@ export default function ProjectsPage() {
                               Klien: <span className="font-medium text-gray-700 dark:text-gray-300">{p.clientName}</span>
                             </p>
                           )}
+                          {(p.isSharedWithClient || p.isSharedToCurrentUser || (p.sharedCompanies && p.sharedCompanies.length > 0)) && (
+                            <div className="pt-1 flex flex-wrap gap-1">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                <Users className="h-3 w-3" />
+                                {p.isSharedToCurrentUser
+                                  ? `Proyek Shared dari ${p.companyName || "Perusahaan Pembuat"}`
+                                  : `Shared ke ${p.clientCompanyName || p.sharedCompanies?.[0]?.companyName || "Perusahaan Client"}`}
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         {p.description && (
@@ -524,6 +621,16 @@ export default function ProjectsPage() {
                               title="Alokasikan Tugas Cepat"
                             >
                               <Layers className="h-3.5 w-3.5" />
+                            </Button>
+
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="gap-1.5 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200 dark:text-rose-400 dark:border-rose-900/50 dark:hover:bg-rose-950/40"
+                              onClick={() => setProjectToDelete(p)}
+                              title="Hapus Proyek"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
                         )}
@@ -635,6 +742,44 @@ export default function ProjectsPage() {
                 onChange={(e) => setClientName(e.target.value)}
                 className="mt-1 text-xs"
               />
+            </div>
+
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 dark:border-indigo-900/40 dark:bg-indigo-950/20 space-y-2">
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Perusahaan Client Terhubung (Opsional)
+              </label>
+              <select
+                value={clientCompanyId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setClientCompanyId(val);
+                  if (val) {
+                    const comp = safeCompanies.find((c: any) => String(c.id) === val);
+                    if (comp && !clientName.trim()) setClientName(comp.name);
+                  } else {
+                    setIsSharedWithClient(false);
+                  }
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-white p-2 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+              >
+                <option value="">-- Tidak terhubung ke perusahaan client --</option>
+                {safeCompanies
+                  .filter((c: any) => String(c.id) !== String(selectedCompanyId || user?.companyId || ""))
+                  .map((c: any) => (
+                    <option key={c.id} value={String(c.id)}>
+                      [{c.code}] {c.name}{c.relationshipRole && c.relationshipRole !== "Own" ? ` (${c.relationshipRole})` : ""}
+                    </option>
+                  ))}
+              </select>
+              {clientCompanyId && (
+                <Checkbox
+                  checked={isSharedWithClient}
+                  onChange={(checked: boolean) => setIsSharedWithClient(checked)}
+                  className="text-xs text-indigo-800 dark:text-indigo-200 cursor-pointer pt-0.5"
+                >
+                  <span>Bagikan (Share) proyek ini ke perusahaan client terpilih</span>
+                </Checkbox>
+              )}
             </div>
 
             <div>
@@ -873,6 +1018,44 @@ export default function ProjectsPage() {
               />
             </div>
 
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 dark:border-indigo-900/40 dark:bg-indigo-950/20 space-y-2">
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Perusahaan Client Terhubung (Sharing Proyek)
+              </label>
+              <select
+                value={editClientCompanyId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEditClientCompanyId(val);
+                  if (val) {
+                    const comp = safeCompanies.find((c: any) => String(c.id) === val);
+                    if (comp && !editClientName.trim()) setEditClientName(comp.name);
+                  } else {
+                    setEditIsSharedWithClient(false);
+                  }
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-white p-2 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+              >
+                <option value="">-- Tidak terhubung ke perusahaan client --</option>
+                {safeCompanies
+                  .filter((c: any) => String(c.id) !== String(editCompanyId || editingProject?.companyId || ""))
+                  .map((c: any) => (
+                    <option key={c.id} value={String(c.id)}>
+                      [{c.code}] {c.name}{c.relationshipRole && c.relationshipRole !== "Own" ? ` (${c.relationshipRole})` : ""}
+                    </option>
+                  ))}
+              </select>
+              {editClientCompanyId && (
+                <Checkbox
+                  checked={editIsSharedWithClient}
+                  onChange={(checked: boolean) => setEditIsSharedWithClient(checked)}
+                  className="text-xs text-indigo-800 dark:text-indigo-200 cursor-pointer pt-0.5"
+                >
+                  <span>Bagikan (Share) proyek ini ke perusahaan client terpilih</span>
+                </Checkbox>
+              )}
+            </div>
+
             <div>
               <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
                 Deskripsi
@@ -975,6 +1158,40 @@ export default function ProjectsPage() {
               onClick={() => updateProjectMutation.mutate()}
             >
               Simpan Perubahan
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Konfirmasi Hapus Proyek */}
+      <Dialog open={!!projectToDelete} onOpenChange={(open) => !open && setProjectToDelete(null)}>
+        <DialogContent className="max-w-md bg-white p-6 shadow-2xl dark:bg-gray-900">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2">
+              <Trash2 className="size-5" />
+              Hapus Proyek {projectToDelete?.name}?
+            </DialogTitle>
+          </DialogHeader>
+
+          <p className="text-xs text-gray-600 dark:text-gray-300">
+            Tindakan ini akan menghapus entitas proyek secara permanen. Tugas-tugas di dalamnya ({projectToDelete?.totalTasks ?? 0} tugas) tidak akan terhapus, melainkan akan dilepaskan dari proyek ini sehingga menjadi tugas lepas tanpa proyek, dan notifikasi tugas tanpa proyek akan dikirimkan.
+          </p>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setProjectToDelete(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              onClick={() => projectToDelete && deleteProjectMutation.mutate(projectToDelete.id)}
+              disabled={deleteProjectMutation.isPending}
+              className="bg-rose-600 text-white hover:bg-rose-700 font-semibold"
+            >
+              {deleteProjectMutation.isPending
+                ? "Menghapus..."
+                : "Ya, Hapus Proyek"}
             </Button>
           </div>
         </DialogContent>

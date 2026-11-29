@@ -24,12 +24,23 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
         _ => 1 // Low
     };
 
+    private static DateOnly ToWibDate(DateTimeOffset dto, TimeSpan tzOffset)
+    {
+        // Jika tanggal dikirim sebagai sentinel akhir hari UTC (23:59:xxZ), pertahankan tanggal UTC-nya
+        if (dto.Offset == TimeSpan.Zero && dto.TimeOfDay >= new TimeSpan(23, 59, 0))
+        {
+            return DateOnly.FromDateTime(dto.UtcDateTime);
+        }
+        return DateOnly.FromDateTime(dto.ToOffset(tzOffset).DateTime);
+    }
+
     public async Task<AutoGenerateTimesheetResultDto> GenerateTimesheetsAsync(
         AutoGenerateTimesheetRequest request,
         int companyId,
         CancellationToken cancellationToken = default)
     {
         var period = await _context.TimesheetPeriods
+            .IgnoreQueryFilters()
             .FirstOrDefaultAsync(p => p.Id == request.PeriodId && p.CompanyId == companyId, cancellationToken);
 
         if (period == null)
@@ -68,11 +79,11 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
             );
         }
 
-        // Query company tasks (include tasks explicitly set to this company, or assigned to this company's users)
+        // Query company tasks (use IgnoreQueryFilters after controller tenant validation)
         var targetUserIds = users.Select(u => u.Id).ToList();
         var companyTasks = await _context.Tasks
+            .IgnoreQueryFilters()
             .Include(t => t.Project)
-            .Include(t => t.Sessions)
             .Where(t => t.CompanyId == companyId || (t.AssignedToUserId != null && targetUserIds.Contains(t.AssignedToUserId)))
             .ToListAsync(cancellationToken);
 
@@ -102,6 +113,7 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
 
         // Load holidays for this company or national holidays within period
         var holidays = await _context.Holidays
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(h => (h.IsNational || h.CompanyId == period.CompanyId) && h.Date >= period.StartDate && h.Date <= period.EndDate)
             .Select(h => h.Date)
@@ -128,7 +140,12 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
             var userTasks = companyTasks.Where(t => t.AssignedToUserId == user.Id).ToList();
             if (userTasks.Count == 0)
             {
-                userTasks = companyTasks;
+                // Hanya fallback ke task tanpa penugasan spesifik agar tidak menumpuk task user lain
+                userTasks = companyTasks.Where(t => string.IsNullOrEmpty(t.AssignedToUserId)).ToList();
+                if (userTasks.Count == 0 && users.Count == 1)
+                {
+                    userTasks = companyTasks;
+                }
             }
 
             if (userTasks.Count == 0) continue;
@@ -139,6 +156,7 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
                 var periodEndUtc = new DateTimeOffset(period.EndDate.Year, period.EndDate.Month, period.EndDate.Day, 23, 59, 59, tzOffset).ToUniversalTime();
 
                 var oldSessions = await _context.Sessions
+                    .IgnoreQueryFilters()
                     .Where(s => s.UserId == user.Id && s.StartTime >= periodStartUtc && s.StartTime <= periodEndUtc)
                     .ToListAsync(cancellationToken);
                 if (oldSessions.Count > 0)
@@ -147,11 +165,18 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
                 }
 
                 var oldAttendances = await _context.Attendances
+                    .IgnoreQueryFilters()
                     .Where(a => a.UserId == user.Id && a.Date >= period.StartDate && a.Date <= period.EndDate)
                     .ToListAsync(cancellationToken);
                 if (oldAttendances.Count > 0)
                 {
                     _context.Attendances.RemoveRange(oldAttendances);
+                }
+
+                // Flush penghapusan sebelum membuat sesi dan absensi baru agar tidak bentrok di ChangeTracker/unique index PostgreSQL
+                if (oldSessions.Count > 0 || oldAttendances.Count > 0)
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
                 }
             }
 
@@ -165,22 +190,22 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
 
                 if (task.StartDate.HasValue && task.DueDate.HasValue)
                 {
-                    taskStart = DateOnly.FromDateTime(task.StartDate.Value.ToOffset(tzOffset).DateTime);
-                    taskDue = DateOnly.FromDateTime(task.DueDate.Value.ToOffset(tzOffset).DateTime);
+                    taskStart = ToWibDate(task.StartDate.Value, tzOffset);
+                    taskDue = ToWibDate(task.DueDate.Value, tzOffset);
                 }
                 else if (task.StartDate.HasValue)
                 {
-                    taskStart = DateOnly.FromDateTime(task.StartDate.Value.ToOffset(tzOffset).DateTime);
+                    taskStart = ToWibDate(task.StartDate.Value, tzOffset);
                     taskDue = taskStart;
                 }
                 else if (task.DueDate.HasValue)
                 {
-                    taskDue = DateOnly.FromDateTime(task.DueDate.Value.ToOffset(tzOffset).DateTime);
+                    taskDue = ToWibDate(task.DueDate.Value, tzOffset);
                     taskStart = taskDue;
                 }
                 else
                 {
-                    var created = DateOnly.FromDateTime(task.CreatedAt.ToOffset(tzOffset).DateTime);
+                    var created = ToWibDate(task.CreatedAt, tzOffset);
                     taskStart = created;
                     taskDue = created;
                 }
@@ -244,31 +269,34 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
                 var dayStartUtc = dayStart.ToUniversalTime();
                 var dayEndUtc = dayEnd.ToUniversalTime();
 
-                var existingSessions = await _context.Sessions
-                    .Where(s => s.UserId == user.Id && s.StartTime >= dayStartUtc && s.StartTime < dayEndUtc)
-                    .ToListAsync(cancellationToken);
-
-                long existingDuration = existingSessions.Sum(s => s.Duration);
-
-                if (request.Mode == "FillEmptyOnly" && existingDuration >= 28800)
+                long existingDuration = 0;
+                if (request.Mode != "Overwrite")
                 {
-                    continue;
-                }
+                    var existingSessions = await _context.Sessions
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .Where(s => s.UserId == user.Id && s.StartTime >= dayStartUtc && s.StartTime < dayEndUtc)
+                        .ToListAsync(cancellationToken);
 
-                if (request.Mode == "Overwrite" && existingSessions.Count > 0)
-                {
-                    _context.Sessions.RemoveRange(existingSessions);
-                    existingDuration = 0;
+                    existingDuration = existingSessions.Sum(s => s.Duration);
+                    if (existingDuration >= 28800)
+                    {
+                        continue;
+                    }
                 }
 
                 long neededSeconds = 28800 - existingDuration;
                 if (neededSeconds <= 0) continue;
 
-                // Group by distinct task for this date
-                // "perhitungan data tugas dikumpulkan dalam sehari dan jika terdapat kemunculan beberapa kali, maka langsung di submit menjadi totalan, misal 2x tugas A, maka total jumlah jam nya untuk menempuh waktu 8 jam sehari"
+                // Aturan generate otomatis 8 jam/hari:
+                // 1) 1 task pada tanggal yang sama -> full 8 jam (28.800 detik)
+                // 2) >= 2 task dengan tanggal akhir yang sama -> dibagi rata hingga 8 jam
+                // 3) Task dengan irisan rentang waktu due date berbeda -> dibagi rata dengan task yang beririsan pada hari itu hingga 8 jam
                 var distinctTasks = rawTasks
                     .GroupBy(t => t.Id)
                     .Select(g => g.First())
+                    .OrderByDescending(t => GetPriorityWeight(t.Priority))
+                    .ThenBy(t => t.Id)
                     .ToList();
 
                 if (distinctTasks.Count == 0) continue;
@@ -276,15 +304,15 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
                 long baseSecondsPerTask = neededSeconds / distinctTasks.Count;
                 long remainderSeconds = neededSeconds % distinctTasks.Count;
 
-                // Create sessions starting from 08:00 WIB
-                int currentMinuteOffset = 0;
+                // Create contiguous sessions starting from 08:00 WIB (exact second offset)
+                long currentSecondOffset = 0;
                 for (int i = 0; i < distinctTasks.Count; i++)
                 {
                     var task = distinctTasks[i];
                     long taskDuration = baseSecondsPerTask + (i == 0 ? remainderSeconds : 0);
                     if (taskDuration <= 0) continue;
 
-                    var sStart = new DateTimeOffset(date.Year, date.Month, date.Day, 8, 0, 0, tzOffset).AddMinutes(currentMinuteOffset);
+                    var sStart = new DateTimeOffset(date.Year, date.Month, date.Day, 8, 0, 0, tzOffset).AddSeconds(currentSecondOffset);
                     var sEnd = sStart.AddSeconds(taskDuration);
 
                     var session = new WorkSession
@@ -302,11 +330,12 @@ public class AutomatedTimesheetGeneratorService : IAutomatedTimesheetGeneratorSe
                     totalSessionsCreated++;
                     totalSecondsCreated += taskDuration;
 
-                    currentMinuteOffset += (int)(taskDuration / 60);
+                    currentSecondOffset += taskDuration;
                 }
 
                 // Synchronize Attendance (ClockIn: 08:00, ClockOut: 17:10, WFO, 8.0 Jam, Approved)
                 var att = await _context.Attendances
+                    .IgnoreQueryFilters()
                     .FirstOrDefaultAsync(a => a.UserId == user.Id && a.Date == date, cancellationToken);
 
                 var clockIn = new DateTimeOffset(date.Year, date.Month, date.Day, 8, 0, 0, tzOffset);

@@ -200,7 +200,10 @@ export default function ReportsPage() {
         params: { type: tab, ...params },
         responseType: "blob",
       });
-      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const blob = new Blob([res.data], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = `Laporan_${tab}_${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -209,8 +212,20 @@ export default function ReportsPage() {
       a.remove();
       window.URL.revokeObjectURL(url);
       toast.success("Laporan berhasil diunduh!", { id: "reportExport" });
-    } catch {
-      toast.error("Gagal mengunduh laporan", { id: "reportExport" });
+    } catch (err: any) {
+      let errMsg = "Gagal mengunduh laporan";
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.message) errMsg = parsed.message;
+        } catch {
+          // ignore
+        }
+      } else if (err?.response?.data?.message) {
+        errMsg = err.response.data.message;
+      }
+      toast.error(errMsg, { id: "reportExport" });
     }
   };
 

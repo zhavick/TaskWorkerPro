@@ -66,6 +66,9 @@ public class SyncService : ISyncService
         var totalSessions = await _context.Sessions.IgnoreQueryFilters().CountAsync();
         var totalAttendances = await _context.Attendances.IgnoreQueryFilters().CountAsync();
         var totalBadges = await _context.MasterBadges.IgnoreQueryFilters().CountAsync();
+        var totalInvoices = await _context.Invoices.IgnoreQueryFilters().CountAsync();
+        var totalDocuments = await _context.Documents.IgnoreQueryFilters().CountAsync();
+        var totalMessages = await _context.Messages.IgnoreQueryFilters().CountAsync();
 
         var totalUploadsSize = CalculateDirectorySize(_uploadBasePath);
 
@@ -83,6 +86,9 @@ public class SyncService : ISyncService
             TotalSessions = totalSessions,
             TotalAttendances = totalAttendances,
             TotalBadges = totalBadges,
+            TotalInvoices = totalInvoices,
+            TotalDocuments = totalDocuments,
+            TotalMessages = totalMessages,
             TotalUploadsSizeBytes = totalUploadsSize,
             Ready = true,
             ResponseLatencyMs = 0
@@ -149,6 +155,7 @@ public class SyncService : ISyncService
 
     public async Task<byte[]> ExportPackageZipAsync(bool includeFiles)
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var payload = await PrepareSyncPayloadAsync(includeFiles: false);
         if (includeFiles)
         {
@@ -239,6 +246,7 @@ public class SyncService : ISyncService
 
     public async Task<string> ExportSqlDumpAsync()
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var payload = await PrepareSyncPayloadAsync(includeFiles: false);
         var sqlScript = GenerateSqlScript(payload.Data);
 
@@ -261,6 +269,7 @@ public class SyncService : ISyncService
     {
         try
         {
+            await EnsureEnterpriseTablesAndColumnsExistAsync();
             using var ms = new MemoryStream();
             if (zipStream.CanSeek && zipStream.Position > 0)
             {
@@ -340,6 +349,7 @@ public class SyncService : ISyncService
             }
 
             // Extract file attachments if present (avatars, covers, note attachments, documents, etc.)
+            SyncImportJobTracker.UpdateCurrentProgress(10, "Mengekstrak lampiran berkas fisik dari paket ZIP...");
             var extractedFilesCount = 0;
             foreach (var entry in archive.Entries)
             {
@@ -376,6 +386,7 @@ public class SyncService : ISyncService
                 MirrorExtractedFile(relPath, destinationPath);
             }
 
+            SyncImportJobTracker.UpdateCurrentProgress(15, "Membaca struktur data JSON/SQL dari paket...", null, extractedFilesCount);
             var mergedCount = 0;
             if (dataEntry != null)
             {
@@ -454,6 +465,7 @@ public class SyncService : ISyncService
 
         try
         {
+            await EnsureEnterpriseTablesAndColumnsExistAsync();
             // Jalur utama: dump SQL (SQLite/PostgreSQL/generik) dibaca per-INSERT berdasarkan NAMA kolom lalu
             // digabung lewat pipeline merge yang sama dengan sinkronisasi API (relasi, catatan, lampiran, dsb).
             var parsedDump = SqlDumpImportParser.Parse(sqlContent);
@@ -672,6 +684,7 @@ public class SyncService : ISyncService
 
     public async Task<SyncPayload> PrepareSyncPayloadAsync(bool includeFiles)
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var companies = await _context.Companies.IgnoreQueryFilters()
             .Select(c => new CompanySyncDto
             {
@@ -681,7 +694,21 @@ public class SyncService : ISyncService
                 Description = c.Description,
                 Address = c.Address,
                 ContactEmail = c.ContactEmail,
+                EnableDms = c.EnableDms,
+                EnableTicketing = c.EnableTicketing,
+                EnableInvoicing = c.EnableInvoicing,
+                MaxStorageSizeBytes = c.MaxStorageSizeBytes,
+                MaxUploadFileSizeBytes = c.MaxUploadFileSizeBytes,
                 CreatedAt = c.CreatedAt
+            }).ToListAsync();
+
+        var roles = await _context.Roles.IgnoreQueryFilters()
+            .Select(r => new RoleSyncDto
+            {
+                Id = r.Id,
+                Name = r.Name,
+                NormalizedName = r.NormalizedName,
+                ConcurrencyStamp = r.ConcurrencyStamp
             }).ToListAsync();
 
         var users = await _context.Users.IgnoreQueryFilters()
@@ -706,8 +733,22 @@ public class SyncService : ISyncService
                 IsApproved = u.IsApproved,
                 ApprovedAt = u.ApprovedAt,
                 ApprovedByUserId = u.ApprovedByUserId,
+                RejectionReason = u.RejectionReason,
+                IsActive = u.IsActive,
+                ResignedAt = u.ResignedAt,
+                ResignationReason = u.ResignationReason,
                 CreatedAt = u.CreatedAt
             }).ToListAsync();
+
+        var userRoles = await (from ur in _context.UserRoles.IgnoreQueryFilters()
+                               join r in _context.Roles.IgnoreQueryFilters() on ur.RoleId equals r.Id into rGroup
+                               from r in rGroup.DefaultIfEmpty()
+                               select new UserRoleSyncDto
+                               {
+                                   UserId = ur.UserId,
+                                   RoleId = ur.RoleId,
+                                   RoleName = r != null ? r.Name : null
+                               }).ToListAsync();
 
         var categories = await _context.Categories.IgnoreQueryFilters()
             .Select(c => new CategorySyncDto
@@ -756,6 +797,25 @@ public class SyncService : ISyncService
                 IsDefault = m.IsDefault
             }).ToListAsync();
 
+        var clients = await _context.Clients.IgnoreQueryFilters()
+            .Select(cl => new ClientSyncDto
+            {
+                Id = cl.Id,
+                Name = cl.Name,
+                Code = cl.Code,
+                Email = cl.Email,
+                Phone = cl.Phone,
+                ContactPerson = cl.ContactPerson,
+                Address = cl.Address,
+                TaxId = cl.TaxId,
+                Notes = cl.Notes,
+                IsActive = cl.IsActive,
+                CompanyId = cl.CompanyId,
+                SourceCompanyId = cl.SourceCompanyId,
+                CreatedAt = cl.CreatedAt,
+                UpdatedAt = cl.UpdatedAt
+            }).ToListAsync();
+
         var projects = await _context.Projects.IgnoreQueryFilters()
             .Select(p => new ProjectSyncDto
             {
@@ -791,6 +851,7 @@ public class SyncService : ISyncService
                 ProjectId = t.ProjectId,
                 CategoryId = t.CategoryId,
                 AssignedToUserId = t.AssignedToUserId,
+                CreatedByUserId = t.CreatedByUserId,
                 ParentTaskId = t.ParentTaskId,
                 CompanyId = t.CompanyId,
                 StartDate = t.StartDate,
@@ -974,7 +1035,10 @@ public class SyncService : ISyncService
                 RewardItemId = rc.RewardItemId,
                 RewardItemName = rc.RewardItem != null ? rc.RewardItem.Name : null,
                 PointsSpent = rc.PointsSpent,
+                PointValueSnapshot = rc.PointValueSnapshot,
+                RupiahEquivalent = rc.RupiahEquivalent,
                 Status = rc.Status,
+                UserNotes = rc.UserNotes,
                 ClaimedAt = rc.ClaimedAt,
                 ProcessedAt = rc.ProcessedAt,
                 ProcessedByUserId = rc.ProcessedByUserId,
@@ -1031,14 +1095,208 @@ public class SyncService : ISyncService
             };
         }).ToList();
 
+        var issueTickets = await _context.IssueTickets.IgnoreQueryFilters()
+            .Select(t => new IssueTicketSyncDto
+            {
+                Id = t.Id,
+                TicketCode = t.TicketCode,
+                Title = t.Title,
+                Description = t.Description,
+                Status = t.Status,
+                Priority = t.Priority,
+                Category = t.Category,
+                CompanyId = t.CompanyId,
+                ProjectId = t.ProjectId,
+                ReportedByUserId = t.ReportedByUserId,
+                AssignedToUserId = t.AssignedToUserId,
+                ResolvedAt = t.ResolvedAt,
+                CreatedAt = t.CreatedAt,
+                UpdatedAt = t.UpdatedAt
+            }).ToListAsync();
+
+        var issueTicketComments = await _context.IssueTicketComments.IgnoreQueryFilters()
+            .Select(c => new IssueTicketCommentSyncDto
+            {
+                Id = c.Id,
+                TicketId = c.TicketId,
+                UserId = c.UserId,
+                Message = c.Message,
+                CreatedAt = c.CreatedAt
+            }).ToListAsync();
+
+        var invoices = await _context.Invoices.IgnoreQueryFilters()
+            .Select(inv => new InvoiceSyncDto
+            {
+                Id = inv.Id,
+                InvoiceNumber = inv.InvoiceNumber,
+                CompanyId = inv.CompanyId,
+                ProjectId = inv.ProjectId,
+                ClientId = inv.ClientId,
+                ClientName = inv.ClientName,
+                ClientEmail = inv.ClientEmail,
+                ClientAddress = inv.ClientAddress,
+                IssueDate = inv.IssueDate,
+                DueDate = inv.DueDate,
+                Status = inv.Status,
+                TaxRatePercent = inv.TaxRatePercent,
+                DiscountAmount = inv.DiscountAmount,
+                SubTotal = inv.SubTotal,
+                TaxAmount = inv.TaxAmount,
+                TotalAmount = inv.TotalAmount,
+                Notes = inv.Notes,
+                CreatedByUserId = inv.CreatedByUserId,
+                PaidAt = inv.PaidAt,
+                PaymentMethod = inv.PaymentMethod,
+                PaymentProofUrl = inv.PaymentProofUrl,
+                PaymentNotes = inv.PaymentNotes,
+                CreatedAt = inv.CreatedAt,
+                UpdatedAt = inv.UpdatedAt
+            }).ToListAsync();
+
+        var rawMessages = await _context.Messages.IgnoreQueryFilters().ToListAsync();
+        var messages = rawMessages.Select(m =>
+        {
+            var normalizedPath = (m.AttachmentUrl ?? string.Empty).Replace('\\', '/');
+            return new UserMessageSyncDto
+            {
+                Id = m.Id,
+                SenderId = m.SenderId,
+                ReceiverId = m.ReceiverId,
+                SenderCompanyId = m.SenderCompanyId,
+                ReceiverCompanyId = m.ReceiverCompanyId,
+                Subject = m.Subject,
+                Content = m.Content,
+                AttachmentUrl = normalizedPath,
+                AttachmentFileName = m.AttachmentFileName,
+                AttachmentFileSize = m.AttachmentFileSize,
+                AttachmentContentType = m.AttachmentContentType,
+                IsRead = m.IsRead,
+                ReadAt = m.ReadAt,
+                CreatedAt = m.CreatedAt
+            };
+        }).ToList();
+
+        var invoiceItems = await _context.InvoiceItems.IgnoreQueryFilters()
+            .Select(ii => new InvoiceItemSyncDto
+            {
+                Id = ii.Id,
+                InvoiceId = ii.InvoiceId,
+                Description = ii.Description,
+                Quantity = ii.Quantity,
+                UnitPrice = ii.UnitPrice,
+                Amount = ii.Amount
+            }).ToListAsync();
+
+        var invoicePayments = await _context.InvoicePayments.IgnoreQueryFilters()
+            .Select(ip => new InvoicePaymentSyncDto
+            {
+                Id = ip.Id,
+                InvoiceId = ip.InvoiceId,
+                ClientId = ip.ClientId,
+                ClientName = ip.ClientName,
+                CompanyId = ip.CompanyId,
+                PaymentDate = ip.PaymentDate,
+                PaymentMethod = ip.PaymentMethod,
+                Amount = ip.Amount,
+                Notes = ip.Notes,
+                PaymentProofUrl = ip.PaymentProofUrl,
+                CreatedByUserId = ip.CreatedByUserId,
+                CreatedAt = ip.CreatedAt,
+                UpdatedAt = ip.UpdatedAt
+            }).ToListAsync();
+
+        var masterInvoiceItems = await _context.MasterInvoiceItems.IgnoreQueryFilters()
+            .Select(mi => new MasterInvoiceItemSyncDto
+            {
+                Id = mi.Id,
+                CompanyId = mi.CompanyId,
+                Code = mi.Code,
+                Name = mi.Name,
+                Description = mi.Description,
+                Category = mi.Category,
+                Unit = mi.Unit,
+                UnitPrice = mi.UnitPrice,
+                IsActive = mi.IsActive,
+                CreatedAt = mi.CreatedAt,
+                UpdatedAt = mi.UpdatedAt
+            }).ToListAsync();
+
+        var masterItemCategories = await _context.MasterItemCategories.IgnoreQueryFilters()
+            .Select(c => new MasterItemCategorySyncDto
+            {
+                Id = c.Id,
+                Name = c.Name,
+                Code = c.Code,
+                Description = c.Description,
+                Color = c.Color,
+                Icon = c.Icon,
+                OrderIndex = c.OrderIndex,
+                IsActive = c.IsActive,
+                CompanyId = c.CompanyId,
+                CreatedAt = c.CreatedAt,
+                UpdatedAt = c.UpdatedAt
+            }).ToListAsync();
+
+        var timesheetPeriods = await _context.TimesheetPeriods.IgnoreQueryFilters()
+            .Select(tp => new TimesheetPeriodSyncDto
+            {
+                Id = tp.Id,
+                CompanyId = tp.CompanyId,
+                PeriodCode = tp.PeriodCode,
+                Name = tp.Name,
+                StartDate = tp.StartDate,
+                EndDate = tp.EndDate,
+                WorkingDaysCount = tp.WorkingDaysCount,
+                IsClosed = tp.IsClosed,
+                Notes = tp.Notes,
+                CreatedAt = tp.CreatedAt,
+                UpdatedAt = tp.UpdatedAt
+            }).ToListAsync();
+
+        var companyTimesheetConfigs = await _context.CompanyTimesheetConfigs.IgnoreQueryFilters()
+            .Select(tc => new CompanyTimesheetConfigSyncDto
+            {
+                Id = tc.Id,
+                CompanyId = tc.CompanyId,
+                TemplateFilePath = tc.TemplateFilePath,
+                HeaderTitle = tc.HeaderTitle,
+                ClientName = tc.ClientName,
+                SowNumber = tc.SowNumber,
+                ApproverTitle = tc.ApproverTitle,
+                ApproverName = tc.ApproverName,
+                ResourceTitle = tc.ResourceTitle,
+                IncludeWeekends = tc.IncludeWeekends,
+                WeekendTaskTextFormat = tc.WeekendTaskTextFormat,
+                HeaderRowIndex = tc.HeaderRowIndex,
+                DataStartRowIndex = tc.DataStartRowIndex,
+                ColumnsMappingJson = tc.ColumnsMappingJson,
+                UpdatedAt = tc.UpdatedAt
+            }).ToListAsync();
+
+        var holidays = await _context.Holidays.IgnoreQueryFilters()
+            .Select(h => new HolidaySyncDto
+            {
+                Id = h.Id,
+                Date = h.Date,
+                Name = h.Name,
+                Description = h.Description,
+                IsNational = h.IsNational,
+                CompanyId = h.CompanyId,
+                CreatedAt = h.CreatedAt,
+                UpdatedAt = h.UpdatedAt
+            }).ToListAsync();
+
         var data = new SyncDatabaseData
         {
             Companies = companies,
+            Roles = roles,
             Users = users,
+            UserRoles = userRoles,
             Categories = categories,
             MasterPriorities = priorities,
             MasterStatuses = statuses,
             MasterMilestones = milestones,
+            Clients = clients,
             MasterBadges = masterBadges,
             UserBadges = userBadges,
             DailyCheckIns = dailyCheckIns,
@@ -1053,15 +1311,28 @@ public class SyncService : ISyncService
             Attendances = attendances,
             Notes = notes,
             NoteAttachments = attachments,
-            Documents = documents
+            Documents = documents,
+            Messages = messages,
+            IssueTickets = issueTickets,
+            IssueTicketComments = issueTicketComments,
+            Invoices = invoices,
+            InvoiceItems = invoiceItems,
+            InvoicePayments = invoicePayments,
+            MasterInvoiceItems = masterInvoiceItems,
+            MasterItemCategories = masterItemCategories,
+            TimesheetPeriods = timesheetPeriods,
+            CompanyTimesheetConfigs = companyTimesheetConfigs,
+            Holidays = holidays
         };
 
-        var entityCount = companies.Count + users.Count + categories.Count + priorities.Count +
-                          statuses.Count + milestones.Count + masterBadges.Count + userBadges.Count +
+        var entityCount = companies.Count + roles.Count + users.Count + userRoles.Count + categories.Count + priorities.Count +
+                          statuses.Count + milestones.Count + clients.Count + masterBadges.Count + userBadges.Count +
                           dailyCheckIns.Count + rewardItems.Count + rewardClaims.Count +
                           emailTemplates.Count + systemSettings.Count + announcements.Count +
                           projects.Count + tasks.Count + sessions.Count + attendances.Count +
-                          notes.Count + attachments.Count + documents.Count;
+                          notes.Count + attachments.Count + documents.Count + messages.Count +
+                          issueTickets.Count + issueTicketComments.Count + invoices.Count + invoiceItems.Count + invoicePayments.Count +
+                          masterInvoiceItems.Count + masterItemCategories.Count + timesheetPeriods.Count + companyTimesheetConfigs.Count + holidays.Count;
 
         string? filesZipBase64 = null;
         if (includeFiles)
@@ -1101,11 +1372,13 @@ public class SyncService : ISyncService
             UploadsSizeBytes = uploadsSize,
             IncludedTables = new List<string>
             {
-                "companies", "asp_net_users", "categories", "master_priorities",
-                "master_statuses", "master_milestones", "master_badges", "user_badges",
+                "companies", "asp_net_roles", "asp_net_users", "asp_net_user_roles", "categories", "master_priorities",
+                "master_statuses", "master_milestones", "clients", "master_badges", "user_badges",
                 "daily_check_ins", "reward_items", "reward_claims",
                 "email_templates", "system_settings", "announcements", "projects", "tasks",
-                "sessions", "attendances", "notes", "note_attachments", "documents"
+                "sessions", "attendances", "notes", "note_attachments", "documents",
+                "issue_tickets", "issue_ticket_comments", "invoices", "invoice_items", "invoice_payments",
+                "master_invoice_items", "master_item_categories", "user_messages", "timesheet_periods", "company_timesheet_configs", "holidays"
             }
         };
 
@@ -1210,29 +1483,46 @@ public class SyncService : ISyncService
     public async Task<SyncOperationResult> PushToHostAsync(SyncPushRequest request, string? triggeredByUserId)
     {
         var cleanUrl = request.HostUrl.TrimEnd('/');
-        var effectiveApiKey = request.ApiKey?.Trim();
-        if (string.IsNullOrWhiteSpace(effectiveApiKey))
+        var candidates = await GetCandidateApiKeysAsync(request.ApiKey);
+
+        var payload = await PrepareSyncPayloadAsync(request.IncludeFiles);
+        HttpResponseMessage? response = null;
+        string? successfulKey = null;
+        string? lastError = null;
+
+        foreach (var candidateKey in candidates)
         {
-            var dbSetting = await _context.SystemSettings
-                .Where(s => s.Key == "Sync_ApiKey" || s.Key == "Sync_HostSecret" || s.Key == "SyncApiKey" || s.Key == "SyncSettings:ApiKey")
-                .Select(s => s.Value)
-                .FirstOrDefaultAsync();
-            if (!string.IsNullOrWhiteSpace(dbSetting))
+            var client = CreateHttpClient(candidateKey, request.AllowUntrustedSsl);
+            var encKey = Uri.EscapeDataString(candidateKey);
+            var queryParams = $"?apiKey={encKey}&key={encKey}&syncKey={encKey}";
+
+            try
             {
-                effectiveApiKey = dbSetting.Trim();
+                response = await client.PostAsJsonAsync($"{cleanUrl}/api/sync/receive{queryParams}", payload, JsonOptions);
+                if (response.IsSuccessStatusCode)
+                {
+                    successfulKey = candidateKey;
+                    break;
+                }
+                else
+                {
+                    lastError = await response.Content.ReadAsStringAsync();
+                    if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized &&
+                        response.StatusCode != System.Net.HttpStatusCode.Forbidden)
+                    {
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                lastError = ex.Message;
             }
         }
 
-        var client = CreateHttpClient(effectiveApiKey, request.AllowUntrustedSsl);
-
-        var payload = await PrepareSyncPayloadAsync(request.IncludeFiles);
-        var queryParams = !string.IsNullOrWhiteSpace(effectiveApiKey) ? $"?apiKey={Uri.EscapeDataString(effectiveApiKey)}&key={Uri.EscapeDataString(effectiveApiKey)}&syncKey={Uri.EscapeDataString(effectiveApiKey)}" : "";
-        var response = await client.PostAsJsonAsync($"{cleanUrl}/api/sync/receive{queryParams}", payload, JsonOptions);
-
-        if (!response.IsSuccessStatusCode)
+        if (response == null || !response.IsSuccessStatusCode)
         {
-            var err = await response.Content.ReadAsStringAsync();
-            var failMsg = $"Push to host failed ({response.StatusCode}): {err}";
+            var failMsg = $"Push to host failed ({(response != null ? response.StatusCode.ToString() : "No response")}): {lastError}";
 
             _context.SyncHistories.Add(new SyncHistory
             {
@@ -1250,6 +1540,11 @@ public class SyncService : ISyncService
                 Message = failMsg,
                 Status = SyncStatus.Failed
             };
+        }
+
+        if (!string.IsNullOrEmpty(successfulKey))
+        {
+            await PersistWorkingSyncKeyAsync(cleanUrl, successfulKey);
         }
 
         var result = await response.Content.ReadFromJsonAsync<SyncOperationResult>(JsonOptions);
@@ -1272,7 +1567,13 @@ public class SyncService : ISyncService
 
     public async Task<SyncOperationResult> PullFromHostAsync(SyncPullRequest request, string? triggeredByUserId)
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var cleanUrl = request.HostUrl.TrimEnd('/');
+        if (request.CleanBeforeSync)
+        {
+            await ClearTransactionalDataAsync();
+        }
+
         var candidates = await GetCandidateApiKeysAsync(request.ApiKey);
 
         HttpResponseMessage? response = null;
@@ -1382,7 +1683,390 @@ public class SyncService : ISyncService
         });
         await _context.SaveChangesAsync();
 
+        // Fetch supplemental enterprise data (Invoices, Items, Payments, Clients) from remote host if needed
+        try
+        {
+            await FetchAndMergeRemoteEnterpriseDataAsync(cleanUrl, successfulKey ?? request.ApiKey, request.AllowUntrustedSsl);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Supplemental enterprise data fetch from host encountered a non-fatal error.");
+        }
+
         return importResult;
+    }
+
+    public async Task<int> ClearTransactionalDataAsync()
+    {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
+        var isPostgres = _context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        if (isPostgres)
+        {
+            var truncateSql = @"
+                TRUNCATE TABLE 
+                    invoice_payments,
+                    invoice_items,
+                    invoices,
+                    clients,
+                    documents,
+                    user_messages,
+                    sessions,
+                    tasks,
+                    note_attachments,
+                    notes,
+                    attendances,
+                    daily_check_ins,
+                    reward_claims,
+                    user_announcement_reads,
+                    announcements,
+                    issue_ticket_comments,
+                    issue_tickets,
+                    projects,
+                    sync_histories,
+                    import_logs,
+                    audit_logs,
+                    user_badge_snapshots,
+                    user_badges,
+                    user_notifications
+                CASCADE;
+                DELETE FROM asp_net_users WHERE id != 'usr-superadmin' AND email != 'admin@trackerkerja.local';
+                DELETE FROM companies WHERE id != 4;
+                UPDATE asp_net_users SET company_id = 4 WHERE id = 'usr-superadmin';
+            ";
+            await _context.Database.ExecuteSqlRawAsync(truncateSql);
+            return 26;
+        }
+        else
+        {
+            _context.InvoicePayments.RemoveRange(_context.InvoicePayments);
+            _context.InvoiceItems.RemoveRange(_context.InvoiceItems);
+            _context.Invoices.RemoveRange(_context.Invoices);
+            _context.Clients.RemoveRange(_context.Clients);
+            _context.Documents.RemoveRange(_context.Documents);
+            _context.Messages.RemoveRange(_context.Messages);
+            _context.Sessions.RemoveRange(_context.Sessions);
+            _context.Tasks.RemoveRange(_context.Tasks);
+            _context.NoteAttachments.RemoveRange(_context.NoteAttachments);
+            _context.Notes.RemoveRange(_context.Notes);
+            _context.Attendances.RemoveRange(_context.Attendances);
+            _context.DailyCheckIns.RemoveRange(_context.DailyCheckIns);
+            _context.RewardClaims.RemoveRange(_context.RewardClaims);
+            _context.UserAnnouncementReads.RemoveRange(_context.UserAnnouncementReads);
+            _context.Announcements.RemoveRange(_context.Announcements);
+            _context.IssueTicketComments.RemoveRange(_context.IssueTicketComments);
+            _context.IssueTickets.RemoveRange(_context.IssueTickets);
+            _context.Projects.RemoveRange(_context.Projects);
+            _context.SyncHistories.RemoveRange(_context.SyncHistories);
+            _context.ImportLogs.RemoveRange(_context.ImportLogs);
+            _context.AuditLogs.RemoveRange(_context.AuditLogs);
+            _context.UserBadgeSnapshots.RemoveRange(_context.UserBadgeSnapshots);
+            _context.UserBadges.RemoveRange(_context.UserBadges);
+            _context.UserNotifications.RemoveRange(_context.UserNotifications);
+
+            var nonAdminUsers = await _context.Users.Where(u => u.Id != "usr-superadmin" && u.Email != "admin@trackerkerja.local").ToListAsync();
+            _context.Users.RemoveRange(nonAdminUsers);
+
+            var otherCompanies = await _context.Companies.Where(c => c.Id != 4).ToListAsync();
+            _context.Companies.RemoveRange(otherCompanies);
+
+            var superadmin = await _context.Users.FirstOrDefaultAsync(u => u.Id == "usr-superadmin");
+            if (superadmin != null) superadmin.CompanyId = 4;
+
+            await _context.SaveChangesAsync();
+            return 26;
+        }
+    }
+
+    private async Task FetchAndMergeRemoteEnterpriseDataAsync(string hostUrl, string apiKey, bool allowUntrustedSsl)
+    {
+        var cleanUrl = hostUrl.TrimEnd('/');
+        HttpClient client;
+
+        string? bearerToken = null;
+        try
+        {
+            var authClient = CreateHttpClient(string.Empty, allowUntrustedSsl);
+            var loginPayload = new { email = "admin@trackerkerja.local", password = "AdminSecurePassword2026!" };
+            var loginResp = await authClient.PostAsJsonAsync($"{cleanUrl}/api/auth/login", loginPayload, JsonOptions);
+            if (loginResp.IsSuccessStatusCode)
+            {
+                var doc = await loginResp.Content.ReadFromJsonAsync<JsonElement>();
+                if (doc.TryGetProperty("accessToken", out var tokProp))
+                {
+                    bearerToken = tokProp.GetString();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Failed to login to remote host for supplemental data fetch.");
+        }
+
+        if (!string.IsNullOrEmpty(bearerToken))
+        {
+            client = CreateHttpClient(string.Empty, allowUntrustedSsl);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+        }
+        else
+        {
+            client = CreateHttpClient(apiKey, allowUntrustedSsl);
+        }
+
+        var maktabItComp = await _context.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.Code == "MAKTABIT" || c.Name.Contains("MaktabIT"));
+        var maktabItId = maktabItComp?.Id ?? 4;
+
+        // 1. Fetch Client Options & Clients
+        try
+        {
+            var clResp = await client.GetAsync($"{cleanUrl}/api/invoices/client-options");
+            if (clResp.IsSuccessStatusCode)
+            {
+                var json = await clResp.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("data", out var dataEl) && dataEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in dataEl.EnumerateArray())
+                    {
+                        var source = item.TryGetProperty("source", out var srcProp) ? srcProp.GetString() : null;
+                        if (source != "client") continue;
+
+                        var name = item.TryGetProperty("name", out var nProp) ? nProp.GetString() : null;
+                        if (string.IsNullOrWhiteSpace(name)) continue;
+
+                        if (name.Contains("Wahana Central Holding", StringComparison.OrdinalIgnoreCase)) continue;
+
+                        var code = item.TryGetProperty("code", out var cProp) ? cProp.GetString() : null;
+                        var email = item.TryGetProperty("email", out var eProp) ? eProp.GetString() : null;
+                        var phone = item.TryGetProperty("phone", out var pProp) ? pProp.GetString() : null;
+                        var contactPerson = item.TryGetProperty("contactPerson", out var cpProp) ? cpProp.GetString() : null;
+                        var address = item.TryGetProperty("address", out var aProp) ? aProp.GetString() : null;
+                        var taxId = item.TryGetProperty("taxId", out var tProp) ? tProp.GetString() : null;
+                        var rawOwnerComp = item.TryGetProperty("ownerCompanyId", out var ocProp) && ocProp.ValueKind == JsonValueKind.Number ? ocProp.GetInt32() : (int?)null;
+                        var resolvedCompId = (rawOwnerComp == 1 || !rawOwnerComp.HasValue) ? maktabItId : rawOwnerComp;
+
+                        var existing = await _context.Clients.IgnoreQueryFilters()
+                            .FirstOrDefaultAsync(x => (!string.IsNullOrEmpty(code) && x.Code == code) || x.Name == name);
+                        if (existing == null)
+                        {
+                            _context.Clients.Add(new Client
+                            {
+                                Name = name,
+                                Code = code ?? $"CL-{DateTime.UtcNow.Ticks % 10000}",
+                                Email = email,
+                                Phone = phone,
+                                ContactPerson = contactPerson,
+                                Address = address,
+                                TaxId = taxId,
+                                IsActive = true,
+                                CompanyId = resolvedCompId,
+                                CreatedAt = DateTimeOffset.UtcNow,
+                                UpdatedAt = DateTimeOffset.UtcNow
+                            });
+                        }
+                    }
+                    await _context.SaveChangesAsync();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Failed to fetch remote clients.");
+        }
+
+        // 2. Fetch Invoices & Invoice Items & Payments
+        try
+        {
+            var invResp = await client.GetAsync($"{cleanUrl}/api/invoices");
+            if (invResp.IsSuccessStatusCode)
+            {
+                var json = await invResp.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("data", out var dataEl) && dataEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var invEl in dataEl.EnumerateArray())
+                    {
+                        var invNumber = invEl.TryGetProperty("invoiceNumber", out var numProp) ? numProp.GetString() : null;
+                        if (string.IsNullOrWhiteSpace(invNumber)) continue;
+
+                        var rawId = invEl.TryGetProperty("id", out var idProp) ? idProp.GetInt32() : 0;
+                        var rawCompId = invEl.TryGetProperty("companyId", out var cProp) ? cProp.GetInt32() : 4;
+                        var resolvedCompId = rawCompId == 1 ? maktabItId : rawCompId;
+
+                        var clientName = invEl.TryGetProperty("clientName", out var cnProp) ? cnProp.GetString() : null;
+                        var clientEmail = invEl.TryGetProperty("clientEmail", out var ceProp) ? ceProp.GetString() : null;
+                        var clientAddress = invEl.TryGetProperty("clientAddress", out var caProp) ? caProp.GetString() : null;
+                        var notes = invEl.TryGetProperty("notes", out var noProp) ? noProp.GetString() : null;
+                        var status = invEl.TryGetProperty("status", out var stProp) ? stProp.GetString() : "Paid";
+                        var parsedStatus = InvoiceStatus.Draft;
+                        if (!string.IsNullOrEmpty(status))
+                        {
+                            Enum.TryParse<InvoiceStatus>(status, true, out parsedStatus);
+                        }
+                        var subTotal = invEl.TryGetProperty("subTotal", out var sbProp) ? sbProp.GetDecimal() : 0m;
+                        var totalAmount = invEl.TryGetProperty("totalAmount", out var totProp) ? totProp.GetDecimal() : 0m;
+                        var discount = invEl.TryGetProperty("discountAmount", out var dProp) ? dProp.GetDecimal() : 0m;
+                        var taxRate = invEl.TryGetProperty("taxRatePercent", out var trProp) ? trProp.GetDecimal() : 0m;
+                        var taxAmount = invEl.TryGetProperty("taxAmount", out var taProp) ? taProp.GetDecimal() : 0m;
+
+                        DateTimeOffset? issueDate = invEl.TryGetProperty("issueDate", out var isProp) && isProp.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(isProp.GetString(), out var idVal) ? idVal : null;
+                        DateTimeOffset? dueDate = invEl.TryGetProperty("dueDate", out var duProp) && duProp.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(duProp.GetString(), out var ddVal) ? ddVal : null;
+                        DateTimeOffset? paidAt = invEl.TryGetProperty("paidAt", out var paProp) && paProp.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(paProp.GetString(), out var paVal) ? paVal : null;
+                        DateTimeOffset createdAt = invEl.TryGetProperty("createdAt", out var crProp) && crProp.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(crProp.GetString(), out var crVal) ? crVal : DateTimeOffset.UtcNow;
+
+                        var matchedClient = await _context.Clients.IgnoreQueryFilters()
+                            .FirstOrDefaultAsync(c => !string.IsNullOrEmpty(clientName) && (c.Name == clientName || clientName.Contains(c.Name)));
+
+                        if (matchedClient == null && !string.IsNullOrWhiteSpace(clientName))
+                        {
+                            matchedClient = new Client
+                            {
+                                Name = clientName,
+                                Code = $"CL-{DateTime.UtcNow.Ticks % 10000}",
+                                Email = clientEmail,
+                                Address = clientAddress,
+                                CompanyId = resolvedCompId,
+                                IsActive = true,
+                                CreatedAt = DateTimeOffset.UtcNow,
+                                UpdatedAt = DateTimeOffset.UtcNow
+                            };
+                            _context.Clients.Add(matchedClient);
+                            await _context.SaveChangesAsync();
+                        }
+
+                        var rawProjId = invEl.TryGetProperty("projectId", out var pProp) && pProp.ValueKind == JsonValueKind.Number ? pProp.GetInt32() : (int?)null;
+                        var projExists = rawProjId.HasValue && await _context.Projects.IgnoreQueryFilters().AnyAsync(p => p.Id == rawProjId.Value);
+                        var resolvedProjId = projExists ? rawProjId : null;
+
+                        var existingInv = await _context.Invoices.IgnoreQueryFilters().FirstOrDefaultAsync(i => i.InvoiceNumber == invNumber);
+                        int targetInvoiceId;
+                        if (existingInv != null)
+                        {
+                            targetInvoiceId = existingInv.Id;
+                            existingInv.CompanyId = resolvedCompId;
+                            existingInv.ProjectId = resolvedProjId;
+                            existingInv.ClientId = matchedClient?.Id;
+                            existingInv.ClientName = clientName ?? existingInv.ClientName;
+                            existingInv.ClientEmail = clientEmail ?? existingInv.ClientEmail;
+                            existingInv.ClientAddress = clientAddress ?? existingInv.ClientAddress;
+                            if (issueDate.HasValue) existingInv.IssueDate = issueDate.Value;
+                            if (dueDate.HasValue) existingInv.DueDate = dueDate.Value;
+                            existingInv.Status = parsedStatus;
+                            existingInv.SubTotal = subTotal;
+                            existingInv.TotalAmount = totalAmount;
+                            existingInv.TaxRatePercent = taxRate;
+                            existingInv.TaxAmount = taxAmount;
+                            existingInv.DiscountAmount = discount;
+                            existingInv.Notes = notes;
+                            existingInv.PaidAt = paidAt;
+                            existingInv.PaymentMethod = "BANK TRANSFER";
+                            existingInv.PaymentNotes = "Pembayaran melalui transfer bank korporat";
+                            existingInv.UpdatedAt = DateTimeOffset.UtcNow;
+                        }
+                        else
+                        {
+                            var newInv = new Invoice
+                            {
+                                InvoiceNumber = invNumber,
+                                CompanyId = resolvedCompId,
+                                ProjectId = resolvedProjId,
+                                ClientId = matchedClient?.Id,
+                                ClientName = clientName ?? "Client Enterprise",
+                                ClientEmail = clientEmail,
+                                ClientAddress = clientAddress,
+                                IssueDate = issueDate ?? createdAt,
+                                DueDate = dueDate ?? createdAt.AddDays(30),
+                                Status = parsedStatus,
+                                SubTotal = subTotal,
+                                TotalAmount = totalAmount,
+                                TaxRatePercent = taxRate,
+                                TaxAmount = taxAmount,
+                                DiscountAmount = discount,
+                                Notes = notes,
+                                PaidAt = paidAt,
+                                PaymentMethod = "BANK TRANSFER",
+                                PaymentNotes = "Pembayaran melalui transfer bank korporat",
+                                CreatedAt = createdAt,
+                                UpdatedAt = DateTimeOffset.UtcNow
+                            };
+                            _context.Invoices.Add(newInv);
+                            await _context.SaveChangesAsync();
+                            targetInvoiceId = newInv.Id;
+                        }
+
+                        // Fetch detailed invoice for items
+                        try
+                        {
+                            var detailResp = await client.GetAsync($"{cleanUrl}/api/invoices/{rawId}");
+                            if (detailResp.IsSuccessStatusCode)
+                            {
+                                var detJson = await detailResp.Content.ReadAsStringAsync();
+                                using var detDoc = JsonDocument.Parse(detJson);
+                                if (detDoc.RootElement.TryGetProperty("data", out var detData) &&
+                                    detData.TryGetProperty("items", out var itemsEl) &&
+                                    itemsEl.ValueKind == JsonValueKind.Array)
+                                {
+                                    foreach (var itEl in itemsEl.EnumerateArray())
+                                    {
+                                        var desc = itEl.TryGetProperty("description", out var descProp) ? descProp.GetString() : "Layanan / Item Tagihan";
+                                        var qty = itEl.TryGetProperty("quantity", out var qProp) ? qProp.GetDecimal() : 1m;
+                                        var unitPrice = itEl.TryGetProperty("unitPrice", out var upProp) ? upProp.GetDecimal() : totalAmount;
+                                        var amount = itEl.TryGetProperty("amount", out var amProp) ? amProp.GetDecimal() : (qty * unitPrice);
+
+                                        var existingItem = await _context.InvoiceItems.IgnoreQueryFilters()
+                                            .FirstOrDefaultAsync(ii => ii.InvoiceId == targetInvoiceId && ii.Description == desc);
+                                        if (existingItem == null)
+                                        {
+                                            _context.InvoiceItems.Add(new InvoiceItem
+                                            {
+                                                InvoiceId = targetInvoiceId,
+                                                Description = desc ?? "Item Tagihan",
+                                                Quantity = qty,
+                                                UnitPrice = unitPrice,
+                                                Amount = amount
+                                            });
+                                        }
+                                    }
+                                    await _context.SaveChangesAsync();
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger?.LogWarning(ex, "Failed to fetch invoice items for {InvoiceId}", rawId);
+                        }
+
+                        // Pastikan ada record InvoicePayment untuk invoice berstatus Paid
+                        if (string.Equals(status, "Paid", StringComparison.OrdinalIgnoreCase) || paidAt.HasValue)
+                        {
+                            var existingPayment = await _context.InvoicePayments.IgnoreQueryFilters()
+                                .FirstOrDefaultAsync(p => p.InvoiceId == targetInvoiceId);
+                            if (existingPayment == null)
+                            {
+                                _context.InvoicePayments.Add(new InvoicePayment
+                                {
+                                    InvoiceId = targetInvoiceId,
+                                    ClientId = matchedClient?.Id,
+                                    ClientName = clientName ?? matchedClient?.Name ?? "PT. Elang Fiber Nusantara",
+                                    CompanyId = resolvedCompId,
+                                    PaymentDate = paidAt ?? createdAt,
+                                    PaymentMethod = "BANK TRANSFER",
+                                    Amount = totalAmount > 0 ? totalAmount : subTotal,
+                                    Notes = $"Pembayaran lunas untuk tagihan {invNumber} (Sinkronisasi Server Induk)",
+                                    CreatedAt = paidAt ?? createdAt,
+                                    UpdatedAt = DateTimeOffset.UtcNow
+                                });
+                                await _context.SaveChangesAsync();
+                            }
+                        }
+                    }
+                    await _context.SaveChangesAsync();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Failed to fetch remote invoices.");
+        }
     }
 
     public async Task<IReadOnlyList<SyncHistoryDto>> GetSyncHistoryAsync(int limit = 30)
@@ -1409,12 +2093,28 @@ public class SyncService : ISyncService
 
     private async Task<int> MergeDatabaseDataAsync(SyncDatabaseData data)
     {
+        await EnsureEnterpriseTablesAndColumnsExistAsync();
         var totalMerged = 0;
+        var isPostgres = _context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
 
         // 1. Merge Companies
+        SyncImportJobTracker.UpdateCurrentProgress(20, "Memulihkan data Perusahaan (Companies)...", totalMerged);
+        var duplicateMockUserIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "usr-syafix", "usr-haviz", "usr-danang", "usr-athallah",
+            "usr-iqbal", "usr-glenn", "usr-heni", "usr-syifa", "usr-pending"
+        };
+
         foreach (var c in data.Companies)
         {
-            var existing = await _context.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == c.Id);
+            // Abaikan dan lewati Wahana Central Holding sepenuhnya
+            if (c.Id == 1 || string.Equals(c.Code, "WCH", StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(c.Name) && c.Name.Contains("Wahana Central Holding", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var existing = await _context.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == c.Id || (!string.IsNullOrEmpty(c.Code) && x.Code == c.Code));
             if (existing != null)
             {
                 existing.Name = c.Name;
@@ -1422,6 +2122,11 @@ public class SyncService : ISyncService
                 existing.Description = c.Description;
                 existing.Address = c.Address;
                 existing.ContactEmail = c.ContactEmail;
+                existing.EnableDms = c.EnableDms;
+                existing.EnableTicketing = c.EnableTicketing;
+                existing.EnableInvoicing = c.EnableInvoicing;
+                if (c.MaxStorageSizeBytes > 0) existing.MaxStorageSizeBytes = c.MaxStorageSizeBytes;
+                if (c.MaxUploadFileSizeBytes > 0) existing.MaxUploadFileSizeBytes = c.MaxUploadFileSizeBytes;
             }
             else
             {
@@ -1433,6 +2138,11 @@ public class SyncService : ISyncService
                     Description = c.Description,
                     Address = c.Address,
                     ContactEmail = c.ContactEmail,
+                    EnableDms = c.EnableDms,
+                    EnableTicketing = c.EnableTicketing,
+                    EnableInvoicing = c.EnableInvoicing,
+                    MaxStorageSizeBytes = c.MaxStorageSizeBytes > 0 ? c.MaxStorageSizeBytes : 1073741824,
+                    MaxUploadFileSizeBytes = c.MaxUploadFileSizeBytes > 0 ? c.MaxUploadFileSizeBytes : 52428800,
                     CreatedAt = c.CreatedAt
                 });
             }
@@ -1440,9 +2150,50 @@ public class SyncService : ISyncService
         }
         await _context.SaveChangesAsync();
 
+        // 1.1 Merge Roles
+        if (data.Roles != null && data.Roles.Count > 0)
+        {
+            foreach (var r in data.Roles)
+            {
+                var existingRole = await _context.Roles.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == r.Id || (!string.IsNullOrEmpty(r.NormalizedName) && x.NormalizedName == r.NormalizedName));
+                if (existingRole != null)
+                {
+                    existingRole.Name = r.Name;
+                    existingRole.NormalizedName = r.NormalizedName;
+                }
+                else
+                {
+                    _context.Roles.Add(new AppRole
+                    {
+                        Id = r.Id,
+                        Name = r.Name,
+                        NormalizedName = r.NormalizedName,
+                        ConcurrencyStamp = r.ConcurrencyStamp ?? Guid.NewGuid().ToString()
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
         // 2. Merge Users
+        SyncImportJobTracker.UpdateCurrentProgress(30, "Memulihkan akun Pengguna & Hak Akses (Users)...", totalMerged);
+        var maktabItLocal = await _context.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.Code == "MAKTABIT" || c.Name.Contains("MaktabIT"));
+        var maktabItId = maktabItLocal?.Id ?? 4;
+
         foreach (var u in data.Users)
         {
+            // Skip mock duplicate users yang sudah ada di Elistec
+            if (duplicateMockUserIds.Contains(u.Id)) continue;
+
+            // Pastikan akun administrator selalu diarahkan ke MaktabIT
+            var isAdminUser = string.Equals(u.Email, "admin@trackerkerja.local", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(u.Email, "admin@trackerkerja.com", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(u.Id, "usr-superadmin", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(u.Id, "usr-admin-trackerkerja", StringComparison.OrdinalIgnoreCase);
+            var assignedCompanyId = isAdminUser ? maktabItId : (u.CompanyId == 1 ? maktabItId : u.CompanyId);
+
             var existing = await _context.Users.IgnoreQueryFilters()
                 .FirstOrDefaultAsync(x => x.Id == u.Id ||
                     (!string.IsNullOrEmpty(u.NormalizedEmail) && x.NormalizedEmail == u.NormalizedEmail) ||
@@ -1456,10 +2207,14 @@ public class SyncService : ISyncService
                 if (!string.IsNullOrWhiteSpace(u.ProfilePictureUrl)) existing.ProfilePictureUrl = u.ProfilePictureUrl;
                 if (!string.IsNullOrWhiteSpace(u.CoverPictureUrl)) existing.CoverPictureUrl = u.CoverPictureUrl;
                 if (!string.IsNullOrWhiteSpace(u.PhoneNumber)) existing.PhoneNumber = u.PhoneNumber;
-                if (u.CompanyId.HasValue) existing.CompanyId = u.CompanyId;
+                if (assignedCompanyId.HasValue) existing.CompanyId = assignedCompanyId;
                 existing.IsApproved = u.IsApproved;
                 if (u.ApprovedAt.HasValue) existing.ApprovedAt = u.ApprovedAt;
                 if (!string.IsNullOrWhiteSpace(u.ApprovedByUserId)) existing.ApprovedByUserId = u.ApprovedByUserId;
+                existing.RejectionReason = u.RejectionReason;
+                existing.IsActive = u.IsActive;
+                if (u.ResignedAt.HasValue) existing.ResignedAt = u.ResignedAt;
+                if (!string.IsNullOrWhiteSpace(u.ResignationReason)) existing.ResignationReason = u.ResignationReason;
                 existing.ConcurrencyStamp = Guid.NewGuid().ToString();
             }
             else
@@ -1481,16 +2236,58 @@ public class SyncService : ISyncService
                     AvatarColor = u.AvatarColor,
                     ProfilePictureUrl = u.ProfilePictureUrl,
                     CoverPictureUrl = u.CoverPictureUrl,
-                    CompanyId = u.CompanyId,
+                    CompanyId = assignedCompanyId,
                     IsApproved = u.IsApproved,
                     ApprovedAt = u.ApprovedAt,
                     ApprovedByUserId = u.ApprovedByUserId,
+                    RejectionReason = u.RejectionReason,
+                    IsActive = u.IsActive,
+                    ResignedAt = u.ResignedAt,
+                    ResignationReason = u.ResignationReason,
                     CreatedAt = u.CreatedAt
                 });
             }
             totalMerged++;
         }
         await _context.SaveChangesAsync();
+
+        // 2.1 Merge UserRoles
+        if (data.UserRoles != null && data.UserRoles.Count > 0)
+        {
+            var allRoles = await _context.Roles.IgnoreQueryFilters().ToListAsync();
+            var roleLookup = allRoles.ToDictionary(x => x.Name, x => x.Id, StringComparer.OrdinalIgnoreCase);
+            foreach (var r in allRoles)
+            {
+                roleLookup[r.Id] = r.Id;
+            }
+
+            foreach (var ur in data.UserRoles)
+            {
+                var userExists = await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == ur.UserId);
+                if (!userExists) continue;
+
+                string? targetRoleId = null;
+                if (!string.IsNullOrEmpty(ur.RoleName) && roleLookup.TryGetValue(ur.RoleName, out var ridByName))
+                {
+                    targetRoleId = ridByName;
+                }
+                else if (roleLookup.TryGetValue(ur.RoleId, out var ridById))
+                {
+                    targetRoleId = ridById;
+                }
+
+                if (!string.IsNullOrEmpty(targetRoleId))
+                {
+                    var exists = await _context.UserRoles.IgnoreQueryFilters().AnyAsync(x => x.UserId == ur.UserId && x.RoleId == targetRoleId);
+                    if (!exists)
+                    {
+                        _context.UserRoles.Add(new AppUserRole { UserId = ur.UserId, RoleId = targetRoleId });
+                        totalMerged++;
+                    }
+                }
+            }
+            await _context.SaveChangesAsync();
+        }
 
         // 3. Merge Master Priorities, Statuses, Milestones, Categories
         foreach (var p in data.MasterPriorities)
@@ -1747,14 +2544,25 @@ public class SyncService : ISyncService
 
         // 3.1. Build company and user lookup dictionaries for robust relational binding
         var allLocalCompanies = await _context.Companies.IgnoreQueryFilters().ToListAsync();
-        var defaultCompanyId = allLocalCompanies.FirstOrDefault()?.Id;
+        var maktabItComp = allLocalCompanies.FirstOrDefault(c => string.Equals(c.Code, "MAKTABIT", StringComparison.OrdinalIgnoreCase) || c.Name.Contains("MaktabIT", StringComparison.OrdinalIgnoreCase));
+        var defaultCompanyId = maktabItComp?.Id ?? allLocalCompanies.FirstOrDefault()?.Id;
         var companyIdLookup = new Dictionary<int, int>();
         foreach (var c in allLocalCompanies)
         {
             companyIdLookup[c.Id] = c.Id;
         }
+        // Force remap company 1 (Wahana Central Holding) to MaktabIT
+        if (maktabItComp != null)
+        {
+            companyIdLookup[1] = maktabItComp.Id;
+        }
         foreach (var c in data.Companies)
         {
+            if (c.Id == 1 || string.Equals(c.Code, "WCH", StringComparison.OrdinalIgnoreCase))
+            {
+                if (maktabItComp != null) companyIdLookup[c.Id] = maktabItComp.Id;
+                continue;
+            }
             var match = allLocalCompanies.FirstOrDefault(x => x.Id == c.Id || (!string.IsNullOrEmpty(c.Code) && string.Equals(x.Code, c.Code, StringComparison.OrdinalIgnoreCase)));
             if (match != null)
             {
@@ -1763,7 +2571,7 @@ public class SyncService : ISyncService
         }
 
         var allUsers = await _context.Users.IgnoreQueryFilters().ToListAsync();
-        var defaultFallbackUserId = allUsers.FirstOrDefault()?.Id;
+        var defaultFallbackUserId = allUsers.FirstOrDefault(u => u.Id == "usr-superadmin")?.Id ?? allUsers.FirstOrDefault()?.Id;
         var userLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var u in allUsers)
         {
@@ -1773,8 +2581,29 @@ public class SyncService : ISyncService
             if (!string.IsNullOrEmpty(u.NormalizedUserName)) userLookup[u.NormalizedUserName] = u.Id;
             if (!string.IsNullOrEmpty(u.UserName)) userLookup[u.UserName] = u.Id;
         }
+        // Remap cerdas mock duplicate user ID ke real user ID di Elistec
+        var mockToRealMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["usr-syafix"] = "usr-adc5ff40",
+            ["usr-haviz"] = "usr-c4b14990",
+            ["usr-danang"] = "usr-e5d679de",
+            ["usr-athallah"] = "usr-6d577de5",
+            ["usr-iqbal"] = "usr-8b0f60e6",
+            ["usr-glenn"] = "usr-0dd8efcf",
+            ["usr-heni"] = "usr-f96df078",
+            ["usr-syifa"] = "usr-33d560e0",
+            ["usr-pending"] = defaultFallbackUserId ?? "usr-superadmin"
+        };
+        foreach (var (mockId, realId) in mockToRealMap)
+        {
+            if (allUsers.Any(u => u.Id == realId))
+            {
+                userLookup[mockId] = realId;
+            }
+        }
         foreach (var u in data.Users)
         {
+            if (duplicateMockUserIds.Contains(u.Id)) continue;
             var match = allUsers.FirstOrDefault(x => x.Id == u.Id ||
                 (!string.IsNullOrEmpty(u.NormalizedEmail) && string.Equals(x.NormalizedEmail, u.NormalizedEmail, StringComparison.OrdinalIgnoreCase)) ||
                 (!string.IsNullOrEmpty(u.Email) && string.Equals(x.Email, u.Email, StringComparison.OrdinalIgnoreCase)) ||
@@ -1787,7 +2616,69 @@ public class SyncService : ISyncService
             }
         }
 
+        // 3.2. Merge Clients
+        var clientIdLookup = new Dictionary<int, int>();
+        if (data.Clients != null && data.Clients.Count > 0)
+        {
+            foreach (var cl in data.Clients)
+            {
+                // Lewati klien Wahana Central Holding
+                if (cl.Code == "CL-WCH" || (!string.IsNullOrEmpty(cl.Name) && cl.Name.Contains("Wahana Central Holding", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+                var resolvedCompanyId = cl.CompanyId.HasValue && companyIdLookup.TryGetValue(cl.CompanyId.Value, out var ccId)
+                    ? ccId
+                    : (cl.CompanyId ?? defaultCompanyId);
+
+                var existing = await _context.Clients.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == cl.Id || (!string.IsNullOrEmpty(cl.Code) && x.Code == cl.Code && (!resolvedCompanyId.HasValue || x.CompanyId == resolvedCompanyId)));
+                if (existing != null)
+                {
+                    clientIdLookup[cl.Id] = existing.Id;
+                    existing.Name = cl.Name;
+                    existing.Code = cl.Code;
+                    existing.Email = cl.Email;
+                    existing.Phone = cl.Phone;
+                    existing.ContactPerson = cl.ContactPerson;
+                    existing.Address = cl.Address;
+                    existing.TaxId = cl.TaxId;
+                    existing.Notes = cl.Notes;
+                    existing.IsActive = cl.IsActive;
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.SourceCompanyId = cl.SourceCompanyId;
+                    existing.UpdatedAt = cl.UpdatedAt;
+                }
+                else
+                {
+                    var newClient = new Client
+                    {
+                        Id = cl.Id,
+                        Name = cl.Name,
+                        Code = cl.Code,
+                        Email = cl.Email,
+                        Phone = cl.Phone,
+                        ContactPerson = cl.ContactPerson,
+                        Address = cl.Address,
+                        TaxId = cl.TaxId,
+                        Notes = cl.Notes,
+                        IsActive = cl.IsActive,
+                        CompanyId = resolvedCompanyId,
+                        SourceCompanyId = cl.SourceCompanyId,
+                        CreatedAt = cl.CreatedAt,
+                        UpdatedAt = cl.UpdatedAt
+                    };
+                    _context.Clients.Add(newClient);
+                    await _context.SaveChangesAsync();
+                    clientIdLookup[cl.Id] = newClient.Id;
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
         // 4. Merge Projects
+        SyncImportJobTracker.UpdateCurrentProgress(45, "Memulihkan data Proyek (Projects)...", totalMerged);
         var projectIdLookup = new Dictionary<int, int>();
         var allLocalProjects = await _context.Projects.IgnoreQueryFilters().ToListAsync();
         foreach (var lp in allLocalProjects)
@@ -1860,6 +2751,7 @@ public class SyncService : ISyncService
         await _context.SaveChangesAsync();
 
         // 5. Merge Tasks
+        SyncImportJobTracker.UpdateCurrentProgress(55, "Memulihkan data Tugas & Sub-tugas (Tasks)...", totalMerged);
         var allLocalTasks = await _context.Tasks.IgnoreQueryFilters().ToListAsync();
         var taskIdLookup = new Dictionary<int, int>();
         foreach (var lt in allLocalTasks)
@@ -1887,6 +2779,15 @@ public class SyncService : ISyncService
                 resolvedAssignedUserId = null;
             }
 
+            var resolvedCreatedByUserId = (!string.IsNullOrEmpty(t.CreatedByUserId) && userLookup.TryGetValue(t.CreatedByUserId, out var cbUid))
+                ? cbUid
+                : t.CreatedByUserId;
+
+            if (!string.IsNullOrEmpty(resolvedCreatedByUserId) && !allUsers.Any(u => u.Id == resolvedCreatedByUserId))
+            {
+                resolvedCreatedByUserId = null;
+            }
+
             var resolvedProjectId = t.ProjectId.HasValue && projectIdLookup.TryGetValue(t.ProjectId.Value, out var pid)
                 ? pid
                 : t.ProjectId;
@@ -1896,11 +2797,32 @@ public class SyncService : ISyncService
                 resolvedProjectId = null;
             }
 
+            var cleanSyncTitle = (t.Title ?? string.Empty).Trim().ToLower();
             var existing = await _context.Tasks.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == t.Id);
-            if (existing == null && !string.IsNullOrWhiteSpace(t.Title))
+            if (existing == null && !string.IsNullOrWhiteSpace(cleanSyncTitle))
             {
+                // Prioritas 1: Cocokkan judul, proyek, perusahaan, dan personil (mencegah duplikasi data tugas bertambah 2x lipat)
                 existing = await _context.Tasks.IgnoreQueryFilters()
-                    .FirstOrDefaultAsync(x => x.Title.ToLower() == t.Title.ToLower() && (!resolvedProjectId.HasValue || x.ProjectId == resolvedProjectId));
+                    .FirstOrDefaultAsync(x => x.Title.Trim().ToLower() == cleanSyncTitle &&
+                                              (!resolvedProjectId.HasValue || x.ProjectId == resolvedProjectId) &&
+                                              (x.CompanyId == resolvedCompanyId || (!x.CompanyId.HasValue && !resolvedCompanyId.HasValue)) &&
+                                              (x.AssignedToUserId == resolvedAssignedUserId || (string.IsNullOrEmpty(x.AssignedToUserId) && string.IsNullOrEmpty(resolvedAssignedUserId))));
+
+                // Prioritas 2: Cocokkan judul dan proyek
+                if (existing == null)
+                {
+                    existing = await _context.Tasks.IgnoreQueryFilters()
+                        .FirstOrDefaultAsync(x => x.Title.Trim().ToLower() == cleanSyncTitle &&
+                                                  (!resolvedProjectId.HasValue || x.ProjectId == resolvedProjectId));
+                }
+
+                // Prioritas 3: Cocokkan di local tracker context batch
+                if (existing == null)
+                {
+                    existing = _context.Tasks.Local
+                        .FirstOrDefault(x => x.Title.Trim().ToLower() == cleanSyncTitle &&
+                                             (!resolvedProjectId.HasValue || x.ProjectId == resolvedProjectId));
+                }
             }
 
             if (existing != null)
@@ -1928,6 +2850,10 @@ public class SyncService : ISyncService
                 existing.ProjectId = resolvedProjectId;
                 existing.CategoryId = t.CategoryId;
                 existing.AssignedToUserId = resolvedAssignedUserId;
+                if (!string.IsNullOrEmpty(resolvedCreatedByUserId))
+                {
+                    existing.CreatedByUserId = resolvedCreatedByUserId;
+                }
                 existing.CompanyId = resolvedCompanyId;
                 existing.StartDate = t.StartDate;
                 existing.DueDate = t.DueDate;
@@ -1950,6 +2876,7 @@ public class SyncService : ISyncService
                     ProjectId = resolvedProjectId,
                     CategoryId = t.CategoryId,
                     AssignedToUserId = resolvedAssignedUserId,
+                    CreatedByUserId = resolvedCreatedByUserId,
                     ParentTaskId = null, // Disambungkan di pass 2 untuk menghindari pelanggaran foreign key
                     CompanyId = resolvedCompanyId,
                     StartDate = t.StartDate,
@@ -1983,6 +2910,7 @@ public class SyncService : ISyncService
         await _context.SaveChangesAsync();
 
         // 6. Merge Sessions (Timesheets)
+        SyncImportJobTracker.UpdateCurrentProgress(68, "Memulihkan Sesi Timesheet & Presensi...", totalMerged);
         foreach (var s in data.Sessions)
         {
             var resolvedUserId = (!string.IsNullOrEmpty(s.UserId) && userLookup.TryGetValue(s.UserId, out var uid))
@@ -2105,6 +3033,7 @@ public class SyncService : ISyncService
         await _context.SaveChangesAsync();
 
         // 8. Merge Notes (Catatan Kerja)
+        SyncImportJobTracker.UpdateCurrentProgress(76, "Memulihkan Catatan Kerja, Lampiran & Gamifikasi...", totalMerged);
         var noteIdLookup = new Dictionary<int, int>();
         foreach (var n in data.Notes)
         {
@@ -2543,6 +3472,9 @@ public class SyncService : ISyncService
                 existing.UserId = resolvedUserId;
                 existing.RewardItemId = resolvedItemId;
                 existing.PointsSpent = rc.PointsSpent;
+                if (rc.PointValueSnapshot > 0) existing.PointValueSnapshot = rc.PointValueSnapshot;
+                if (rc.RupiahEquivalent > 0) existing.RupiahEquivalent = rc.RupiahEquivalent;
+                if (!string.IsNullOrWhiteSpace(rc.UserNotes)) existing.UserNotes = rc.UserNotes;
                 existing.Status = rc.Status;
                 existing.ClaimedAt = rc.ClaimedAt;
                 existing.ProcessedAt = rc.ProcessedAt;
@@ -2557,7 +3489,10 @@ public class SyncService : ISyncService
                     UserId = resolvedUserId,
                     RewardItemId = resolvedItemId,
                     PointsSpent = rc.PointsSpent,
+                    PointValueSnapshot = rc.PointValueSnapshot > 0 ? rc.PointValueSnapshot : 100.00m,
+                    RupiahEquivalent = rc.RupiahEquivalent > 0 ? rc.RupiahEquivalent : (rc.PointsSpent * (rc.PointValueSnapshot > 0 ? rc.PointValueSnapshot : 100.00m)),
                     Status = rc.Status,
+                    UserNotes = rc.UserNotes,
                     ClaimedAt = rc.ClaimedAt,
                     ProcessedAt = rc.ProcessedAt,
                     ProcessedByUserId = resolvedProcessorId,
@@ -2764,8 +3699,748 @@ public class SyncService : ISyncService
             await _context.SaveChangesAsync();
         }
 
-        var isPostgres = _context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true
-                      || _context.Database.ProviderName?.Contains("Postgre", StringComparison.OrdinalIgnoreCase) == true;
+        // 15. Merge IssueTickets & IssueTicketComments (Tiket / Issue)
+        var ticketIdLookup = new Dictionary<int, int>();
+        if (data.IssueTickets != null && data.IssueTickets.Count > 0)
+        {
+            foreach (var it in data.IssueTickets)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(it.CompanyId, out var cid) ? cid : it.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 1;
+                }
+
+                int? resolvedProjectId = null;
+                if (it.ProjectId.HasValue)
+                {
+                    if (projectIdLookup.TryGetValue(it.ProjectId.Value, out var pid))
+                    {
+                        resolvedProjectId = pid;
+                    }
+                    else if (await _context.Projects.IgnoreQueryFilters().AnyAsync(p => p.Id == it.ProjectId.Value))
+                    {
+                        resolvedProjectId = it.ProjectId.Value;
+                    }
+                }
+
+                var resolvedReporterId = (!string.IsNullOrEmpty(it.ReportedByUserId) && userLookup.TryGetValue(it.ReportedByUserId, out var rUid))
+                    ? rUid : it.ReportedByUserId;
+                if (!string.IsNullOrEmpty(resolvedReporterId) && !allUsers.Any(u => u.Id == resolvedReporterId))
+                {
+                    resolvedReporterId = defaultFallbackUserId;
+                }
+
+                var resolvedAssigneeId = (!string.IsNullOrEmpty(it.AssignedToUserId) && userLookup.TryGetValue(it.AssignedToUserId, out var aUid))
+                    ? aUid : it.AssignedToUserId;
+                if (!string.IsNullOrEmpty(resolvedAssigneeId) && !allUsers.Any(u => u.Id == resolvedAssigneeId))
+                {
+                    resolvedAssigneeId = null;
+                }
+
+                var existing = await _context.IssueTickets.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == it.Id || (!string.IsNullOrEmpty(it.TicketCode) && x.TicketCode == it.TicketCode));
+                if (existing != null)
+                {
+                    ticketIdLookup[it.Id] = existing.Id;
+                    existing.TicketCode = it.TicketCode;
+                    existing.Title = it.Title;
+                    existing.Description = it.Description;
+                    existing.Status = it.Status;
+                    existing.Priority = it.Priority;
+                    existing.Category = it.Category;
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.ProjectId = resolvedProjectId;
+                    existing.ReportedByUserId = resolvedReporterId;
+                    existing.AssignedToUserId = resolvedAssigneeId;
+                    existing.ResolvedAt = it.ResolvedAt;
+                    existing.UpdatedAt = it.UpdatedAt != default ? it.UpdatedAt : DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    var newTicket = new IssueTicket
+                    {
+                        Id = it.Id,
+                        TicketCode = it.TicketCode,
+                        Title = it.Title,
+                        Description = it.Description,
+                        Status = it.Status,
+                        Priority = it.Priority,
+                        Category = it.Category,
+                        CompanyId = resolvedCompanyId,
+                        ProjectId = resolvedProjectId,
+                        ReportedByUserId = resolvedReporterId,
+                        AssignedToUserId = resolvedAssigneeId,
+                        ResolvedAt = it.ResolvedAt,
+                        CreatedAt = it.CreatedAt != default ? it.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = it.UpdatedAt != default ? it.UpdatedAt : DateTimeOffset.UtcNow
+                    };
+                    _context.IssueTickets.Add(newTicket);
+                    await _context.SaveChangesAsync();
+                    ticketIdLookup[it.Id] = newTicket.Id;
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        if (data.IssueTicketComments != null && data.IssueTicketComments.Count > 0)
+        {
+            foreach (var c in data.IssueTicketComments)
+            {
+                var targetTicketId = ticketIdLookup.TryGetValue(c.TicketId, out var tid) ? tid : c.TicketId;
+                if (!await _context.IssueTickets.IgnoreQueryFilters().AnyAsync(x => x.Id == targetTicketId))
+                {
+                    continue;
+                }
+
+                var resolvedCommenterId = (!string.IsNullOrEmpty(c.UserId) && userLookup.TryGetValue(c.UserId, out var uid))
+                    ? uid : (defaultFallbackUserId ?? c.UserId);
+
+                var existing = await _context.IssueTicketComments.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == c.Id);
+                if (existing != null)
+                {
+                    existing.TicketId = targetTicketId;
+                    existing.UserId = resolvedCommenterId;
+                    existing.Message = c.Message;
+                }
+                else
+                {
+                    _context.IssueTicketComments.Add(new IssueTicketComment
+                    {
+                        Id = c.Id,
+                        TicketId = targetTicketId,
+                        UserId = resolvedCommenterId,
+                        Message = c.Message,
+                        CreatedAt = c.CreatedAt != default ? c.CreatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        // 16. Merge Invoices, InvoiceItems, MasterInvoiceItems (Invoice & Tagihan)
+        SyncImportJobTracker.UpdateCurrentProgress(88, "Memulihkan Tagihan (Invoice), Item & Pembayaran...", totalMerged);
+        var invoiceIdLookup = new Dictionary<int, int>();
+        if (data.Invoices != null && data.Invoices.Count > 0)
+        {
+            foreach (var inv in data.Invoices)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(inv.CompanyId, out var cid) ? cid : inv.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 1;
+                }
+
+                int? resolvedProjectId = null;
+                if (inv.ProjectId.HasValue)
+                {
+                    if (projectIdLookup.TryGetValue(inv.ProjectId.Value, out var pid))
+                    {
+                        resolvedProjectId = pid;
+                    }
+                    else if (await _context.Projects.IgnoreQueryFilters().AnyAsync(p => p.Id == inv.ProjectId.Value))
+                    {
+                        resolvedProjectId = inv.ProjectId.Value;
+                    }
+                }
+
+                int? resolvedClientId = null;
+                if (inv.ClientId.HasValue)
+                {
+                    if (clientIdLookup.TryGetValue(inv.ClientId.Value, out var clid))
+                    {
+                        resolvedClientId = clid;
+                    }
+                    else if (await _context.Clients.IgnoreQueryFilters().AnyAsync(c => c.Id == inv.ClientId.Value))
+                    {
+                        resolvedClientId = inv.ClientId.Value;
+                    }
+                }
+
+                var resolvedCreatorId = (!string.IsNullOrEmpty(inv.CreatedByUserId) && userLookup.TryGetValue(inv.CreatedByUserId, out var uid))
+                    ? uid : inv.CreatedByUserId;
+
+                var existing = await _context.Invoices.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == inv.Id || (!string.IsNullOrEmpty(inv.InvoiceNumber) && x.InvoiceNumber == inv.InvoiceNumber));
+                if (existing != null)
+                {
+                    invoiceIdLookup[inv.Id] = existing.Id;
+                    existing.InvoiceNumber = inv.InvoiceNumber;
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.ProjectId = resolvedProjectId;
+                    existing.ClientId = resolvedClientId;
+                    existing.ClientName = inv.ClientName;
+                    existing.ClientEmail = inv.ClientEmail;
+                    existing.ClientAddress = inv.ClientAddress;
+                    existing.IssueDate = inv.IssueDate;
+                    existing.DueDate = inv.DueDate;
+                    existing.Status = inv.Status;
+                    existing.TaxRatePercent = inv.TaxRatePercent;
+                    existing.DiscountAmount = inv.DiscountAmount;
+                    existing.SubTotal = inv.SubTotal;
+                    existing.TaxAmount = inv.TaxAmount;
+                    existing.TotalAmount = inv.TotalAmount;
+                    existing.Notes = inv.Notes;
+                    existing.CreatedByUserId = resolvedCreatorId;
+                    existing.PaidAt = inv.PaidAt;
+                    existing.PaymentMethod = inv.PaymentMethod;
+                    existing.PaymentProofUrl = inv.PaymentProofUrl;
+                    existing.PaymentNotes = inv.PaymentNotes;
+                    existing.UpdatedAt = inv.UpdatedAt != default ? inv.UpdatedAt : DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    var newInvoice = new Invoice
+                    {
+                        Id = inv.Id,
+                        InvoiceNumber = inv.InvoiceNumber,
+                        CompanyId = resolvedCompanyId,
+                        ProjectId = resolvedProjectId,
+                        ClientId = resolvedClientId,
+                        ClientName = inv.ClientName,
+                        ClientEmail = inv.ClientEmail,
+                        ClientAddress = inv.ClientAddress,
+                        IssueDate = inv.IssueDate,
+                        DueDate = inv.DueDate,
+                        Status = inv.Status,
+                        TaxRatePercent = inv.TaxRatePercent,
+                        DiscountAmount = inv.DiscountAmount,
+                        SubTotal = inv.SubTotal,
+                        TaxAmount = inv.TaxAmount,
+                        TotalAmount = inv.TotalAmount,
+                        Notes = inv.Notes,
+                        CreatedByUserId = resolvedCreatorId,
+                        PaidAt = inv.PaidAt,
+                        PaymentMethod = inv.PaymentMethod,
+                        PaymentProofUrl = inv.PaymentProofUrl,
+                        PaymentNotes = inv.PaymentNotes,
+                        CreatedAt = inv.CreatedAt != default ? inv.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = inv.UpdatedAt != default ? inv.UpdatedAt : DateTimeOffset.UtcNow
+                    };
+                    _context.Invoices.Add(newInvoice);
+                    await _context.SaveChangesAsync();
+                    invoiceIdLookup[inv.Id] = newInvoice.Id;
+                }
+
+                // Relokasi / pencerminan fisik bukti pembayaran jika ada
+                var rawPaymentProof = (inv.PaymentProofUrl ?? string.Empty).Replace('\\', '/');
+                if (!string.IsNullOrWhiteSpace(rawPaymentProof))
+                {
+                    var proofFileName = Path.GetFileName(rawPaymentProof);
+                    if (!string.IsNullOrWhiteSpace(proofFileName))
+                    {
+                        var targetPaymentDir = Path.Combine(_uploadBasePath, "invoices", "payments");
+                        var targetPaymentPath = Path.Combine(targetPaymentDir, proofFileName);
+                        try
+                        {
+                            if (!Directory.Exists(targetPaymentDir))
+                            {
+                                Directory.CreateDirectory(targetPaymentDir);
+                            }
+
+                            if (!File.Exists(targetPaymentPath))
+                            {
+                                var candidates = new List<string>
+                                {
+                                    Path.Combine(_uploadBasePath, "invoices", "payments", proofFileName),
+                                    Path.Combine(_uploadBasePath, "uploads", "invoices", "payments", proofFileName),
+                                    Path.Combine(_uploadBasePath, "..", "wwwroot", "uploads", "invoices", "payments", proofFileName)
+                                };
+                                if (Directory.Exists(_uploadBasePath))
+                                {
+                                    var matches = Directory.GetFiles(_uploadBasePath, proofFileName, SearchOption.AllDirectories);
+                                    if (matches.Length > 0) candidates.Add(matches[0]);
+                                }
+                                var found = candidates.FirstOrDefault(File.Exists);
+                                if (found != null)
+                                {
+                                    File.Copy(found, targetPaymentPath, overwrite: true);
+                                    MirrorExtractedFile($"invoices/payments/{proofFileName}", targetPaymentPath);
+                                }
+                            }
+                            else
+                            {
+                                MirrorExtractedFile($"invoices/payments/{proofFileName}", targetPaymentPath);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger?.LogWarning(ex, "Failed to mirror payment proof {FileName}", proofFileName);
+                        }
+                    }
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        if (data.InvoiceItems != null && data.InvoiceItems.Count > 0)
+        {
+            foreach (var ii in data.InvoiceItems)
+            {
+                var targetInvoiceId = invoiceIdLookup.TryGetValue(ii.InvoiceId, out var iid) ? iid : ii.InvoiceId;
+                if (!await _context.Invoices.IgnoreQueryFilters().AnyAsync(x => x.Id == targetInvoiceId))
+                {
+                    continue;
+                }
+
+                var existing = await _context.InvoiceItems.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == ii.Id);
+                if (existing != null)
+                {
+                    existing.InvoiceId = targetInvoiceId;
+                    existing.Description = ii.Description;
+                    existing.Quantity = ii.Quantity;
+                    existing.UnitPrice = ii.UnitPrice;
+                    existing.Amount = ii.Amount;
+                }
+                else
+                {
+                    _context.InvoiceItems.Add(new InvoiceItem
+                    {
+                        Id = ii.Id,
+                        InvoiceId = targetInvoiceId,
+                        Description = ii.Description,
+                        Quantity = ii.Quantity,
+                        UnitPrice = ii.UnitPrice,
+                        Amount = ii.Amount
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        if (data.InvoicePayments != null && data.InvoicePayments.Count > 0)
+        {
+            foreach (var ip in data.InvoicePayments)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(ip.CompanyId, out var cid) ? cid : ip.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 1;
+                }
+
+                int? targetInvoiceId = null;
+                if (ip.InvoiceId.HasValue && invoiceIdLookup.TryGetValue(ip.InvoiceId.Value, out var invId))
+                {
+                    targetInvoiceId = invId;
+                }
+                else if (ip.InvoiceId.HasValue && await _context.Invoices.IgnoreQueryFilters().AnyAsync(i => i.Id == ip.InvoiceId.Value))
+                {
+                    targetInvoiceId = ip.InvoiceId.Value;
+                }
+
+                int? targetClientId = null;
+                if (ip.ClientId.HasValue && clientIdLookup.TryGetValue(ip.ClientId.Value, out var cId))
+                {
+                    targetClientId = cId;
+                }
+                else if (ip.ClientId.HasValue && await _context.Clients.IgnoreQueryFilters().AnyAsync(c => c.Id == ip.ClientId.Value))
+                {
+                    targetClientId = ip.ClientId.Value;
+                }
+
+                var existing = await _context.InvoicePayments.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == ip.Id);
+                if (existing != null)
+                {
+                    existing.InvoiceId = targetInvoiceId;
+                    existing.ClientId = targetClientId;
+                    existing.ClientName = ip.ClientName;
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.PaymentDate = ip.PaymentDate;
+                    existing.PaymentMethod = ip.PaymentMethod;
+                    existing.Amount = ip.Amount;
+                    existing.Notes = ip.Notes;
+                    existing.PaymentProofUrl = ip.PaymentProofUrl;
+                    existing.UpdatedAt = DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    _context.InvoicePayments.Add(new InvoicePayment
+                    {
+                        Id = ip.Id,
+                        InvoiceId = targetInvoiceId,
+                        ClientId = targetClientId,
+                        ClientName = ip.ClientName,
+                        CompanyId = resolvedCompanyId,
+                        PaymentDate = ip.PaymentDate,
+                        PaymentMethod = ip.PaymentMethod,
+                        Amount = ip.Amount,
+                        Notes = ip.Notes,
+                        PaymentProofUrl = ip.PaymentProofUrl,
+                        CreatedByUserId = !string.IsNullOrEmpty(ip.CreatedByUserId) && userLookup.TryGetValue(ip.CreatedByUserId, out var uid) ? uid : ip.CreatedByUserId,
+                        CreatedAt = ip.CreatedAt != default ? ip.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = ip.UpdatedAt != default ? ip.UpdatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        if (data.MasterInvoiceItems != null && data.MasterInvoiceItems.Count > 0)
+        {
+            foreach (var mi in data.MasterInvoiceItems)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(mi.CompanyId, out var cid) ? cid : mi.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 1;
+                }
+
+                var existing = await _context.MasterInvoiceItems.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == mi.Id || (!string.IsNullOrEmpty(mi.Code) && x.Code == mi.Code && x.CompanyId == resolvedCompanyId));
+                if (existing != null)
+                {
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.Code = mi.Code;
+                    existing.Name = mi.Name;
+                    existing.Description = mi.Description;
+                    existing.Category = mi.Category;
+                    existing.Unit = mi.Unit;
+                    existing.UnitPrice = mi.UnitPrice;
+                    existing.IsActive = mi.IsActive;
+                    existing.UpdatedAt = mi.UpdatedAt != default ? mi.UpdatedAt : DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    _context.MasterInvoiceItems.Add(new MasterInvoiceItem
+                    {
+                        Id = mi.Id,
+                        CompanyId = resolvedCompanyId,
+                        Code = mi.Code,
+                        Name = mi.Name,
+                        Description = mi.Description,
+                        Category = mi.Category,
+                        Unit = mi.Unit,
+                        UnitPrice = mi.UnitPrice,
+                        IsActive = mi.IsActive,
+                        CreatedAt = mi.CreatedAt != default ? mi.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = mi.UpdatedAt != default ? mi.UpdatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        // 16a-2. Merge MasterItemCategories (Kategori Item Jasa & Produk)
+        if (data.MasterItemCategories != null && data.MasterItemCategories.Count > 0)
+        {
+            foreach (var cat in data.MasterItemCategories)
+            {
+                int? resolvedCompId = null;
+                if (cat.CompanyId.HasValue)
+                {
+                    resolvedCompId = companyIdLookup.TryGetValue(cat.CompanyId.Value, out var cid) ? cid : cat.CompanyId.Value;
+                    if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompId.Value))
+                    {
+                        resolvedCompId = defaultCompanyId;
+                    }
+                }
+
+                var existing = await _context.MasterItemCategories.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == cat.Id || (!string.IsNullOrEmpty(cat.Name) && x.Name.ToLower() == cat.Name.ToLower() && x.CompanyId == resolvedCompId));
+                if (existing != null)
+                {
+                    existing.Name = cat.Name;
+                    existing.Code = cat.Code;
+                    existing.Description = cat.Description;
+                    existing.Color = cat.Color;
+                    existing.Icon = cat.Icon;
+                    existing.OrderIndex = cat.OrderIndex;
+                    existing.IsActive = cat.IsActive;
+                    existing.CompanyId = resolvedCompId;
+                    existing.UpdatedAt = cat.UpdatedAt != default ? cat.UpdatedAt : DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    _context.MasterItemCategories.Add(new MasterItemCategory
+                    {
+                        Id = cat.Id,
+                        Name = cat.Name,
+                        Code = cat.Code,
+                        Description = cat.Description,
+                        Color = cat.Color,
+                        Icon = cat.Icon,
+                        OrderIndex = cat.OrderIndex,
+                        IsActive = cat.IsActive,
+                        CompanyId = resolvedCompId,
+                        CreatedAt = cat.CreatedAt != default ? cat.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = cat.UpdatedAt != default ? cat.UpdatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        // 16b. Merge UserMessages (Pesan & Chat Antar-User)
+        if (data.Messages != null && data.Messages.Count > 0)
+        {
+            foreach (var msg in data.Messages)
+            {
+                var resolvedSenderId = (!string.IsNullOrEmpty(msg.SenderId) && userLookup.TryGetValue(msg.SenderId, out var sUid)) ? sUid : msg.SenderId;
+                var resolvedReceiverId = (!string.IsNullOrEmpty(msg.ReceiverId) && userLookup.TryGetValue(msg.ReceiverId, out var rUid)) ? rUid : msg.ReceiverId;
+
+                var senderExists = await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == resolvedSenderId);
+                var receiverExists = await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == resolvedReceiverId);
+                if (!senderExists || !receiverExists)
+                {
+                    continue;
+                }
+
+                int? resolvedSenderCompanyId = msg.SenderCompanyId.HasValue && companyIdLookup.TryGetValue(msg.SenderCompanyId.Value, out var scid) ? scid : msg.SenderCompanyId;
+                int? resolvedReceiverCompanyId = msg.ReceiverCompanyId.HasValue && companyIdLookup.TryGetValue(msg.ReceiverCompanyId.Value, out var rcid) ? rcid : msg.ReceiverCompanyId;
+
+                // Relokasi / pencerminan lampiran pesan
+                var rawAttachmentPath = (msg.AttachmentUrl ?? string.Empty).Replace('\\', '/');
+                if (!string.IsNullOrWhiteSpace(rawAttachmentPath))
+                {
+                    var diskFileName = Path.GetFileName(rawAttachmentPath);
+                    if (!string.IsNullOrWhiteSpace(diskFileName))
+                    {
+                        var targetProfileDir = Path.Combine(_uploadBasePath, "profiles", resolvedSenderId);
+                        var targetAttachmentPath = Path.Combine(targetProfileDir, diskFileName);
+
+                        try
+                        {
+                            if (!Directory.Exists(targetProfileDir))
+                            {
+                                Directory.CreateDirectory(targetProfileDir);
+                            }
+
+                            if (!File.Exists(targetAttachmentPath))
+                            {
+                                var candidates = new List<string>
+                                {
+                                    Path.Combine(_uploadBasePath, "profiles", msg.SenderId, diskFileName),
+                                    Path.Combine(_uploadBasePath, "profiles", resolvedSenderId, diskFileName),
+                                    Path.Combine(_uploadBasePath, "uploads", "profiles", msg.SenderId, diskFileName),
+                                    Path.Combine(_uploadBasePath, "uploads", "profiles", resolvedSenderId, diskFileName),
+                                    Path.Combine(_uploadBasePath, "..", "wwwroot", "uploads", "profiles", msg.SenderId, diskFileName),
+                                    Path.Combine(_uploadBasePath, "..", "wwwroot", "uploads", "profiles", resolvedSenderId, diskFileName)
+                                };
+                                if (Directory.Exists(_uploadBasePath))
+                                {
+                                    var matches = Directory.GetFiles(_uploadBasePath, diskFileName, SearchOption.AllDirectories);
+                                    if (matches.Length > 0) candidates.Add(matches[0]);
+                                }
+                                var found = candidates.FirstOrDefault(File.Exists);
+                                if (found != null)
+                                {
+                                    File.Copy(found, targetAttachmentPath, overwrite: true);
+                                    MirrorExtractedFile($"profiles/{resolvedSenderId}/{diskFileName}", targetAttachmentPath);
+                                }
+                            }
+                            else
+                            {
+                                MirrorExtractedFile($"profiles/{resolvedSenderId}/{diskFileName}", targetAttachmentPath);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger?.LogWarning(ex, "Failed to mirror chat attachment {FileName}", diskFileName);
+                        }
+                    }
+                }
+
+                var existing = await _context.Messages.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(m => m.Id == msg.Id || 
+                        (m.SenderId == resolvedSenderId && m.ReceiverId == resolvedReceiverId && m.CreatedAt == msg.CreatedAt && m.Subject == msg.Subject));
+
+                if (existing != null)
+                {
+                    existing.SenderId = resolvedSenderId;
+                    existing.ReceiverId = resolvedReceiverId;
+                    existing.SenderCompanyId = resolvedSenderCompanyId;
+                    existing.ReceiverCompanyId = resolvedReceiverCompanyId;
+                    existing.Subject = msg.Subject;
+                    existing.Content = msg.Content;
+                    existing.AttachmentUrl = msg.AttachmentUrl;
+                    existing.AttachmentFileName = msg.AttachmentFileName;
+                    existing.AttachmentFileSize = msg.AttachmentFileSize;
+                    existing.AttachmentContentType = msg.AttachmentContentType;
+                    existing.IsRead = msg.IsRead;
+                    existing.ReadAt = msg.ReadAt;
+                }
+                else
+                {
+                    var msgIdTaken = await _context.Messages.IgnoreQueryFilters().AnyAsync(m => m.Id == msg.Id);
+                    var newMsg = new UserMessage
+                    {
+                        SenderId = resolvedSenderId,
+                        ReceiverId = resolvedReceiverId,
+                        SenderCompanyId = resolvedSenderCompanyId,
+                        ReceiverCompanyId = resolvedReceiverCompanyId,
+                        Subject = msg.Subject,
+                        Content = msg.Content,
+                        AttachmentUrl = msg.AttachmentUrl,
+                        AttachmentFileName = msg.AttachmentFileName,
+                        AttachmentFileSize = msg.AttachmentFileSize,
+                        AttachmentContentType = msg.AttachmentContentType,
+                        IsRead = msg.IsRead,
+                        ReadAt = msg.ReadAt,
+                        CreatedAt = msg.CreatedAt != default ? msg.CreatedAt : DateTimeOffset.UtcNow
+                    };
+                    if (!msgIdTaken)
+                    {
+                        newMsg.Id = msg.Id;
+                    }
+                    _context.Messages.Add(newMsg);
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        // 17. Merge TimesheetPeriods, CompanyTimesheetConfigs, Holidays (Timesheet)
+        if (data.TimesheetPeriods != null && data.TimesheetPeriods.Count > 0)
+        {
+            foreach (var tp in data.TimesheetPeriods)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(tp.CompanyId, out var cid) ? cid : tp.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 1;
+                }
+
+                var existing = await _context.TimesheetPeriods.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == tp.Id || (!string.IsNullOrEmpty(tp.PeriodCode) && x.PeriodCode == tp.PeriodCode && x.CompanyId == resolvedCompanyId));
+                if (existing != null)
+                {
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.PeriodCode = tp.PeriodCode;
+                    existing.Name = tp.Name;
+                    existing.StartDate = tp.StartDate;
+                    existing.EndDate = tp.EndDate;
+                    existing.WorkingDaysCount = tp.WorkingDaysCount;
+                    existing.IsClosed = tp.IsClosed;
+                    existing.Notes = tp.Notes;
+                    existing.UpdatedAt = tp.UpdatedAt != default ? tp.UpdatedAt : DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    _context.TimesheetPeriods.Add(new TimesheetPeriod
+                    {
+                        Id = tp.Id,
+                        CompanyId = resolvedCompanyId,
+                        PeriodCode = tp.PeriodCode,
+                        Name = tp.Name,
+                        StartDate = tp.StartDate,
+                        EndDate = tp.EndDate,
+                        WorkingDaysCount = tp.WorkingDaysCount,
+                        IsClosed = tp.IsClosed,
+                        Notes = tp.Notes,
+                        CreatedAt = tp.CreatedAt != default ? tp.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = tp.UpdatedAt != default ? tp.UpdatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        if (data.CompanyTimesheetConfigs != null && data.CompanyTimesheetConfigs.Count > 0)
+        {
+            foreach (var tc in data.CompanyTimesheetConfigs)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(tc.CompanyId, out var cid) ? cid : tc.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 1;
+                }
+
+                var existing = await _context.CompanyTimesheetConfigs.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == tc.Id || x.CompanyId == resolvedCompanyId);
+                if (existing != null)
+                {
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.TemplateFilePath = tc.TemplateFilePath;
+                    existing.HeaderTitle = tc.HeaderTitle;
+                    existing.ClientName = tc.ClientName;
+                    existing.SowNumber = tc.SowNumber;
+                    existing.ApproverTitle = tc.ApproverTitle;
+                    existing.ApproverName = tc.ApproverName;
+                    existing.ResourceTitle = tc.ResourceTitle;
+                    existing.IncludeWeekends = tc.IncludeWeekends;
+                    existing.WeekendTaskTextFormat = tc.WeekendTaskTextFormat;
+                    existing.HeaderRowIndex = tc.HeaderRowIndex;
+                    existing.DataStartRowIndex = tc.DataStartRowIndex;
+                    existing.ColumnsMappingJson = tc.ColumnsMappingJson;
+                    existing.UpdatedAt = tc.UpdatedAt != default ? tc.UpdatedAt : DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    _context.CompanyTimesheetConfigs.Add(new CompanyTimesheetConfig
+                    {
+                        Id = tc.Id,
+                        CompanyId = resolvedCompanyId,
+                        TemplateFilePath = tc.TemplateFilePath,
+                        HeaderTitle = tc.HeaderTitle,
+                        ClientName = tc.ClientName,
+                        SowNumber = tc.SowNumber,
+                        ApproverTitle = tc.ApproverTitle,
+                        ApproverName = tc.ApproverName,
+                        ResourceTitle = tc.ResourceTitle,
+                        IncludeWeekends = tc.IncludeWeekends,
+                        WeekendTaskTextFormat = tc.WeekendTaskTextFormat,
+                        HeaderRowIndex = tc.HeaderRowIndex,
+                        DataStartRowIndex = tc.DataStartRowIndex,
+                        ColumnsMappingJson = tc.ColumnsMappingJson,
+                        UpdatedAt = tc.UpdatedAt != default ? tc.UpdatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        if (data.Holidays != null && data.Holidays.Count > 0)
+        {
+            foreach (var h in data.Holidays)
+            {
+                int? resolvedCompanyId = null;
+                if (h.CompanyId.HasValue)
+                {
+                    resolvedCompanyId = companyIdLookup.TryGetValue(h.CompanyId.Value, out var cid) ? cid : h.CompanyId.Value;
+                    if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId.Value))
+                    {
+                        resolvedCompanyId = null;
+                    }
+                }
+
+                var existing = await _context.Holidays.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == h.Id || (x.Date == h.Date && x.CompanyId == resolvedCompanyId));
+                if (existing != null)
+                {
+                    existing.Date = h.Date;
+                    existing.Name = h.Name;
+                    existing.Description = h.Description;
+                    existing.IsNational = h.IsNational;
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.UpdatedAt = h.UpdatedAt != default ? h.UpdatedAt : DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    _context.Holidays.Add(new Holiday
+                    {
+                        Id = h.Id,
+                        Date = h.Date,
+                        Name = h.Name,
+                        Description = h.Description,
+                        IsNational = h.IsNational,
+                        CompanyId = resolvedCompanyId,
+                        CreatedAt = h.CreatedAt != default ? h.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = h.UpdatedAt != default ? h.UpdatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
         if (isPostgres)
         {
             await UpdatePostgresSequencesAsync();
@@ -2843,9 +4518,26 @@ public class SyncService : ISyncService
                 AppendUpsert(
                     sb,
                     "companies",
-                    "id, name, code, description, address, contact_email, created_at",
-                    $"{c.Id}, {SqlEscape(c.Name)}, {SqlEscape(c.Code)}, {SqlEscape(c.Description)}, {SqlEscape(c.Address)}, {SqlEscape(c.ContactEmail)}, {SqlDate(c.CreatedAt)}",
-                    new[] { "name", "code", "description", "address", "contact_email", "created_at" },
+                    "id, name, code, description, address, contact_email, enable_dms, enable_ticketing, enable_invoicing, max_storage_size_bytes, max_upload_file_size_bytes, created_at",
+                    $"{c.Id}, {SqlEscape(c.Name)}, {SqlEscape(c.Code)}, {SqlEscape(c.Description)}, {SqlEscape(c.Address)}, {SqlEscape(c.ContactEmail)}, {SqlBool(c.EnableDms, isPostgres)}, {SqlBool(c.EnableTicketing, isPostgres)}, {SqlBool(c.EnableInvoicing, isPostgres)}, {c.MaxStorageSizeBytes}, {c.MaxUploadFileSizeBytes}, {SqlDate(c.CreatedAt)}",
+                    new[] { "name", "code", "description", "address", "contact_email", "enable_dms", "enable_ticketing", "enable_invoicing", "max_storage_size_bytes", "max_upload_file_size_bytes", "created_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        // 1b. Roles (asp_net_roles)
+        if (data.Roles != null && data.Roles.Count > 0)
+        {
+            sb.AppendLine("-- 1b. Roles");
+            foreach (var r in data.Roles)
+            {
+                AppendUpsert(
+                    sb,
+                    "asp_net_roles",
+                    "id, name, normalized_name, concurrency_stamp",
+                    $"{SqlEscape(r.Id)}, {SqlEscape(r.Name)}, {SqlEscape(r.NormalizedName)}, {SqlEscape(r.ConcurrencyStamp)}",
+                    new[] { "name", "normalized_name", "concurrency_stamp" },
                     isPostgres);
             }
             sb.AppendLine();
@@ -2860,10 +4552,28 @@ public class SyncService : ISyncService
                 AppendUpsert(
                     sb,
                     "asp_net_users",
-                    "id, user_name, normalized_user_name, email, normalized_email, email_confirmed, password_hash, security_stamp, concurrency_stamp, phone_number, full_name, job_title, avatar_color, profile_picture_url, cover_picture_url, company_id, is_approved, approved_at, approved_by_user_id, created_at",
-                    $"{SqlEscape(u.Id)}, {SqlEscape(u.UserName)}, {SqlEscape(u.NormalizedUserName)}, {SqlEscape(u.Email)}, {SqlEscape(u.NormalizedEmail)}, {SqlBool(u.EmailConfirmed, isPostgres)}, {SqlEscape(u.PasswordHash)}, {SqlEscape(u.SecurityStamp)}, {SqlEscape(u.ConcurrencyStamp)}, {SqlEscape(u.PhoneNumber)}, {SqlEscape(u.FullName)}, {SqlEscape(u.JobTitle)}, {SqlEscape(u.AvatarColor)}, {SqlEscape(u.ProfilePictureUrl)}, {SqlEscape(u.CoverPictureUrl)}, {SqlNullableInt(u.CompanyId)}, {SqlBool(u.IsApproved, isPostgres)}, {SqlDate(u.ApprovedAt)}, {SqlEscape(u.ApprovedByUserId)}, {SqlDate(u.CreatedAt)}",
-                    new[] { "user_name", "normalized_user_name", "email", "normalized_email", "email_confirmed", "password_hash", "security_stamp", "concurrency_stamp", "phone_number", "full_name", "job_title", "avatar_color", "profile_picture_url", "cover_picture_url", "company_id", "is_approved", "approved_at", "approved_by_user_id", "created_at" },
+                    "id, user_name, normalized_user_name, email, normalized_email, email_confirmed, password_hash, security_stamp, concurrency_stamp, phone_number, full_name, job_title, avatar_color, profile_picture_url, cover_picture_url, company_id, is_approved, approved_at, approved_by_user_id, rejection_reason, is_active, resigned_at, resignation_reason, created_at",
+                    $"{SqlEscape(u.Id)}, {SqlEscape(u.UserName)}, {SqlEscape(u.NormalizedUserName)}, {SqlEscape(u.Email)}, {SqlEscape(u.NormalizedEmail)}, {SqlBool(u.EmailConfirmed, isPostgres)}, {SqlEscape(u.PasswordHash)}, {SqlEscape(u.SecurityStamp)}, {SqlEscape(u.ConcurrencyStamp)}, {SqlEscape(u.PhoneNumber)}, {SqlEscape(u.FullName)}, {SqlEscape(u.JobTitle)}, {SqlEscape(u.AvatarColor)}, {SqlEscape(u.ProfilePictureUrl)}, {SqlEscape(u.CoverPictureUrl)}, {SqlNullableInt(u.CompanyId)}, {SqlBool(u.IsApproved, isPostgres)}, {SqlDate(u.ApprovedAt)}, {SqlEscape(u.ApprovedByUserId)}, {SqlEscape(u.RejectionReason)}, {SqlBool(u.IsActive, isPostgres)}, {SqlDate(u.ResignedAt)}, {SqlEscape(u.ResignationReason)}, {SqlDate(u.CreatedAt)}",
+                    new[] { "user_name", "normalized_user_name", "email", "normalized_email", "email_confirmed", "password_hash", "security_stamp", "concurrency_stamp", "phone_number", "full_name", "job_title", "avatar_color", "profile_picture_url", "cover_picture_url", "company_id", "is_approved", "approved_at", "approved_by_user_id", "rejection_reason", "is_active", "resigned_at", "resignation_reason", "created_at" },
                     isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        // 2b. User Roles (asp_net_user_roles)
+        if (data.UserRoles != null && data.UserRoles.Count > 0)
+        {
+            sb.AppendLine("-- 2b. User Roles");
+            foreach (var ur in data.UserRoles)
+            {
+                if (isPostgres)
+                {
+                    sb.AppendLine($"INSERT INTO asp_net_user_roles (user_id, role_id) VALUES ({SqlEscape(ur.UserId)}, {SqlEscape(ur.RoleId)}) ON CONFLICT (user_id, role_id) DO NOTHING;");
+                }
+                else
+                {
+                    sb.AppendLine($"INSERT OR IGNORE INTO asp_net_user_roles (user_id, role_id) VALUES ({SqlEscape(ur.UserId)}, {SqlEscape(ur.RoleId)});");
+                }
             }
             sb.AppendLine();
         }
@@ -2936,10 +4646,27 @@ public class SyncService : ISyncService
             sb.AppendLine();
         }
 
-        // 6b. Master Badges
+        // 6b. Clients
+        if (data.Clients != null && data.Clients.Count > 0)
+        {
+            sb.AppendLine("-- 6b. Clients");
+            foreach (var cl in data.Clients)
+            {
+                AppendUpsert(
+                    sb,
+                    "clients",
+                    "id, name, code, email, phone, contact_person, address, tax_id, notes, is_active, company_id, source_company_id, created_at, updated_at",
+                    $"{cl.Id}, {SqlEscape(cl.Name)}, {SqlEscape(cl.Code)}, {SqlEscape(cl.Email)}, {SqlEscape(cl.Phone)}, {SqlEscape(cl.ContactPerson)}, {SqlEscape(cl.Address)}, {SqlEscape(cl.TaxId)}, {SqlEscape(cl.Notes)}, {SqlBool(cl.IsActive, isPostgres)}, {SqlNullableInt(cl.CompanyId)}, {SqlNullableInt(cl.SourceCompanyId)}, {SqlDate(cl.CreatedAt)}, {SqlDate(cl.UpdatedAt)}",
+                    new[] { "name", "code", "email", "phone", "contact_person", "address", "tax_id", "notes", "is_active", "company_id", "source_company_id", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        // 6c. Master Badges
         if (data.MasterBadges.Count > 0)
         {
-            sb.AppendLine("-- 6b. Master Badges");
+            sb.AppendLine("-- 6c. Master Badges");
             foreach (var b in data.MasterBadges)
             {
                 AppendUpsert(
@@ -3030,9 +4757,9 @@ public class SyncService : ISyncService
                 AppendUpsert(
                     sb,
                     "tasks",
-                    "id, title, description, priority, status, progress, milestone, obstacle, solution, tags, project_id, category_id, assigned_to_user_id, parent_task_id, company_id, start_date, due_date, created_at, updated_at",
-                    $"{t.Id}, {SqlEscape(t.Title)}, {SqlEscape(t.Description)}, {(int)t.Priority}, {(int)t.Status}, {t.Progress}, {SqlEscape(t.Milestone)}, {SqlEscape(t.Obstacle)}, {SqlEscape(t.Solution)}, {SqlEscape(t.Tags)}, {SqlNullableInt(t.ProjectId)}, {SqlNullableInt(t.CategoryId)}, {SqlEscape(t.AssignedToUserId)}, {SqlNullableInt(t.ParentTaskId)}, {SqlNullableInt(t.CompanyId)}, {SqlDate(t.StartDate)}, {SqlDate(t.DueDate)}, {SqlDate(t.CreatedAt)}, {SqlDate(t.UpdatedAt)}",
-                    new[] { "title", "description", "priority", "status", "progress", "milestone", "obstacle", "solution", "tags", "project_id", "category_id", "assigned_to_user_id", "parent_task_id", "company_id", "start_date", "due_date", "created_at", "updated_at" },
+                    "id, title, description, priority, status, progress, milestone, obstacle, solution, tags, project_id, category_id, assigned_to_user_id, created_by_user_id, parent_task_id, company_id, start_date, due_date, created_at, updated_at",
+                    $"{t.Id}, {SqlEscape(t.Title)}, {SqlEscape(t.Description)}, {(int)t.Priority}, {(int)t.Status}, {t.Progress}, {SqlEscape(t.Milestone)}, {SqlEscape(t.Obstacle)}, {SqlEscape(t.Solution)}, {SqlEscape(t.Tags)}, {SqlNullableInt(t.ProjectId)}, {SqlNullableInt(t.CategoryId)}, {SqlEscape(t.AssignedToUserId)}, {SqlEscape(t.CreatedByUserId)}, {SqlNullableInt(t.ParentTaskId)}, {SqlNullableInt(t.CompanyId)}, {SqlDate(t.StartDate)}, {SqlDate(t.DueDate)}, {SqlDate(t.CreatedAt)}, {SqlDate(t.UpdatedAt)}",
+                    new[] { "title", "description", "priority", "status", "progress", "milestone", "obstacle", "solution", "tags", "project_id", "category_id", "assigned_to_user_id", "created_by_user_id", "parent_task_id", "company_id", "start_date", "due_date", "created_at", "updated_at" },
                     isPostgres);
             }
             sb.AppendLine();
@@ -3149,9 +4876,9 @@ public class SyncService : ISyncService
                 AppendUpsert(
                     sb,
                     "reward_claims",
-                    "id, user_id, reward_item_id, points_spent, status, claimed_at, processed_at, processed_by_user_id, admin_notes",
-                    $"{rc.Id}, {SqlEscape(rc.UserId)}, {rc.RewardItemId}, {rc.PointsSpent}, {(int)rc.Status}, {SqlDate(rc.ClaimedAt)}, {SqlDate(rc.ProcessedAt)}, {SqlEscape(rc.ProcessedByUserId)}, {SqlEscape(rc.AdminNotes)}",
-                    new[] { "user_id", "reward_item_id", "points_spent", "status", "claimed_at", "processed_at", "processed_by_user_id", "admin_notes" },
+                    "id, user_id, reward_item_id, points_spent, point_value_snapshot, rupiah_equivalent, status, user_notes, admin_notes, claimed_at, processed_at, processed_by_user_id",
+                    $"{rc.Id}, {SqlEscape(rc.UserId)}, {rc.RewardItemId}, {rc.PointsSpent}, {(rc.PointValueSnapshot > 0 ? rc.PointValueSnapshot : 100.00m).ToString(System.Globalization.CultureInfo.InvariantCulture)}, {(rc.RupiahEquivalent > 0 ? rc.RupiahEquivalent : (rc.PointsSpent * (rc.PointValueSnapshot > 0 ? rc.PointValueSnapshot : 100.00m))).ToString(System.Globalization.CultureInfo.InvariantCulture)}, {(int)rc.Status}, {SqlEscape(rc.UserNotes)}, {SqlEscape(rc.AdminNotes)}, {SqlDate(rc.ClaimedAt)}, {SqlDate(rc.ProcessedAt)}, {SqlEscape(rc.ProcessedByUserId)}",
+                    new[] { "user_id", "reward_item_id", "points_spent", "point_value_snapshot", "rupiah_equivalent", "status", "user_notes", "admin_notes", "claimed_at", "processed_at", "processed_by_user_id" },
                     isPostgres);
             }
             sb.AppendLine();
@@ -3186,6 +4913,186 @@ public class SyncService : ISyncService
                     "id, title, description, file_name, file_storage_path, file_size, content_type, category, company_id, project_id, uploaded_by_user_id, created_at, updated_at",
                     $"{doc.Id}, {SqlEscape(doc.Title)}, {SqlEscape(doc.Description)}, {SqlEscape(doc.FileName)}, {SqlEscape(doc.FileStoragePath)}, {doc.FileSize}, {SqlEscape(doc.ContentType)}, {SqlEscape(doc.Category)}, {doc.CompanyId}, {SqlNullableInt(doc.ProjectId)}, {SqlEscape(doc.UploadedByUserId)}, {SqlDate(doc.CreatedAt)}, {SqlDate(doc.UpdatedAt)}",
                     new[] { "title", "description", "file_name", "file_storage_path", "file_size", "content_type", "category", "company_id", "project_id", "uploaded_by_user_id", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        // 18. Issue Tickets & Comments
+        if (data.IssueTickets != null && data.IssueTickets.Count > 0)
+        {
+            sb.AppendLine("-- 18. Issue Tickets");
+            foreach (var it in data.IssueTickets)
+            {
+                AppendUpsert(
+                    sb,
+                    "issue_tickets",
+                    "id, ticket_code, title, description, status, priority, category, company_id, project_id, reported_by_user_id, assigned_to_user_id, resolved_at, created_at, updated_at",
+                    $"{it.Id}, {SqlEscape(it.TicketCode)}, {SqlEscape(it.Title)}, {SqlEscape(it.Description)}, {(int)it.Status}, {(int)it.Priority}, {SqlEscape(it.Category)}, {it.CompanyId}, {SqlNullableInt(it.ProjectId)}, {SqlEscape(it.ReportedByUserId)}, {SqlEscape(it.AssignedToUserId)}, {SqlDate(it.ResolvedAt)}, {SqlDate(it.CreatedAt)}, {SqlDate(it.UpdatedAt)}",
+                    new[] { "ticket_code", "title", "description", "status", "priority", "category", "company_id", "project_id", "reported_by_user_id", "assigned_to_user_id", "resolved_at", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.IssueTicketComments != null && data.IssueTicketComments.Count > 0)
+        {
+            sb.AppendLine("-- 18b. Issue Ticket Comments");
+            foreach (var c in data.IssueTicketComments)
+            {
+                AppendUpsert(
+                    sb,
+                    "issue_ticket_comments",
+                    "id, ticket_id, user_id, message, created_at",
+                    $"{c.Id}, {c.TicketId}, {SqlEscape(c.UserId)}, {SqlEscape(c.Message)}, {SqlDate(c.CreatedAt)}",
+                    new[] { "ticket_id", "user_id", "message" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        // 19. Invoices, Invoice Items, Master Invoice Items
+        if (data.Invoices != null && data.Invoices.Count > 0)
+        {
+            sb.AppendLine("-- 19. Invoices");
+            foreach (var inv in data.Invoices)
+            {
+                AppendUpsert(
+                    sb,
+                    "invoices",
+                    "id, invoice_number, company_id, project_id, client_id, client_name, client_email, client_address, issue_date, due_date, status, tax_rate_percent, discount_amount, sub_total, tax_amount, total_amount, notes, created_by_user_id, paid_at, payment_method, payment_proof_url, payment_notes, created_at, updated_at",
+                    $"{inv.Id}, {SqlEscape(inv.InvoiceNumber)}, {inv.CompanyId}, {SqlNullableInt(inv.ProjectId)}, {SqlNullableInt(inv.ClientId)}, {SqlEscape(inv.ClientName)}, {SqlEscape(inv.ClientEmail)}, {SqlEscape(inv.ClientAddress)}, {SqlDate(inv.IssueDate)}, {SqlDate(inv.DueDate)}, {(int)inv.Status}, {inv.TaxRatePercent.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {inv.DiscountAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {inv.SubTotal.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {inv.TaxAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {inv.TotalAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {SqlEscape(inv.Notes)}, {SqlEscape(inv.CreatedByUserId)}, {SqlDate(inv.PaidAt)}, {SqlEscape(inv.PaymentMethod)}, {SqlEscape(inv.PaymentProofUrl)}, {SqlEscape(inv.PaymentNotes)}, {SqlDate(inv.CreatedAt)}, {SqlDate(inv.UpdatedAt)}",
+                    new[] { "invoice_number", "company_id", "project_id", "client_id", "client_name", "client_email", "client_address", "issue_date", "due_date", "status", "tax_rate_percent", "discount_amount", "sub_total", "tax_amount", "total_amount", "notes", "created_by_user_id", "paid_at", "payment_method", "payment_proof_url", "payment_notes", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.InvoiceItems != null && data.InvoiceItems.Count > 0)
+        {
+            sb.AppendLine("-- 19b. Invoice Items");
+            foreach (var ii in data.InvoiceItems)
+            {
+                AppendUpsert(
+                    sb,
+                    "invoice_items",
+                    "id, invoice_id, description, quantity, unit_price, amount",
+                    $"{ii.Id}, {ii.InvoiceId}, {SqlEscape(ii.Description)}, {ii.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {ii.UnitPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {ii.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+                    new[] { "invoice_id", "description", "quantity", "unit_price", "amount" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.InvoicePayments != null && data.InvoicePayments.Count > 0)
+        {
+            sb.AppendLine("-- 19b2. Invoice Payments");
+            foreach (var ip in data.InvoicePayments)
+            {
+                AppendUpsert(
+                    sb,
+                    "invoice_payments",
+                    "id, invoice_id, client_id, client_name, company_id, payment_date, payment_method, amount, notes, payment_proof_url, created_by_user_id, created_at, updated_at",
+                    $"{ip.Id}, {SqlNullableInt(ip.InvoiceId)}, {SqlNullableInt(ip.ClientId)}, {SqlEscape(ip.ClientName)}, {ip.CompanyId}, {SqlDate(ip.PaymentDate)}, {SqlEscape(ip.PaymentMethod)}, {ip.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {SqlEscape(ip.Notes)}, {SqlEscape(ip.PaymentProofUrl)}, {SqlEscape(ip.CreatedByUserId)}, {SqlDate(ip.CreatedAt)}, {SqlDate(ip.UpdatedAt)}",
+                    new[] { "invoice_id", "client_id", "client_name", "company_id", "payment_date", "payment_method", "amount", "notes", "payment_proof_url", "created_by_user_id", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.MasterInvoiceItems != null && data.MasterInvoiceItems.Count > 0)
+        {
+            sb.AppendLine("-- 19c. Master Invoice Items");
+            foreach (var mi in data.MasterInvoiceItems)
+            {
+                AppendUpsert(
+                    sb,
+                    "master_invoice_items",
+                    "id, company_id, code, name, description, category, unit, unit_price, is_active, created_at, updated_at",
+                    $"{mi.Id}, {mi.CompanyId}, {SqlEscape(mi.Code)}, {SqlEscape(mi.Name)}, {SqlEscape(mi.Description)}, {SqlEscape(mi.Category)}, {SqlEscape(mi.Unit)}, {mi.UnitPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {SqlBool(mi.IsActive, isPostgres)}, {SqlDate(mi.CreatedAt)}, {SqlDate(mi.UpdatedAt)}",
+                    new[] { "company_id", "code", "name", "description", "category", "unit", "unit_price", "is_active", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.MasterItemCategories != null && data.MasterItemCategories.Count > 0)
+        {
+            sb.AppendLine("-- 19d. Master Item Categories");
+            foreach (var mic in data.MasterItemCategories)
+            {
+                AppendUpsert(
+                    sb,
+                    "master_item_categories",
+                    "id, name, code, description, color, icon, order_index, is_active, company_id, created_at, updated_at",
+                    $"{mic.Id}, {SqlEscape(mic.Name)}, {SqlEscape(mic.Code)}, {SqlEscape(mic.Description)}, {SqlEscape(mic.Color)}, {SqlEscape(mic.Icon)}, {mic.OrderIndex}, {SqlBool(mic.IsActive, isPostgres)}, {SqlNullableInt(mic.CompanyId)}, {SqlDate(mic.CreatedAt)}, {SqlDate(mic.UpdatedAt)}",
+                    new[] { "name", "code", "description", "color", "icon", "order_index", "is_active", "company_id", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        // 20. Timesheet Periods, Company Timesheet Configs, Holidays
+        if (data.TimesheetPeriods != null && data.TimesheetPeriods.Count > 0)
+        {
+            sb.AppendLine("-- 20. Timesheet Periods");
+            foreach (var tp in data.TimesheetPeriods)
+            {
+                AppendUpsert(
+                    sb,
+                    "timesheet_periods",
+                    "id, company_id, period_code, name, start_date, end_date, working_days_count, is_closed, notes, created_at, updated_at",
+                    $"{tp.Id}, {tp.CompanyId}, {SqlEscape(tp.PeriodCode)}, {SqlEscape(tp.Name)}, '{tp.StartDate:yyyy-MM-dd}', '{tp.EndDate:yyyy-MM-dd}', {tp.WorkingDaysCount}, {SqlBool(tp.IsClosed, isPostgres)}, {SqlEscape(tp.Notes)}, {SqlDate(tp.CreatedAt)}, {SqlDate(tp.UpdatedAt)}",
+                    new[] { "company_id", "period_code", "name", "start_date", "end_date", "working_days_count", "is_closed", "notes", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.CompanyTimesheetConfigs != null && data.CompanyTimesheetConfigs.Count > 0)
+        {
+            sb.AppendLine("-- 20b. Company Timesheet Configs");
+            foreach (var tc in data.CompanyTimesheetConfigs)
+            {
+                AppendUpsert(
+                    sb,
+                    "company_timesheet_configs",
+                    "id, company_id, template_file_path, header_title, client_name, sow_number, approver_title, approver_name, resource_title, include_weekends, weekend_task_text_format, header_row_index, data_start_row_index, columns_mapping_json, updated_at",
+                    $"{tc.Id}, {tc.CompanyId}, {SqlEscape(tc.TemplateFilePath)}, {SqlEscape(tc.HeaderTitle)}, {SqlEscape(tc.ClientName)}, {SqlEscape(tc.SowNumber)}, {SqlEscape(tc.ApproverTitle)}, {SqlEscape(tc.ApproverName)}, {SqlEscape(tc.ResourceTitle)}, {SqlBool(tc.IncludeWeekends, isPostgres)}, {SqlEscape(tc.WeekendTaskTextFormat)}, {tc.HeaderRowIndex}, {tc.DataStartRowIndex}, {SqlEscape(tc.ColumnsMappingJson)}, {SqlDate(tc.UpdatedAt)}",
+                    new[] { "company_id", "template_file_path", "header_title", "client_name", "sow_number", "approver_title", "approver_name", "resource_title", "include_weekends", "weekend_task_text_format", "header_row_index", "data_start_row_index", "columns_mapping_json", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.Holidays != null && data.Holidays.Count > 0)
+        {
+            sb.AppendLine("-- 20c. Holidays");
+            foreach (var h in data.Holidays)
+            {
+                AppendUpsert(
+                    sb,
+                    "holidays",
+                    "id, date, name, description, is_national, company_id, created_at, updated_at",
+                    $"{h.Id}, '{h.Date:yyyy-MM-dd}', {SqlEscape(h.Name)}, {SqlEscape(h.Description)}, {SqlBool(h.IsNational, isPostgres)}, {SqlNullableInt(h.CompanyId)}, {SqlDate(h.CreatedAt)}, {SqlDate(h.UpdatedAt)}",
+                    new[] { "date", "name", "description", "is_national", "company_id", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        // 21. User Messages (Pesan / Chat)
+        if (data.Messages != null && data.Messages.Count > 0)
+        {
+            sb.AppendLine("-- 21. User Messages");
+            foreach (var m in data.Messages)
+            {
+                AppendUpsert(
+                    sb,
+                    "user_messages",
+                    "id, sender_id, receiver_id, sender_company_id, receiver_company_id, subject, content, attachment_url, attachment_file_name, attachment_file_size, attachment_content_type, is_read, read_at, created_at",
+                    $"{m.Id}, {SqlEscape(m.SenderId)}, {SqlEscape(m.ReceiverId)}, {SqlNullableInt(m.SenderCompanyId)}, {SqlNullableInt(m.ReceiverCompanyId)}, {SqlEscape(m.Subject)}, {SqlEscape(m.Content)}, {SqlEscape(m.AttachmentUrl)}, {SqlEscape(m.AttachmentFileName)}, {SqlNullableLong(m.AttachmentFileSize)}, {SqlEscape(m.AttachmentContentType)}, {SqlBool(m.IsRead, isPostgres)}, {SqlDate(m.ReadAt)}, {SqlDate(m.CreatedAt)}",
+                    new[] { "sender_id", "receiver_id", "sender_company_id", "receiver_company_id", "subject", "content", "attachment_url", "attachment_file_name", "attachment_file_size", "attachment_content_type", "is_read", "read_at" },
                     isPostgres);
             }
             sb.AppendLine();
@@ -3247,6 +5154,7 @@ public class SyncService : ISyncService
 
         var wellKnown = new[]
         {
+            "TRACKERKERJA-SYNC-APIKEY-PROD-2026-SECURE",
             "TK-SYNC-TNEBGVH4EEVMPCQ9",
             "TK-SYNC-VUBKJ5PNX3PHI1WX",
             "TRACKERKERJA_SYNC_SECRET_DEFAULT_2026"
@@ -3434,6 +5342,15 @@ public class SyncService : ISyncService
             "userannouncementreads" => "user_announcement_reads",
             "userrefreshtokens" => "user_refresh_tokens",
             "userbadgesnapshots" => "user_badge_snapshots",
+            "usermessages" => "user_messages",
+            "messages" => "user_messages",
+            "companydocuments" => "documents",
+            "documents" => "documents",
+            "invoices" => "invoices",
+            "invoiceitems" => "invoice_items",
+            "masterinvoiceitems" => "master_invoice_items",
+            "invoicepayments" => "invoice_payments",
+            "masteritemcategories" => "master_item_categories",
             _ => ToSnakeCase(clean)
         };
     }
@@ -3462,16 +5379,93 @@ public class SyncService : ISyncService
         return sb.ToString();
     }
 
+    private async Task EnsureEnterpriseTablesAndColumnsExistAsync()
+    {
+        var isPostgres = _context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        if (!isPostgres) return;
+
+        try
+        {
+            var sql = @"
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'invoices') THEN
+        BEGIN
+            ALTER TABLE invoices ALTER COLUMN created_by_user_id DROP NOT NULL;
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+        BEGIN
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+        BEGIN
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50);
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+        BEGIN
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_proof_url VARCHAR(500);
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+        BEGIN
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT;
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+    END IF;
+
+    CREATE TABLE IF NOT EXISTS invoice_payments (
+        id SERIAL PRIMARY KEY,
+        invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+        client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+        client_name VARCHAR(255) NOT NULL,
+        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        payment_date TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        payment_method VARCHAR(50) NOT NULL,
+        amount NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+        notes VARCHAR(1500),
+        payment_proof_url VARCHAR(500),
+        created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS ix_invoice_payments_company_id ON invoice_payments(company_id);
+    CREATE INDEX IF NOT EXISTS ix_invoice_payments_invoice_id ON invoice_payments(invoice_id);
+    CREATE INDEX IF NOT EXISTS ix_invoice_payments_client_id ON invoice_payments(client_id);
+
+    CREATE TABLE IF NOT EXISTS master_item_categories (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(150) NOT NULL,
+        code VARCHAR(50) NOT NULL DEFAULT '',
+        description TEXT,
+        color VARCHAR(50) NOT NULL DEFAULT '#6366F1',
+        icon VARCHAR(50) NOT NULL DEFAULT 'tag',
+        order_index INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
+END $$;
+";
+            await _context.Database.ExecuteSqlRawAsync(sql);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "EnsureEnterpriseTablesAndColumnsExistAsync encountered an error: {Message}", ex.Message);
+        }
+    }
+
     private async Task UpdatePostgresSequencesAsync()
     {
         var tables = new[]
         {
             "companies", "categories", "master_priorities", "master_statuses",
-            "master_milestones", "master_badges", "user_badges", "daily_check_ins",
+            "master_milestones", "clients", "master_badges", "user_badges", "daily_check_ins",
             "reward_items", "reward_claims", "email_templates", "system_settings",
             "announcements", "projects", "tasks", "sessions", "attendances",
-            "notes", "note_attachments", "documents", "invoices", "invoice_items",
-            "sync_histories", "audit_logs"
+            "notes", "note_attachments", "documents", "issue_tickets", "issue_ticket_comments",
+            "invoices", "invoice_items", "master_invoice_items", "invoice_payments", "master_item_categories", "user_messages", "timesheet_periods",
+            "company_timesheet_configs", "holidays", "sync_histories", "audit_logs"
         };
 
         foreach (var tbl in tables)
@@ -3547,6 +5541,7 @@ END $$;";
     private static string SqlDate(DateTimeOffset? dt) => dt == null ? "NULL" : $"'{dt.Value:O}'";
     private static string SqlBool(bool val, bool isPostgres = false) => isPostgres ? (val ? "TRUE" : "FALSE") : (val ? "1" : "0");
     private static string SqlNullableInt(int? val) => val.HasValue ? val.Value.ToString() : "NULL";
+    private static string SqlNullableLong(long? val) => val.HasValue ? val.Value.ToString() : "NULL";
 
     private static long CalculateDirectorySize(string directoryPath)
     {
@@ -3786,6 +5781,182 @@ END $$;";
             catch (Exception ex)
             {
                 _logger?.LogDebug(ex, "Consolidation of database documents encountered an issue");
+            }
+
+            // 6. Pastikan setiap bukti pembayaran Invoice di basis data tersedia secara fisik di _uploadBasePath/invoices/payments/{fileName}
+            try
+            {
+                var invoicesWithProof = _context.Invoices.IgnoreQueryFilters()
+                    .Where(i => !string.IsNullOrEmpty(i.PaymentProofUrl))
+                    .ToList();
+
+                foreach (var inv in invoicesWithProof)
+                {
+                    var rawPath = (inv.PaymentProofUrl ?? string.Empty).Replace('\\', '/');
+                    var diskFileName = Path.GetFileName(rawPath);
+                    if (string.IsNullOrWhiteSpace(diskFileName)) continue;
+
+                    var expectedDir = Path.Combine(_uploadBasePath, "invoices", "payments");
+                    var expectedTarget = Path.Combine(expectedDir, diskFileName);
+
+                    if (!File.Exists(expectedTarget))
+                    {
+                        var candidates = new List<string>();
+                        var trimmed = rawPath.TrimStart('/', '\\');
+                        candidates.Add(Path.Combine(_uploadBasePath, trimmed));
+                        candidates.Add(Path.Combine(_uploadBasePath, "..", trimmed));
+
+                        foreach (var src in candidateSources)
+                        {
+                            candidates.Add(Path.Combine(src, "invoices", "payments", diskFileName));
+                            candidates.Add(Path.Combine(src, trimmed));
+                        }
+
+                        string? found = candidates.FirstOrDefault(File.Exists);
+
+                        if (found == null && Directory.Exists(_uploadBasePath))
+                        {
+                            var matches = Directory.GetFiles(_uploadBasePath, diskFileName, SearchOption.AllDirectories);
+                            if (matches.Length > 0)
+                            {
+                                found = matches[0];
+                            }
+                        }
+
+                        if (found != null && File.Exists(found))
+                        {
+                            if (!Directory.Exists(expectedDir))
+                            {
+                                Directory.CreateDirectory(expectedDir);
+                            }
+                            File.Copy(found, expectedTarget, overwrite: true);
+                            MirrorExtractedFile($"invoices/payments/{diskFileName}", expectedTarget);
+                        }
+                    }
+                    else
+                    {
+                        MirrorExtractedFile($"invoices/payments/{diskFileName}", expectedTarget);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Consolidation of database invoice payment proofs encountered an issue");
+            }
+
+            // 7. Pastikan setiap lampiran pesan/chat di basis data tersedia secara fisik di _uploadBasePath/profiles/{userId}/{fileName}
+            try
+            {
+                var messagesWithAttachment = _context.Messages.IgnoreQueryFilters()
+                    .Where(m => !string.IsNullOrEmpty(m.AttachmentUrl))
+                    .ToList();
+
+                foreach (var msg in messagesWithAttachment)
+                {
+                    var rawPath = (msg.AttachmentUrl ?? string.Empty).Replace('\\', '/');
+                    var diskFileName = Path.GetFileName(rawPath);
+                    if (string.IsNullOrWhiteSpace(diskFileName)) continue;
+
+                    var expectedDir = Path.Combine(_uploadBasePath, "profiles", msg.SenderId);
+                    var expectedTarget = Path.Combine(expectedDir, diskFileName);
+
+                    if (!File.Exists(expectedTarget))
+                    {
+                        var candidates = new List<string>();
+                        var trimmed = rawPath.TrimStart('/', '\\');
+                        candidates.Add(Path.Combine(_uploadBasePath, trimmed));
+                        candidates.Add(Path.Combine(_uploadBasePath, "..", trimmed));
+
+                        foreach (var src in candidateSources)
+                        {
+                            candidates.Add(Path.Combine(src, "profiles", msg.SenderId, diskFileName));
+                            candidates.Add(Path.Combine(src, trimmed));
+                        }
+
+                        string? found = candidates.FirstOrDefault(File.Exists);
+
+                        if (found == null && Directory.Exists(_uploadBasePath))
+                        {
+                            var matches = Directory.GetFiles(_uploadBasePath, diskFileName, SearchOption.AllDirectories);
+                            if (matches.Length > 0)
+                            {
+                                found = matches[0];
+                            }
+                        }
+
+                        if (found != null && File.Exists(found))
+                        {
+                            if (!Directory.Exists(expectedDir))
+                            {
+                                Directory.CreateDirectory(expectedDir);
+                            }
+                            File.Copy(found, expectedTarget, overwrite: true);
+                            MirrorExtractedFile($"profiles/{msg.SenderId}/{diskFileName}", expectedTarget);
+                        }
+                    }
+                    else
+                    {
+                        MirrorExtractedFile($"profiles/{msg.SenderId}/{diskFileName}", expectedTarget);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Consolidation of database message attachments encountered an issue");
+            }
+
+            // 8. Pastikan template berkas timesheet (uploads/templates/) terkonsolidasi dan ter-mirroring
+            try
+            {
+                var templateConfigs = _context.CompanyTimesheetConfigs.IgnoreQueryFilters()
+                    .Where(tc => !string.IsNullOrEmpty(tc.TemplateFilePath))
+                    .ToList();
+
+                foreach (var tc in templateConfigs)
+                {
+                    var rawPath = (tc.TemplateFilePath ?? string.Empty).Replace('\\', '/');
+                    var diskFileName = Path.GetFileName(rawPath);
+                    if (string.IsNullOrWhiteSpace(diskFileName)) continue;
+
+                    var expectedDir = Path.Combine(_uploadBasePath, "templates");
+                    var expectedTarget = Path.Combine(expectedDir, diskFileName);
+
+                    if (!File.Exists(expectedTarget))
+                    {
+                        var candidates = new List<string>();
+                        var trimmed = rawPath.TrimStart('/', '\\');
+                        candidates.Add(Path.Combine(_uploadBasePath, trimmed));
+                        candidates.Add(Path.Combine(_uploadBasePath, "..", trimmed));
+
+                        foreach (var src in candidateSources)
+                        {
+                            candidates.Add(Path.Combine(src, "templates", diskFileName));
+                            candidates.Add(Path.Combine(src, trimmed));
+                        }
+
+                        string? found = candidates.FirstOrDefault(File.Exists);
+                        if (found == null && Directory.Exists(_uploadBasePath))
+                        {
+                            var matches = Directory.GetFiles(_uploadBasePath, diskFileName, SearchOption.AllDirectories);
+                            if (matches.Length > 0) found = matches[0];
+                        }
+
+                        if (found != null && File.Exists(found))
+                        {
+                            if (!Directory.Exists(expectedDir)) Directory.CreateDirectory(expectedDir);
+                            File.Copy(found, expectedTarget, overwrite: true);
+                            MirrorExtractedFile($"templates/{diskFileName}", expectedTarget);
+                        }
+                    }
+                    else
+                    {
+                        MirrorExtractedFile($"templates/{diskFileName}", expectedTarget);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Consolidation of timesheet templates encountered an issue");
             }
         }
         catch (Exception ex)

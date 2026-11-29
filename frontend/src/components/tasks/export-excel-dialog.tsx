@@ -17,6 +17,8 @@ import {
   FileText,
   Clock,
   Sparkles,
+  Building2,
+  ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import {
@@ -27,6 +29,7 @@ import {
   DialogBody,
 } from "@/components/tailgrids/core/dialog";
 import { toast } from "sonner";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 interface ExportTasksDialogProps {
   open: boolean;
@@ -34,16 +37,23 @@ interface ExportTasksDialogProps {
 }
 
 export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps) {
+  const { isAdmin: hookIsAdmin, isProjectManager: hookIsPm } = useCurrentUser();
   const [format, setFormat] = useState<"standard" | "arms">("standard");
-  const [datePreset, setDatePreset] = useState<"all" | "7d" | "thisMonth" | "30d" | "custom">("all");
+  const [datePreset, setDatePreset] = useState<"all" | "thisMonth" | "30d" | "7d" | "today" | "daily" | "custom">("all");
+  const [dailyDate, setDailyDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [customStartDate, setCustomStartDate] = useState<string>("");
   const [customEndDate, setCustomEndDate] = useState<string>("");
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
   const [selectedProjectId, setSelectedProjectId] = useState<string>("all");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
   const [scope, setScope] = useState<"all" | "mine">("all");
   const [isExporting, setIsExporting] = useState(false);
 
-  // 1. Fetch User Profile to check Admin RBAC
+  const handleSelectFormat = (selectedFormat: "standard" | "arms") => {
+    setFormat(selectedFormat);
+  };
+
+  // 1. Fetch User Profile to check Admin and PM RBAC
   const { data: userProfile } = useQuery<any>({
     queryKey: ["currentUserProfileForExport"],
     queryFn: async () => {
@@ -54,15 +64,38 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
   });
 
   const isAdmin =
-    userProfile?.roles?.includes("Administrator") ||
+    hookIsAdmin ||
+    userProfile?.isAdmin ||
+    userProfile?.isSuperAdmin ||
+    userProfile?.roles?.some((r: string) => ["Administrator", "Admin", "SuperAdmin"].includes(r)) ||
     userProfile?.jobTitle?.toLowerCase().includes("admin") ||
     false;
 
-  // 2. Fetch Projects for Dropdown Filter
-  const { data: projects = [] } = useQuery<any[]>({
-    queryKey: ["projectsListForExport"],
+  const isProjectManager =
+    !isAdmin &&
+    (hookIsPm ||
+     userProfile?.isProjectManager ||
+     userProfile?.roles?.some((r: string) => ["Project Manager", "ProjectManager", "PM"].includes(r)) ||
+     userProfile?.jobTitle?.toLowerCase().includes("project manager") ||
+     userProfile?.jobTitle?.toLowerCase() === "pm" ||
+     false);
+
+  // 2. Fetch Companies for Admin Dropdown Filter
+  const { data: companies = [] } = useQuery<any[]>({
+    queryKey: ["companiesListForExport"],
     queryFn: async () => {
-      const res = await apiClient.get("/projects");
+      const res = await apiClient.get("/companies");
+      return res.data.data || [];
+    },
+    enabled: open && isAdmin,
+  });
+
+  // 3. Fetch Projects for Dropdown Filter
+  const { data: projects = [] } = useQuery<any[]>({
+    queryKey: ["projectsListForExport", selectedCompanyId],
+    queryFn: async () => {
+      const qs = isAdmin && selectedCompanyId !== "all" ? `?companyId=${selectedCompanyId}` : "";
+      const res = await apiClient.get(`/projects${qs}`);
       return res.data.data || [];
     },
     enabled: open,
@@ -74,8 +107,12 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
 
       const params: Record<string, string> = {
         format,
-        scope: isAdmin ? scope : "mine",
+        scope: isAdmin || isProjectManager ? scope : "mine",
       };
+
+      if (isAdmin && selectedCompanyId !== "all") {
+        params.companyId = selectedCompanyId;
+      }
 
       if (selectedProjectId !== "all") {
         params.projectId = selectedProjectId;
@@ -87,7 +124,15 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
 
       // Compute date boundaries based on preset
       const now = new Date();
-      if (datePreset === "7d") {
+      if (datePreset === "daily") {
+        const selected = dailyDate || now.toISOString().slice(0, 10);
+        params.startDate = `${selected}T00:00:00.000Z`;
+        params.endDate = `${selected}T23:59:59.999Z`;
+      } else if (datePreset === "today") {
+        const todayStr = now.toISOString().slice(0, 10);
+        params.startDate = `${todayStr}T00:00:00.000Z`;
+        params.endDate = `${todayStr}T23:59:59.999Z`;
+      } else if (datePreset === "7d") {
         const start = new Date();
         start.setDate(now.getDate() - 7);
         params.startDate = start.toISOString();
@@ -112,6 +157,7 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
           params.endDate = end.toISOString();
         }
       }
+      // Notice: when datePreset === "all", no startDate or endDate is sent, exporting all tasks across all dates!
 
       toast.loading("Mempersiapkan dokumen spreadsheet...", { id: "exportTaskExcel" });
 
@@ -124,9 +170,16 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       });
 
+      const exportDateStr =
+        datePreset === "daily"
+          ? dailyDate
+          : datePreset === "today"
+          ? now.toISOString().slice(0, 10)
+          : customStartDate || now.toISOString().slice(0, 10);
+
       let fileName =
         format === "arms"
-          ? `Laporan_ARMS_Enterprise_${Date.now()}.xlsx`
+          ? `task_tracker_company_export_Start_${exportDateStr}.xlsx`
           : `Laporan_Tugas_${Date.now()}.xlsx`;
 
       const contentDisposition = res.headers["content-disposition"];
@@ -149,7 +202,19 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
       toast.success("Berkas Excel berhasil diunduh!", { id: "exportTaskExcel" });
       onOpenChange(false);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Gagal mengunduh berkas laporan Excel", {
+      let errMsg = "Gagal mengunduh berkas laporan Excel";
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.message) errMsg = parsed.message;
+        } catch {
+          // ignore
+        }
+      } else if (err?.response?.data?.message) {
+        errMsg = err.response.data.message;
+      }
+      toast.error(errMsg, {
         id: "exportTaskExcel",
       });
     } finally {
@@ -184,7 +249,7 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
             </label>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div
-                onClick={() => setFormat("standard")}
+                onClick={() => handleSelectFormat("standard")}
                 className={`cursor-pointer rounded-xl border p-3.5 transition ${
                   format === "standard"
                     ? "border-indigo-600 bg-indigo-50/30 ring-2 ring-indigo-500 dark:border-indigo-500 dark:bg-indigo-950/20"
@@ -195,20 +260,20 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
                   <div className="flex items-center gap-2">
                     <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                     <span className="text-xs font-bold text-gray-900 dark:text-white">
-                      Format Standar (9 Kolom)
+                      Format Standar (26 Kolom)
                     </span>
                   </div>
                   <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                    Operasional
+                    Siap Impor
                   </span>
                 </div>
                 <p className="mt-2 text-[11px] text-gray-500 line-clamp-2">
-                  Tabel ringkas: No, Proyek, Judul, Prioritas, Status, Progres %, PIC, Tenggat, dan Kendala/Solusi.
+                  Format template standar aplikasi: 26 kolom lengkap dengan kode task, PIC email, dan kendala/solusi yang dapat langsung diimpor kembali.
                 </p>
               </div>
 
               <div
-                onClick={() => setFormat("arms")}
+                onClick={() => handleSelectFormat("arms")}
                 className={`cursor-pointer rounded-xl border p-3.5 transition ${
                   format === "arms"
                     ? "border-blue-600 bg-blue-50/30 ring-2 ring-blue-500 dark:border-blue-500 dark:bg-blue-950/20"
@@ -219,32 +284,75 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
                   <div className="flex items-center gap-2">
                     <Briefcase className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                     <span className="text-xs font-bold text-gray-900 dark:text-white">
-                      ARMS Enterprise (21 Kolom)
+                      ARMS Enterprise (23 Kolom)
                     </span>
                   </div>
                   <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                    SDLC + Summary
+                    Template Resmi
                   </span>
                 </div>
                 <p className="mt-2 text-[11px] text-gray-500 line-clamp-2">
-                  Laporan resmi SDLC Waterfall, pemetaan milestone, durasi jam kerja, dan sheet Ringkasan Eksekutif.
+                  Format ARMS resmi: Sheet Template (23 kolom) + Sheet Lookup, validasi dropdown, dan kompatibel penuh untuk diimpor kembali.
                 </p>
               </div>
             </div>
           </div>
 
+          {/* Company Filter (Admin Only) */}
+          {isAdmin && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="text-xs font-bold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+                  <Building2 className="h-3.5 w-3.5 text-indigo-500" />
+                  Filter Entitas Perusahaan:
+                </label>
+                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                  Full Akses Administrator
+                </span>
+              </div>
+              <select
+                value={selectedCompanyId}
+                onChange={(e) => {
+                  setSelectedCompanyId(e.target.value);
+                  setSelectedProjectId("all");
+                }}
+                className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 outline-none focus:border-indigo-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              >
+                <option value="all">Semua Perusahaan (Akses Penuh Seluruh Entitas)</option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} {c.code ? `(${c.code})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {isProjectManager && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-2.5 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200 flex items-center gap-2">
+              <Briefcase className="h-4 w-4 text-blue-600 shrink-0" />
+              <span>
+                <strong>Hak Akses Project Manager:</strong> Ekspor dibatasi khusus untuk proyek dan perusahaan Anda sendiri ({userProfile?.companyName || "Perusahaan Terkait"}).
+              </span>
+            </div>
+          )}
+
           {/* 2. Date Range Filter & Presets */}
           <div>
-            <label className="mb-2 block text-xs font-bold text-gray-700 dark:text-gray-300">
-              Rentang Tanggal (Berdasarkan Tenggat/Mulai):
-            </label>
+            <div className="mb-2 flex items-center justify-between">
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300">
+                Rentang Tanggal (Berdasarkan Tenggat/Mulai):
+              </label>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {[
                 { id: "all", label: "Semua Waktu" },
-                { id: "7d", label: "7 Hari Terakhir" },
                 { id: "thisMonth", label: "Bulan Ini" },
                 { id: "30d", label: "30 Hari Terakhir" },
-                { id: "custom", label: "Kustom" },
+                { id: "7d", label: "7 Hari Terakhir" },
+                { id: "today", label: "Hari Ini" },
+                { id: "daily", label: "Harian (Pilih Tanggal)" },
+                { id: "custom", label: "Rentang Kustom" },
               ].map((p) => (
                 <button
                   key={p.id}
@@ -260,6 +368,37 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
                 </button>
               ))}
             </div>
+
+            {datePreset === "daily" && (
+              <div className="mt-2.5 rounded-lg border border-blue-200 bg-blue-50/50 p-3 dark:border-blue-900/50 dark:bg-blue-950/20">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="text-xs font-semibold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    Pilih Tanggal Periode Harian:
+                  </span>
+                  <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono">
+                    task_tracker_company_export_Start_{dailyDate}.xlsx
+                  </span>
+                </div>
+                <input
+                  type="date"
+                  value={dailyDate}
+                  onChange={(e) => setDailyDate(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 outline-none focus:border-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                />
+                <p className="mt-1 text-[11px] text-blue-700/80 dark:text-blue-300/80">
+                  Sesuai spesifikasi ARMS, ekspor dilakukan per periode harian untuk menangkap seluruh aktivitas task pada tanggal tersebut.
+                </p>
+              </div>
+            )}
+
+            {datePreset === "today" && (
+              <div className="mt-2.5 rounded-lg border border-gray-200 bg-gray-50 p-2.5 dark:border-gray-800 dark:bg-gray-900/40">
+                <p className="text-xs text-gray-600 dark:text-gray-400">
+                  Mengekspor data periode hari ini: <span className="font-semibold text-gray-900 dark:text-white">{new Date().toLocaleDateString("id-ID", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}</span>
+                </p>
+              </div>
+            )}
 
             {datePreset === "custom" && (
               <div className="mt-2.5 grid grid-cols-2 gap-2">
@@ -330,7 +469,7 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
             <label className="mb-1.5 block text-xs font-bold text-gray-700 dark:text-gray-300">
               Cakupan Personil (RBAC Scope):
             </label>
-            {isAdmin ? (
+            {isAdmin || isProjectManager ? (
               <div className="flex items-center gap-2">
                 <button
                   type="button"

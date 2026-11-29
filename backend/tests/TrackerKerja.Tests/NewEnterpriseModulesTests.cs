@@ -301,6 +301,290 @@ public class NewEnterpriseModulesTests : IDisposable
         updated.PaidAt.Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task RecordPayment_WithDetailsAndProof_ShouldSetStatusPaidAndPaymentDetails()
+    {
+        var inv = new Invoice
+        {
+            InvoiceNumber = "INV-PAY-001",
+            CompanyId = 1,
+            ClientName = "PT Klien Sejahtera",
+            SubTotal = 5000000,
+            TotalAmount = 5550000,
+            Status = InvoiceStatus.Sent,
+            CreatedByUserId = "usr-pm"
+        };
+        _context.Invoices.Add(inv);
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+
+        var fileContent = "Bukti transfer dummy PNG";
+        var fileBytes = Encoding.UTF8.GetBytes(fileContent);
+        var stream = new MemoryStream(fileBytes);
+        var formFile = new FormFile(stream, 0, fileBytes.Length, "paymentProof", "bukti_transfer.png")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "image/png"
+        };
+
+        var payDate = DateTimeOffset.UtcNow.AddHours(-1);
+        var req = new RecordInvoicePaymentRequest
+        {
+            PaymentDate = payDate,
+            PaymentMethod = "BANK TRANSFER",
+            PaymentNotes = "Transfer via Mandiri Rek 12345 a.n PT Klien Sejahtera"
+        };
+
+        var result = await controller.RecordPayment(inv.Id, req, formFile) as OkObjectResult;
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(200);
+
+        var updated = await _context.Invoices.FindAsync(inv.Id);
+        updated.Should().NotBeNull();
+        updated!.Status.Should().Be(InvoiceStatus.Paid);
+        updated.PaidAt.Should().Be(payDate);
+        updated.PaymentMethod.Should().Be("BANK TRANSFER");
+        updated.PaymentNotes.Should().Be("Transfer via Mandiri Rek 12345 a.n PT Klien Sejahtera");
+        updated.PaymentProofUrl.Should().NotBeNullOrEmpty();
+        updated.PaymentProofUrl.Should().StartWith("/uploads/invoices/payments/");
+    }
+
+    [Fact]
+    public async Task CreatePayment_WithModuleForm_ShouldRecordPaymentAndMarkInvoicePaid()
+    {
+        var inv = new Invoice
+        {
+            InvoiceNumber = "INV-MOD-001",
+            CompanyId = 1,
+            ClientName = "PT Pelanggan Maju",
+            SubTotal = 15000000,
+            TotalAmount = 16650000,
+            Status = InvoiceStatus.Sent,
+            CreatedByUserId = "usr-pm"
+        };
+        _context.Invoices.Add(inv);
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+
+        var payDate = DateTimeOffset.UtcNow;
+        var req = new CreateInvoicePaymentRecordRequest
+        {
+            PaymentDate = payDate,
+            ClientName = "PT Pelanggan Maju",
+            InvoiceId = inv.Id,
+            PaymentMethod = "BANK TRANSFER",
+            Amount = 16650000m,
+            Notes = "Pembayaran lunas via Mandiri Corporate",
+            CompanyId = 1
+        };
+
+        var result = await controller.CreatePayment(req) as OkObjectResult;
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(200);
+
+        // Check payment record in DB
+        var payment = await _context.InvoicePayments.FirstOrDefaultAsync(p => p.InvoiceId == inv.Id);
+        payment.Should().NotBeNull();
+        payment!.Amount.Should().Be(16650000m);
+        payment.PaymentMethod.Should().Be("BANK TRANSFER");
+        payment.ClientName.Should().Be("PT Pelanggan Maju");
+        payment.Notes.Should().Be("Pembayaran lunas via Mandiri Corporate");
+
+        // Check invoice marked as Paid
+        var updatedInv = await _context.Invoices.FindAsync(inv.Id);
+        updatedInv.Should().NotBeNull();
+        updatedInv!.Status.Should().Be(InvoiceStatus.Paid);
+        updatedInv.PaidAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task GetPayments_ShouldReturnPaymentRecordsAndSummary()
+    {
+        _context.InvoicePayments.AddRange(
+            new InvoicePayment { ClientName = "Client Alpha", CompanyId = 1, PaymentMethod = "CASH", Amount = 1000000, PaymentDate = DateTimeOffset.UtcNow },
+            new InvoicePayment { ClientName = "Client Beta", CompanyId = 1, PaymentMethod = "BANK TRANSFER", Amount = 5000000, PaymentDate = DateTimeOffset.UtcNow },
+            new InvoicePayment { ClientName = "Client Gamma", CompanyId = 1, PaymentMethod = "CREDIT", Amount = 2000000, PaymentDate = DateTimeOffset.UtcNow },
+            new InvoicePayment { ClientName = "Client Delta", CompanyId = 1, PaymentMethod = "OTHERS", Amount = 500000, PaymentDate = DateTimeOffset.UtcNow }
+        );
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+        var result = await controller.GetPayments() as OkObjectResult;
+
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(200);
+
+        var dataProp = result.Value!.GetType().GetProperty("data")!.GetValue(result.Value) as System.Collections.IEnumerable;
+        dataProp.Should().NotBeNull();
+
+        var summaryProp = result.Value!.GetType().GetProperty("summary")!.GetValue(result.Value) as PaymentSummaryDto;
+        summaryProp.Should().NotBeNull();
+        summaryProp!.TotalAmount.Should().Be(8500000m);
+        summaryProp.TotalTransactions.Should().Be(4);
+        summaryProp.TotalCash.Should().Be(1000000m);
+        summaryProp.TotalBankTransfer.Should().Be(5000000m);
+        summaryProp.TotalCredit.Should().Be(2000000m);
+        summaryProp.TotalOthers.Should().Be(500000m);
+    }
+
+    [Fact]
+    public async Task DeletePayment_ShouldRemovePaymentAndRevertInvoiceStatus()
+    {
+        var inv = new Invoice
+        {
+            InvoiceNumber = "INV-REV-001",
+            CompanyId = 1,
+            ClientName = "PT Revert Testing",
+            SubTotal = 3000000,
+            TotalAmount = 3330000,
+            Status = InvoiceStatus.Paid,
+            CreatedByUserId = "usr-pm"
+        };
+        _context.Invoices.Add(inv);
+        await _context.SaveChangesAsync();
+
+        var payment = new InvoicePayment
+        {
+            InvoiceId = inv.Id,
+            ClientName = "PT Revert Testing",
+            CompanyId = 1,
+            PaymentMethod = "CASH",
+            Amount = 3330000,
+            PaymentDate = DateTimeOffset.UtcNow
+        };
+        _context.InvoicePayments.Add(payment);
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+        var delResult = await controller.DeletePayment(payment.Id) as OkObjectResult;
+        delResult.Should().NotBeNull();
+
+        var inDb = await _context.InvoicePayments.FindAsync(payment.Id);
+        inDb.Should().BeNull();
+
+        var revertedInv = await _context.Invoices.FindAsync(inv.Id);
+        revertedInv.Should().NotBeNull();
+        revertedInv!.Status.Should().Be(InvoiceStatus.Sent);
+    }
+
+    [Fact]
+    public async Task CreateCompany_WithNewProjectAndMember_ShouldCreateProjectAndAssignCrossCompanyTasks()
+    {
+        var controller = new CompaniesController(_context, _pmTenantService);
+
+        var req = new CreateCompanyRequest(
+            Name: "PT Sinar Mahakarya Sejahtera",
+            Code: "SMS",
+            Description: "Vendor Konstruksi",
+            Address: "Jakarta Selatan",
+            ContactEmail: "finance@sinarmahakarya.co.id",
+            InitialMemberFullName: "Budi Setiawan",
+            InitialMemberEmail: "budi.setiawan@sinarmahakarya.co.id",
+            InitialMemberJobTitle: "Finance Manager",
+            NewProjectName: "Proyek Implementasi ERP SMI",
+            NewProjectDescription: "Ruang lingkup kolaborasi dan penagihan",
+            NewProjectBudget: 75000000m,
+            NewProjectDeadline: DateTimeOffset.UtcNow.AddMonths(2)
+        );
+
+        var result = await controller.CreateCompany(req) as CreatedAtActionResult;
+        result.Should().NotBeNull();
+        result!.StatusCode.Should().Be(201);
+
+        var company = await _context.Companies.FirstOrDefaultAsync(c => c.Name == "PT Sinar Mahakarya Sejahtera");
+        company.Should().NotBeNull();
+
+        var initialUser = await _context.Users.FirstOrDefaultAsync(u => u.Email == "budi.setiawan@sinarmahakarya.co.id");
+        initialUser.Should().NotBeNull();
+        initialUser!.CompanyId.Should().Be(company!.Id);
+
+        var project = await _context.Projects.FirstOrDefaultAsync(p => p.Name == "Proyek Implementasi ERP SMI");
+        project.Should().NotBeNull();
+        project!.ClientName.Should().Be("PT Sinar Mahakarya Sejahtera");
+        project.ProjectManagerId.Should().Be("usr-pm");
+
+        // Verifikasi bahwa user pembuat (Perusahaan 1) dan user penerima (Perusahaan Baru) berada dalam 1 proyek
+        var projectTasks = await _context.Tasks.Where(t => t.ProjectId == project.Id).ToListAsync();
+        projectTasks.Should().HaveCount(2);
+
+        var creatorTask = projectTasks.FirstOrDefault(t => t.AssignedToUserId == "usr-pm");
+        creatorTask.Should().NotBeNull();
+
+        var recipientTask = projectTasks.FirstOrDefault(t => t.AssignedToUserId == initialUser.Id);
+        recipientTask.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CreateInvoice_ShouldInsertInvoiceTaskIntoCalendarForCreator_AndSyncOnPaid()
+    {
+        var invController = new InvoicesController(_context, _pmTenantService, _env);
+        var calController = new CalendarController(_context, _pmTenantService);
+
+        var issueDate = DateTimeOffset.UtcNow.Date;
+        var dueDate = DateTimeOffset.UtcNow.Date.AddDays(14);
+
+        var req = new CreateInvoiceRequest(
+            InvoiceNumber: "INV-CAL-001",
+            CompanyId: 1,
+            ProjectId: 101,
+            ClientName: "PT Klien Mitra Mandiri",
+            ClientEmail: "billing@klienmitra.co.id",
+            ClientAddress: "Jl. Sudirman Kav 10",
+            IssueDate: issueDate,
+            DueDate: dueDate,
+            TaxRatePercent: 11,
+            DiscountAmount: 0,
+            Notes: "Jatuh tempo 14 hari",
+            Items: new List<CreateInvoiceItemRequest>
+            {
+                new("Layanan Integrasi Billing", 1, 20000000m)
+            }
+        );
+
+        var createRes = await invController.CreateInvoice(req) as OkObjectResult;
+        createRes.Should().NotBeNull();
+
+        var invoice = await _context.Invoices.FirstOrDefaultAsync(i => i.InvoiceNumber == "INV-CAL-001");
+        invoice.Should().NotBeNull();
+
+        // Verifikasi bahwa task jadwal invoice otomatis terbuat untuk user pembuat invoice
+        var calTask = await _context.Tasks.FirstOrDefaultAsync(t => t.Tags != null && t.Tags.Contains($"INV_ID_{invoice!.Id}"));
+        calTask.Should().NotBeNull();
+        calTask!.AssignedToUserId.Should().Be("usr-pm");
+        calTask.StartDate.Should().Be(issueDate);
+        calTask.DueDate.Should().Be(dueDate);
+        calTask.Status.Should().Be(TrackerKerja.Domain.Enums.TaskStatus.Todo);
+
+        // Verifikasi bahwa event muncul di CalendarController untuk user pembuat invoice
+        var calResult = await calController.GetEvents(
+            start: issueDate.AddDays(-1),
+            end: dueDate.AddDays(1),
+            filter: "mine"
+        ) as OkObjectResult;
+
+        calResult.Should().NotBeNull();
+        var calData = calResult!.Value;
+        var eventsList = calData!.GetType().GetProperty("data")!.GetValue(calData) as List<CalendarEventDto>;
+        eventsList.Should().NotBeNull();
+        eventsList!.Any(e => e.Title.Contains("INV-CAL-001")).Should().BeTrue();
+
+        // Verifikasi ketika invoice dibayar (Lunas), status task otomatis berubah menjadi Done (100%)
+        var payReq = new RecordInvoicePaymentRequest
+        {
+            PaymentDate = DateTimeOffset.UtcNow,
+            PaymentMethod = "BANK TRANSFER",
+            PaymentNotes = "Lunas via Mandiri"
+        };
+
+        await invController.RecordPayment(invoice!.Id, payReq, null);
+
+        var updatedCalTask = await _context.Tasks.FindAsync(calTask.Id);
+        updatedCalTask!.Status.Should().Be(TrackerKerja.Domain.Enums.TaskStatus.Done);
+        updatedCalTask.Progress.Should().Be(100);
+    }
+
     // ==========================================
     // 3. DOCUMENT MANAGEMENT SYSTEM (DMS) TESTS
     // ==========================================
@@ -666,6 +950,189 @@ public class NewEnterpriseModulesTests : IDisposable
         updatedUser!.IsActive.Should().BeTrue();
         updatedUser.ResignedAt.Should().BeNull();
         updatedUser.ResignationReason.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task InvoicesItemsAndPayments_NonPmOrNonAdminRole_ShouldReturn403Forbidden_WhilePmAndAdminSucceed()
+    {
+        var staffUser = new AppUser
+        {
+            Id = "usr-staff-inv-test",
+            FullName = "Staff Biasa",
+            Email = "staff.inv@wahanainsurance.com",
+            JobTitle = "Staff Operasional",
+            CompanyId = 1,
+            IsApproved = true,
+            IsActive = true
+        };
+        _context.Users.Add(staffUser);
+        await _context.SaveChangesAsync();
+
+        var staffTenant = new FakeTenantService(1, "WCH", staffUser.Id, isAdmin: false, isProjectManager: false);
+        var staffController = new InvoicesController(_context, staffTenant, _env);
+
+        (await staffController.GetInvoices() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetSummary() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetClientOptions() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetInvoiceById(1) as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetInvoiceItems() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetItemOptions() as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetInvoiceItemById(1) as ObjectResult)!.StatusCode.Should().Be(403);
+        (await staffController.GetPayments() as ObjectResult)!.StatusCode.Should().Be(403);
+
+        var pmController = new InvoicesController(_context, _pmTenantService, _env);
+        (await pmController.GetInvoices() as OkObjectResult)!.StatusCode.Should().Be(200);
+        (await pmController.GetInvoiceItems() as OkObjectResult)!.StatusCode.Should().Be(200);
+        (await pmController.GetPayments() as OkObjectResult)!.StatusCode.Should().Be(200);
+
+        var adminController = new InvoicesController(_context, _adminTenantService, _env);
+        (await adminController.GetInvoices() as OkObjectResult)!.StatusCode.Should().Be(200);
+        (await adminController.GetInvoiceItems() as OkObjectResult)!.StatusCode.Should().Be(200);
+        (await adminController.GetPayments() as OkObjectResult)!.StatusCode.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task PartialPayment_WhenAmountLessThanTotal_ShouldSucceedAndRecordShortfallInSummary()
+    {
+        var inv = new Invoice
+        {
+            InvoiceNumber = "INV-SHORT-001",
+            CompanyId = 1,
+            ClientName = "PT Cicil Amanah",
+            SubTotal = 10000000m,
+            TotalAmount = 10000000m,
+            Status = InvoiceStatus.Sent,
+            CreatedByUserId = "usr-pm"
+        };
+        _context.Invoices.Add(inv);
+        await _context.SaveChangesAsync();
+
+        var controller = new InvoicesController(_context, _pmTenantService, _env);
+
+        // 1. Pembayaran pertama kurang dari total tagihan (6 jt dari 10 jt) via RecordPayment
+        var req1 = new RecordInvoicePaymentRequest
+        {
+            PaymentDate = DateTimeOffset.UtcNow,
+            PaymentMethod = "BANK TRANSFER",
+            PaymentNotes = "Termin 1",
+            Amount = 6000000m
+        };
+        var res1 = await controller.RecordPayment(inv.Id, req1) as OkObjectResult;
+        res1.Should().NotBeNull();
+        res1!.StatusCode.Should().Be(200);
+
+        var afterFirst = await _context.Invoices.FindAsync(inv.Id);
+        afterFirst.Should().NotBeNull();
+        afterFirst!.PaidAmount.Should().Be(6000000m);
+        afterFirst.ShortfallAmount.Should().Be(4000000m);
+        afterFirst.Status.Should().Be(InvoiceStatus.Sent);
+
+        // Pastikan summary mencatat paidAmount = 6 jt dan shortfallAmount = 4 jt
+        var sumRes1 = await controller.GetSummary() as OkObjectResult;
+        var sumJson1 = System.Text.Json.JsonSerializer.Serialize(sumRes1!.Value);
+        sumJson1.Should().Contain("\"paidAmount\":6000000");
+        sumJson1.Should().Contain("\"shortfallAmount\":4000000");
+        sumJson1.Should().Contain("\"shortfallCount\":1");
+
+        // 2. Pelunasan sisa 4 jt via CreatePayment
+        var req2 = new CreateInvoicePaymentRecordRequest
+        {
+            PaymentDate = DateTimeOffset.UtcNow,
+            ClientName = "PT Cicil Amanah",
+            InvoiceId = inv.Id,
+            PaymentMethod = "CASH",
+            Amount = 4000000m,
+            Notes = "Pelunasan sisa selisih",
+            CompanyId = 1
+        };
+        var res2 = await controller.CreatePayment(req2) as OkObjectResult;
+        res2.Should().NotBeNull();
+        res2!.StatusCode.Should().Be(200);
+
+        var afterSecond = await _context.Invoices.FindAsync(inv.Id);
+        afterSecond!.PaidAmount.Should().Be(10000000m);
+        afterSecond.ShortfallAmount.Should().Be(0m);
+        afterSecond.Status.Should().Be(InvoiceStatus.Paid);
+
+        var sumRes2 = await controller.GetSummary() as OkObjectResult;
+        var sumJson2 = System.Text.Json.JsonSerializer.Serialize(sumRes2!.Value);
+        sumJson2.Should().Contain("\"paidAmount\":10000000");
+        sumJson2.Should().Contain("\"shortfallAmount\":0");
+        sumJson2.Should().Contain("\"shortfallCount\":0");
+    }
+
+    [Fact]
+    public async Task Documents_ZipUpload_SizeLimit_And_EditDeletePermissions_ShouldFollowRules()
+    {
+        // Configure max upload file size = 1024 bytes on company 1
+        var comp1 = await _context.Companies.FindAsync(1);
+        comp1!.MaxUploadFileSizeBytes = 1024;
+        await _context.SaveChangesAsync();
+
+        var staffController = new DocumentsController(_context, _staffTenantService, _env);
+
+        // 1a. ZIP larger than 1024 bytes -> BadRequest
+        var largeZipBytes = new byte[2048];
+        using var largeStream = new MemoryStream(largeZipBytes);
+        var largeZipFile = new FormFile(largeStream, 0, largeZipBytes.Length, "file", "bundle_besar.zip")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "application/zip"
+        };
+        var oversizedRes = await staffController.UploadDocument(largeZipFile, "Arsip Besar", "Desc", "Umum", 1, null) as BadRequestObjectResult;
+        oversizedRes.Should().NotBeNull();
+        oversizedRes!.StatusCode.Should().Be(400);
+
+        // 1b. ZIP within 1024 bytes uploaded by Staff -> 200 OK
+        var smallZipBytes = new byte[512];
+        using var smallStream = new MemoryStream(smallZipBytes);
+        var smallZipFile = new FormFile(smallStream, 0, smallZipBytes.Length, "file", "arsip_ok.zip")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "application/zip"
+        };
+        var okZipRes = await staffController.UploadDocument(smallZipFile, "Arsip Valid ZIP", "Awal", "Umum", 1, null) as OkObjectResult;
+        okZipRes.Should().NotBeNull();
+        okZipRes!.StatusCode.Should().Be(200);
+
+        var uploadedDoc = await _context.Documents.FirstOrDefaultAsync(d => d.Title == "Arsip Valid ZIP");
+        uploadedDoc.Should().NotBeNull();
+        uploadedDoc!.ContentType.Should().Be("application/zip");
+        uploadedDoc.UploadedByUserId.Should().Be("usr-staff");
+
+        // 2a. Uploader (Staff) CAN edit their own uploaded document
+        var editByUploaderRes = await staffController.UpdateDocumentWithFile(
+            uploadedDoc.Id, null, "Arsip ZIP Diedit Uploader", "Revisi 1", "SOP", null) as OkObjectResult;
+        editByUploaderRes.Should().NotBeNull();
+        editByUploaderRes!.StatusCode.Should().Be(200);
+
+        // 2b. Another Staff (NOT uploader, NOT PM/Admin) CANNOT edit or delete
+        var otherStaffTenant = new FakeTenantService(1, "WCH", "usr-other-staff", false, false);
+        var otherStaffController = new DocumentsController(_context, otherStaffTenant, _env);
+        var editByOtherStaff = await otherStaffController.UpdateDocument(
+            uploadedDoc.Id, new UpdateDocumentRequest("Hack Title", null, "Umum", null)) as ObjectResult;
+        editByOtherStaff!.StatusCode.Should().Be(403);
+        var deleteByOtherStaff = await otherStaffController.DeleteDocument(uploadedDoc.Id) as ObjectResult;
+        deleteByOtherStaff!.StatusCode.Should().Be(403);
+
+        // 2c. Original Staff uploader CANNOT delete (only PM through Admin can delete)
+        var deleteByUploaderStaff = await staffController.DeleteDocument(uploadedDoc.Id) as ObjectResult;
+        deleteByUploaderStaff!.StatusCode.Should().Be(403);
+
+        // 2d. Project Manager CAN edit AND delete
+        var pmController = new DocumentsController(_context, _pmTenantService, _env);
+        var editByPm = await pmController.UpdateDocument(
+            uploadedDoc.Id, new UpdateDocumentRequest("Arsip ZIP Diedit PM", "Final", "Laporan", null)) as OkObjectResult;
+        editByPm.Should().NotBeNull();
+        editByPm!.StatusCode.Should().Be(200);
+
+        var deleteByPm = await pmController.DeleteDocument(uploadedDoc.Id) as OkObjectResult;
+        deleteByPm.Should().NotBeNull();
+        deleteByPm!.StatusCode.Should().Be(200);
+
+        // Restore default limit
+        comp1.MaxUploadFileSizeBytes = 50 * 1024 * 1024;
+        await _context.SaveChangesAsync();
     }
 
     // Helper fake classes

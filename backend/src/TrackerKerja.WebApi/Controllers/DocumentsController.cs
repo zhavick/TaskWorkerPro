@@ -79,6 +79,99 @@ public class DocumentsController : ControllerBase
         return null;
     }
 
+    private async Task<bool> IsUserProjectManagerOrAboveAsync()
+    {
+        if (_tenantService.IsSuperAdmin || _tenantService.IsAdmin || _tenantService.IsProjectManager)
+        {
+            return true;
+        }
+
+        var userId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(userId))
+        {
+            return false;
+        }
+
+        var hasRole = await _context.UserRoles
+            .AsNoTracking()
+            .AnyAsync(ur => ur.UserId == userId && (
+                ur.RoleId == "r-admin" ||
+                ur.RoleId == "r-superadmin" ||
+                ur.RoleId == "r-pm" ||
+                ur.RoleId == "r-project-manager" ||
+                _context.Roles.Any(r => r.Id == ur.RoleId && (
+                    r.Name == "Administrator" ||
+                    r.Name == "Admin" ||
+                    r.Name == "SuperAdmin" ||
+                    r.Name == "Project Manager" ||
+                    r.Name == "ProjectManager" ||
+                    r.Name == "PM"))));
+
+        if (hasRole) return true;
+
+        var dbUser = await _context.Users.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        if (dbUser == null) return false;
+
+        return dbUser.Id == "usr-superadmin" ||
+               (dbUser.Email != null && (
+                   dbUser.Email.Equals("admin@trackerkerja.local", StringComparison.OrdinalIgnoreCase) ||
+                   dbUser.Email.Equals("admin@trackerkerja.com", StringComparison.OrdinalIgnoreCase))) ||
+               dbUser.JobTitle.Contains("Admin", StringComparison.OrdinalIgnoreCase) ||
+               dbUser.JobTitle.Contains("Project Manager", StringComparison.OrdinalIgnoreCase) ||
+               dbUser.JobTitle.Equals("PM", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<IActionResult?> ValidateFileSizeAndQuotaAsync(Company company, long fileSize, long replacedFileSize = 0)
+    {
+        if (company.MaxUploadFileSizeBytes > 0 && fileSize > company.MaxUploadFileSizeBytes)
+        {
+            var maxFileMb = Math.Round((double)company.MaxUploadFileSizeBytes / (1024 * 1024), 1);
+            var actualMb = Math.Round((double)fileSize / (1024 * 1024), 2);
+            return BadRequest(new
+            {
+                success = false,
+                message = $"Ukuran berkas ({actualMb} MB) melebihi batas maksimum per berkas ({maxFileMb} MB) yang diizinkan untuk perusahaan '{company.Name}'."
+            });
+        }
+
+        if (company.MaxStorageSizeBytes > 0)
+        {
+            var currentDocStorage = await _context.Documents.Where(d => d.CompanyId == company.Id).SumAsync(d => (long)d.FileSize);
+            var currentNoteStorage = await _context.Notes.Where(n => n.CompanyId == company.Id).SelectMany(n => n.Attachments).SumAsync(na => (long)na.FileSize);
+            if (currentDocStorage + currentNoteStorage - replacedFileSize + fileSize > company.MaxStorageSizeBytes)
+            {
+                var maxStorageMb = Math.Round((double)company.MaxStorageSizeBytes / (1024 * 1024), 1);
+                return BadRequest(new
+                {
+                    success = false,
+                    message = $"Kapasitas penyimpanan perusahaan '{company.Name}' telah mencapai batas kuota ({maxStorageMb} MB). Silakan hubungi Administrator untuk memperbesar kuota atau lakukan pembersihan berkas."
+                });
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<(string FullPath, string SafeFileName)> SavePhysicalDocumentAsync(IFormFile file, int companyId)
+    {
+        var uploadRoot = Path.Combine(_environment.ContentRootPath, "uploads", "documents", companyId.ToString());
+        if (!Directory.Exists(uploadRoot))
+        {
+            Directory.CreateDirectory(uploadRoot);
+        }
+
+        var safeFileName = Path.GetFileName(file.FileName);
+        var uniqueFileName = $"{Guid.NewGuid():N}_{safeFileName}";
+        var fullFilePath = Path.Combine(uploadRoot, uniqueFileName);
+
+        using (var stream = new FileStream(fullFilePath, FileMode.Create))
+        {
+            await file.CopyToAsync(stream);
+        }
+
+        return (fullFilePath, safeFileName);
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetDocuments(
         [FromQuery] int? companyId = null,
@@ -204,31 +297,9 @@ public class DocumentsController : ControllerBase
             return StatusCode(403, new { success = false, message = "Modul Document Management System (DMS) dinonaktifkan untuk perusahaan ini. Hubungi Administrator untuk mengaktifkan modul." });
         }
 
-        // Enforce Per-Company Max File Size Limit
-        if (company.MaxUploadFileSizeBytes > 0 && file.Length > company.MaxUploadFileSizeBytes)
-        {
-            var maxFileMb = Math.Round((double)company.MaxUploadFileSizeBytes / (1024 * 1024), 1);
-            var actualMb = Math.Round((double)file.Length / (1024 * 1024), 2);
-            return BadRequest(new { 
-                success = false, 
-                message = $"Ukuran berkas ({actualMb} MB) melebihi batas maksimum per berkas ({maxFileMb} MB) yang diizinkan untuk perusahaan '{company.Name}'." 
-            });
-        }
-
-        // Enforce Per-Company Total Storage Quota
-        if (company.MaxStorageSizeBytes > 0)
-        {
-            var currentDocStorage = await _context.Documents.Where(d => d.CompanyId == targetCompanyId.Value).SumAsync(d => (long)d.FileSize);
-            var currentNoteStorage = await _context.Notes.Where(n => n.CompanyId == targetCompanyId.Value).SelectMany(n => n.Attachments).SumAsync(na => (long)na.FileSize);
-            if (currentDocStorage + currentNoteStorage + file.Length > company.MaxStorageSizeBytes)
-            {
-                var maxStorageMb = Math.Round((double)company.MaxStorageSizeBytes / (1024 * 1024), 1);
-                return BadRequest(new { 
-                    success = false, 
-                    message = $"Kapasitas penyimpanan perusahaan '{company.Name}' telah mencapai batas kuota ({maxStorageMb} MB). Silakan hubungi Administrator untuk memperbesar kuota atau lakukan pembersihan berkas." 
-                });
-            }
-        }
+        // Enforce Per-Company Max File Size Limit & Storage Quota
+        var sizeError = await ValidateFileSizeAndQuotaAsync(company, file.Length);
+        if (sizeError != null) return sizeError;
 
         if (projectId.HasValue)
         {
@@ -239,21 +310,7 @@ public class DocumentsController : ControllerBase
             }
         }
 
-        // Prepare physical storage directory
-        var uploadRoot = Path.Combine(_environment.ContentRootPath, "uploads", "documents", targetCompanyId.Value.ToString());
-        if (!Directory.Exists(uploadRoot))
-        {
-            Directory.CreateDirectory(uploadRoot);
-        }
-
-        var safeFileName = Path.GetFileName(file.FileName);
-        var uniqueFileName = $"{Guid.NewGuid():N}_{safeFileName}";
-        var fullFilePath = Path.Combine(uploadRoot, uniqueFileName);
-
-        using (var stream = new FileStream(fullFilePath, FileMode.Create))
-        {
-            await file.CopyToAsync(stream);
-        }
+        var (fullFilePath, safeFileName) = await SavePhysicalDocumentAsync(file, targetCompanyId.Value);
 
         await EnsureDocumentTablesAsync();
 
@@ -335,6 +392,13 @@ public class DocumentsController : ControllerBase
             ".css" => "text/css; charset=utf-8",
             ".js" => "text/javascript; charset=utf-8",
             ".ts" or ".tsx" => "text/plain; charset=utf-8",
+            ".zip" => "application/zip",
+            ".doc" => "application/msword",
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".xls" => "application/vnd.ms-excel",
+            ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".ppt" => "application/vnd.ms-powerpoint",
+            ".pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             _ => string.IsNullOrWhiteSpace(currentContentType) ? "application/octet-stream" : currentContentType
         };
     }
@@ -462,10 +526,27 @@ public class DocumentsController : ControllerBase
         var userCompanyId = await GetUserCompanyIdAsync();
         if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && doc.CompanyId != userCompanyId.Value)
         {
-            return StatusCode(403, new { success = false, message = "Anda tidak berhak mengubah dokumen ini." });
+            return StatusCode(403, new { success = false, message = "Anda tidak berhak mengubah dokumen perusahaan lain." });
         }
 
-        doc.Title = request.Title.Trim();
+        var currentUserId = _tenantService.UserId;
+        var isUploader = !string.IsNullOrEmpty(currentUserId) && doc.UploadedByUserId == currentUserId;
+        var isPmOrAbove = await IsUserProjectManagerOrAboveAsync();
+        if (!isUploader && !isPmOrAbove)
+        {
+            return StatusCode(403, new { success = false, message = "Anda tidak berhak mengedit dokumen ini. Hanya pengunggah dokumen atau Project Manager hingga Administrator yang diizinkan." });
+        }
+
+        if (request.ProjectId.HasValue)
+        {
+            var project = await _context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == request.ProjectId.Value);
+            if (project == null || (project.CompanyId.HasValue && project.CompanyId.Value != doc.CompanyId))
+            {
+                return BadRequest(new { success = false, message = "Proyek tidak sesuai dengan perusahaan dokumen." });
+            }
+        }
+
+        doc.Title = string.IsNullOrWhiteSpace(request.Title) ? doc.Title : request.Title.Trim();
         doc.Description = request.Description?.Trim();
         doc.Category = string.IsNullOrWhiteSpace(request.Category) ? "Umum" : request.Category.Trim();
         doc.ProjectId = request.ProjectId;
@@ -474,6 +555,87 @@ public class DocumentsController : ControllerBase
         await _context.SaveChangesAsync();
 
         return Ok(new { success = true, message = "Data dokumen berhasil diperbarui.", data = doc });
+    }
+
+    [HttpPut("{id:int}/upload")]
+    [HttpPost("{id:int}/edit")]
+    [Consumes("multipart/form-data")]
+    public async Task<IActionResult> UpdateDocumentWithFile(
+        int id,
+        [FromForm] IFormFile? file,
+        [FromForm] string title,
+        [FromForm] string? description,
+        [FromForm] string? category,
+        [FromForm] int? projectId)
+    {
+        await EnsureDocumentTablesAsync();
+
+        var doc = await _context.Documents.FirstOrDefaultAsync(d => d.Id == id);
+        if (doc == null)
+        {
+            return NotFound(new { success = false, message = "Dokumen tidak ditemukan." });
+        }
+
+        var userCompanyId = await GetUserCompanyIdAsync();
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && doc.CompanyId != userCompanyId.Value)
+        {
+            return StatusCode(403, new { success = false, message = "Anda tidak berhak mengubah dokumen perusahaan lain." });
+        }
+
+        var currentUserId = _tenantService.UserId;
+        var isUploader = !string.IsNullOrEmpty(currentUserId) && doc.UploadedByUserId == currentUserId;
+        var isPmOrAbove = await IsUserProjectManagerOrAboveAsync();
+        if (!isUploader && !isPmOrAbove)
+        {
+            return StatusCode(403, new { success = false, message = "Anda tidak berhak mengedit dokumen ini. Hanya pengunggah dokumen atau Project Manager hingga Administrator yang diizinkan." });
+        }
+
+        if (projectId.HasValue)
+        {
+            var project = await _context.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == projectId.Value);
+            if (project == null || (project.CompanyId.HasValue && project.CompanyId.Value != doc.CompanyId))
+            {
+                return BadRequest(new { success = false, message = "Proyek tidak sesuai dengan perusahaan dokumen." });
+            }
+        }
+
+        if (file != null && file.Length > 0)
+        {
+            var company = await _context.Companies.FirstOrDefaultAsync(c => c.Id == doc.CompanyId);
+            if (company == null)
+            {
+                return BadRequest(new { success = false, message = "Perusahaan dokumen tidak valid." });
+            }
+
+            var sizeError = await ValidateFileSizeAndQuotaAsync(company, file.Length, doc.FileSize);
+            if (sizeError != null) return sizeError;
+
+            var oldFilePath = doc.FileStoragePath;
+            var (fullFilePath, safeFileName) = await SavePhysicalDocumentAsync(file, doc.CompanyId);
+
+            if (!string.IsNullOrWhiteSpace(oldFilePath) && System.IO.File.Exists(oldFilePath))
+            {
+                try { System.IO.File.Delete(oldFilePath); } catch { }
+            }
+
+            doc.FileName = safeFileName;
+            doc.FileStoragePath = fullFilePath;
+            doc.FileSize = file.Length;
+            doc.ContentType = ResolveContentType(safeFileName, file.ContentType);
+        }
+
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            doc.Title = title.Trim();
+        }
+        doc.Description = description?.Trim();
+        doc.Category = string.IsNullOrWhiteSpace(category) ? doc.Category : category.Trim();
+        doc.ProjectId = projectId;
+        doc.UpdatedAt = DateTimeOffset.UtcNow;
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new { success = true, message = "Dokumen berhasil diperbarui.", data = doc });
     }
 
     [HttpDelete("{id:int}")]
@@ -486,13 +648,15 @@ public class DocumentsController : ControllerBase
         }
 
         var userCompanyId = await GetUserCompanyIdAsync();
-        var currentUserId = _tenantService.UserId;
-        var isUploader = doc.UploadedByUserId == currentUserId;
-        var canDelete = _tenantService.IsAdmin || _tenantService.IsProjectManager || isUploader;
-
-        if (!canDelete || (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && doc.CompanyId != userCompanyId.Value))
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && doc.CompanyId != userCompanyId.Value)
         {
-            return StatusCode(403, new { success = false, message = "Anda tidak berhak menghapus dokumen ini." });
+            return StatusCode(403, new { success = false, message = "Anda tidak berhak menghapus dokumen perusahaan lain." });
+        }
+
+        var isPmOrAbove = await IsUserProjectManagerOrAboveAsync();
+        if (!isPmOrAbove)
+        {
+            return StatusCode(403, new { success = false, message = "Hanya role Project Manager hingga Administrator yang diizinkan menghapus dokumen." });
         }
 
         if (System.IO.File.Exists(doc.FileStoragePath))

@@ -8,6 +8,12 @@ export const tabsItems = [
     description: "Manage your personal data",
   },
   {
+    href: "/profile/career",
+    icon: <UserIcon />,
+    title: "Karir & Skill",
+    description: "Riwayat karir pekerjaan dan skill",
+  },
+  {
     href: "/profile/security",
     icon: <ShieldCheckIcon />,
     title: "Security",

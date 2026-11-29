@@ -1,9 +1,9 @@
 # Buku Panduan Pengguna (User Guide)
 # Work Tracker Pro (TrackerKerja Modern)
 
-> **Versi Aplikasi**: 4.3 (Master Data Client & Unified Invoice Picker, Member 2-Day Consecutive Task Gamification Unlock, Task Re-upload Diff & Attendance Sync Edition)  
+> **Versi Aplikasi**: 4.5 (Modul Pembayaran Invoice & Kas Masuk, Harmonisasi Konfigurasi Single-Save, Kustomisasi Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync)  
 > **Target Pengguna**: Seluruh Karyawan, System Analyst, Developer, QA, Technical Writer, Project Lead, dan Administrator  
-> **Terakhir Diperbarui**: 6 November 2026  
+> **Terakhir Diperbarui**: 26 November 2026  
 
 ---
 
@@ -30,6 +30,8 @@
    - 3.8 [Re-upload Data Tugas Excel dengan Diff Engine & In-Place Update (Anti-Duplikasi)](#38-re-upload-data-tugas-excel-dengan-diff-engine--in-place-update-anti-duplikasi)
    - 3.9 [Kartu Catatan & Dokumentasi Terkait pada Halaman Detail/Edit Tugas (/tasks/[id])](#39-kartu-catatan--dokumentasi-terkait-pada-halaman-detailedit-tugas-tasksid)
    - 3.10 [Penyatuan Formulir Edit Tugas & Pengisian Jam Kerja Manual (Satu Tombol Simpan)](#310-penyatuan-formulir-edit-tugas--pengisian-jam-kerja-manual-satu-tombol-simpan)
+   - 3.11 [Hak Akses Edit Tugas untuk Project Manager (Sesama Perusahaan)](#311-hak-akses-edit-tugas-untuk-project-manager-sesama-perusahaan)
+   - 3.12 [Export Data Tugas ke Excel & Format Impor Ulang (RBAC Multi-Tenant)](#312-export-data-tugas-ke-excel--format-impor-ulang-rbac-multi-tenant)
 4. [Modul Project (Manajemen Proyek, Finansial & Alokasi Massal Tugas)](#4-modul-project-manajemen-proyek-finansial--alokasi-massal-tugas)
    - 4.1 [Membuat & Mengelola Proyek (Client, PM, Budget & Actual Cost)](#41-membuat--mengelola-proyek-client-pm-budget--actual-cost)
    - 4.2 [Analitik Finansial, Indikator Burn Rate & Linimasa Proyek](#42-analitik-finansial-indikator-burn-rate--linimasa-proyek)
@@ -94,6 +96,38 @@
     - 16.2 [Navigasi 4 Lembar Kerja Buku Tracking Excel](#162-navigasi-4-lembar-kerja-buku-tracking-excel)
     - 16.3 [Prosedur Eksekusi Pengujian & Pencatatan Bug (Defect Logging)](#163-prosedur-eksekusi-pengujian--pencatatan-bug-defect-logging)
 17. [Tips & Pertanyaan Umum (FAQ)](#17-tips--pertanyaan-umum-faq)
+18. [Panduan Menjalankan Aplikasi via Docker](#18-panduan-menjalankan-aplikasi-via-docker)
+19. [Modul Pengumuman Resmi & Notifikasi Modal Popup](#19-modul-pengumuman-resmi--notifikasi-modal-popup)
+20. [Pemeliharaan Basis Data & Kompaksi Ruang Penyimpanan (VACUUM)](#20-pemeliharaan-basis-data--kompaksi-ruang-penyimpanan-vacuum)
+21. [Modul Deteksi Integritas, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan](#21-modul-deteksi-integritas-peringatan-dashboard--pembersihan-duplikasi-tugas-redundan)
+    - 21.1 [Peringatan Darurat Tugas Duplikat pada Dashboard](#211-peringatan-darurat-tugas-duplikat-pada-dashboard)
+    - 21.2 [Pembersihan Otomatis 1-Klik & Modal Inspeksi Salinan](#212-pembersihan-otomatis-1-klik--modal-inspeksi-salinan)
+    - 21.3 [Smart Re-linking Sesi Kerja, Catatan & Subtask](#213-smart-re-linking-sesi-kerja-catatan--subtask)
+    - 21.4 [Proteksi Pencegahan Input Ganda](#214-proteksi-pencegahan-input-ganda)
+22. [Konfigurasi Gamifikasi, Nilai Tukar Poin Rupiah & Plafon Anggaran Klaim](#22-konfigurasi-gamifikasi-nilai-tukar-poin-rupiah--plafon-anggaran-klaim)
+    - 22.1 [Pengaturan Rasio Nilai Tukar Poin (Acuan 10 Poin = Rp 100) & Tombol Preset](#221-pengaturan-rasio-nilai-tukar-poin-acuan-10-poin--rp-100--tombol-preset)
+    - 22.2 [Live Interactive Simulator Penukaran Hadiah](#222-live-interactive-simulator-penukaran-hadiah)
+    - 22.3 [Plafon Anggaran Pengeluaran Bulanan & Progress Bar Utilisasi](#223-plafon-anggaran-pengeluaran-bulanan--progress-bar-utilisasi)
+    - 22.4 [Metrik Keuangan Klaim Real-Time & Batasan Transaksi](#224-metrik-keuangan-klaim-real-time--batasan-transaksi)
+23. [Modul Invoice & Penagihan Proyek](#23-modul-invoice--penagihan-proyek)
+    - 23.1 [Pembaruan Status Invoice Real-Time pada UI Grid](#231-pembaruan-status-invoice-real-time-pada-ui-grid)
+    - 23.2 [Registrasi Instan Perusahaan Baru dari Form/Dropdown Invoice](#232-registrasi-instan-perusahaan-baru-dari-formdropdown-invoice)
+    - 23.3 [Katalog Master Item Tagihan & Jasa (MasterInvoiceItems)](#233-katalog-master-item-tagihan--jasa-masterinvoiceitems)
+    - 23.4 [Pratinjau & Cetak Dokumen PDF Standar A4](#234-pratinjau--cetak-dokumen-pdf-standar-a4)
+24. [Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File](#24-modul-kuota-penyimpanan-perusahaan--batas-ukuran-file)
+    - 24.1 [Manajemen Kuota Penyimpanan per Perusahaan](#241-manajemen-kuota-penyimpanan-per-perusahaan)
+    - 24.2 [Batas Maksimal Ukuran Unggah Berkas](#242-batas-maksimal-ukuran-unggah-berkas)
+25. [Modul Pembayaran Invoice & Kas Masuk](#25-modul-pembayaran-invoice--kas-masuk)
+    - 25.1 [Ringkasan KPI Finansial Kas Masuk](#251-ringkasan-kpi-finansial-kas-masuk)
+    - 25.2 [Mencatat Transaksi Pembayaran Baru](#252-mencatat-transaksi-pembayaran-baru)
+    - 25.3 [Penyaringan, Pencarian & Ekspor Laporan (Excel, CSV, Cetak PDF)](#253-penyaringan-pencarian--ekspor-laporan-excel-csv-cetak-pdf)
+26. [Kustomisasi Animasi Lottie & Branding Halaman Login](#26-kustomisasi-animasi-lottie--branding-halaman-login)
+    - 26.1 [Mengunggah Animasi Lottie JSON Kustom](#261-mengunggah-animasi-lottie-json-kustom)
+    - 26.2 [Penggunaan Gambar Grafis Biasa & Reset Bawaan](#262-penggunaan-gambar-grafis-biasa--reset-bawaan)
+27. [Harmonisasi Tombol Simpan Konfigurasi (Single-Action Sticky Bar)](#27-harmonisasi-tombol-simpan-konfigurasi-single-action-sticky-bar)
+28. [Prosedur Pengosongan Basis Data (Clean Data) & Impor Paket 500MB](#28-prosedur-pengosongan-basis-data-clean-data--impor-paket-500mb)
+    - 28.1 [Fitur Pengosongan Data Operasional (Clean Data)](#281-fitur-pengosongan-data-operasional-clean-data)
+    - 28.2 [Sinkronisasi Remote dengan Kunci Rahasia Host & Impor Paket 500MB](#282-sinkronisasi-remote-dengan-kunci-rahasia-host--impor-paket-500mb)
 
 ---
 
@@ -109,6 +143,16 @@
    - Beri tanda centang pada opsi **Ingat Saya (Remember Me)** jika Anda ingin sesi login tetap tersimpan pada perangkat pribadi.
    - Klik tombol **Masuk (Login)** untuk masuk ke Dashboard utama.
    - *Catatan Keamanan*: Jika sesi Anda kedaluwarsa karena tidak ada aktivitas selama 1 jam, sistem otomatis mengalihkan Anda kembali ke halaman ini dengan notifikasi kuning: *"Sesi Anda telah berakhir karena tidak ada aktivitas selama 1 jam. Silakan masuk kembali."*
+
+   > 🔑 **Akun Bawaan Default Demo (PT. Demo Aplikasi Sejahtera - Kode: `DEMOAPP`)**:
+   > Untuk kebutuhan pengujian, telah disiapkan akun demo dengan kata sandi: **`Password123!`**
+   > - **Frontend Developer**: `user.ui@demo.com`
+   > - **Backend Developer**: `user.backend@demo.com`
+   > - **Project Manager**: `user.pm@demo.com`
+   >
+   > Akun Administrator MaktabIT Technology (Kode: `MAKTABIT`):
+   > - **Super Administrator**: `admin@trackerkerja.local` / `AdminSecurePassword2026!`
+   > - **System Administrator**: `admin@trackerkerja.com` / `AdminSecure@2026!!`
 
 2. **Pendaftaran Pengguna Baru Berbasis Kode Perusahaan (Zero-Knowledge Privacy)**:
    - Pada halaman login, klik tombol **Daftar Akun Baru**.
@@ -355,6 +399,37 @@ Untuk mempercepat alur kerja harian pengembang dan analis sistem:
 - **Tombol Aksi Tunggal ("Simpan Perubahan & Sesi Kerja Manual")**:
   - Cukup satu kali klik, sistem secara atomik akan memperbarui informasi tugas di tabel `WorkTasks` dan sekaligus membuat entri log sesi kerja baru di tabel `WorkSessions`.
   - Anda tidak perlu lagi berpindah bolak-balik antara menu Tugas dan menu Timesheet terpisah.
+
+### 3.11 Hak Akses Edit Tugas untuk Project Manager (Sesama Perusahaan)
+Pengguna dengan peran **Project Manager (PM)** diberikan wewenang tata kelola tugas tim yang lebih fleksibel:
+- **Pengeditan Tugas Lintas Anggota Co-Worker**: Project Manager dapat membuka, mengubah rincian, memperbarui status, progress, target deadline, serta menyesuaikan alokasi PIC pada seluruh tugas yang dimiliki oleh rekan kerja satu perusahaannya (`CompanyId`).
+- **Pencatatan Timesheet dan Timer**: PM dapat membantu mencatatkan sesi kerja atau penyesuaian jam kerja tugas untuk anggota perusahaannya.
+- **Batasan Keamanan**: Hak akses ini secara ketat terisolasi pada lingkup perusahaan aktif yang sama. PM tidak dapat melihat atau mengedit tugas dari perusahaan/tenant lain.
+
+### 3.12 Export Data Tugas ke Excel & Format Impor Ulang (RBAC Multi-Tenant)
+Fitur ekspor spreadsheet Excel pada halaman Tugas (`/tasks`) dilengkapi kontrol akses multi-tenant dan format data yang siap diimpor kembali ke sistem:
+1. **Cara Melakukan Ekspor Data Tugas**:
+   - Buka menu **Daftar Tugas** (`/tasks`).
+   - Klik tombol **Export Excel** di sudut kanan atas tabel tugas.
+   - Pilih format berkas yang diinginkan:
+     - **Format Standar (9 Kolom)**: Lembar kerja `"Daftar Tugas"` dengan kolom `No, Proyek, Judul Tugas, Prioritas, Status, Progres (%), PIC, Tenggat Waktu, Kendala & Solusi`.
+     - **Format ARMS Enterprise (23 Kolom)**: Lembar kerja `"Template"` dan referensi validasi `"Lookup"` dengan kode tugas (`TK-xxxx`), modul, milestone SDLC, kendala, solusi terpisah, dan catatan.
+   - Tentukan rentang waktu ekspor (default: **Semua Waktu** agar seluruh tugas historis terbawa).
+   - Tentukan cakupan tugas (**Semua Tim** atau **Tugas Saya Sendiri**).
+2. **Aturan Hak Akses Berbasis Peran (RBAC)**:
+   - **Administrator / SuperAdmin**:
+     - Memiliki **Full Access** ke seluruh tugas dan proyek lintas perusahaan (*cross-company*).
+     - Tidak dibatasi oleh perusahaan aktif login admin, memastikan tidak ada baris kosong (*empty rows*) saat mengekspor tugas.
+     - Disediakan dropdown **Filter Perusahaan** untuk mengekspor data seluruh perusahaan sekaligus ("Semua Perusahaan") atau memilih satu perusahaan spesifik.
+   - **Project Manager (PM)**:
+     - Dibatasi secara ketat (*Strict Scoping*) hanya untuk proyek dan perusahaan miliknya sendiri (`ProjectManagerId == currentUserId` atau proyek di bawah perusahaannya yang ia tangani).
+     - Sistem secara otomatis menolak permintaan ekspor data dari perusahaan lain dengan kode `403 Forbidden`.
+   - **Staff / Member**:
+     - Dibatasi hanya untuk mengekspor tugas yang ditugaskan kepada dirinya sendiri dalam ruang lingkup perusahaannya.
+3. **Kompatibilitas Penuh untuk Impor Ulang (Re-Import Ready)**:
+   - Berkas spreadsheet yang diekspor dapat langsung diedit di aplikasi spreadsheet (Microsoft Excel / Google Sheets / LibreOffice) dan diunggah kembali melalui menu **Import Task** (`/Import`).
+   - Sistem Diff Engine secara otomatis mengenali tugas lama melalui kode tugas atau kombinasi proyek + judul, membandingkan perubahannya, dan melakukan *in-place update* tanpa duplikasi.
+   - Kolom gabungan `Kendala & Solusi` pada format standar berformat `[Kendala: ...] [Solusi: ...]` secara otomatis dipisahkan kembali oleh parser impor ke dalam atribut kendala dan solusi yang sesuai.
 
 ---
 
@@ -761,7 +836,11 @@ Seluruh sub-halaman pada modul gamifikasi telah distandarisasi untuk menghadirka
    - **Aturan Perolehan Poin Check-In**:
      - **Pencapaian 15 Hari**: Pengguna yang konsisten melakukan daily check-in selama 15 hari berhak memperoleh **1/2 (50%)** dari total akumulasi target poin check-in bulanan.
      - **Pencapaian 30 Hari (Penuh)**: Pengguna yang menyelesaikan daily check-in hingga 30 hari penuh berhak memperoleh **1x (100%)** total akumulasi poin bulanan secara utuh.
-   - **Akumulasi Poin Lencana (Badge Points Aditif)**: Perolehan poin dari pencapaian lencana prestasi (*Master Badges*) bersifat aditif langsung dan **ditambahkan di atas** akumulasi saldo poin check-in bulanan Anda.
+   - **Aturan Pembukaan Lencana & Poin Hadiah (Syarat Login & Klaim 22 Hari Bulanan)**:
+     - **Mekanisme Gamifikasi Baru**: Perolehan lencana (*Badge*) **tidak otomatis langsung menambahkan ke saldo poin**. Poin diperoleh melalui login berkala dan klaim poin harian (*Daily Check-In*).
+     - **Target 22 Hari Login Bulanan**: Jika pengguna login dan mengklaim poin minimal **22 hari dalam sebulan** (setara hari kerja efektif standar), maka seluruh lencana dan poin badge Anda otomatis terbuka dan dikreditkan ke saldo akun.
+     - **Jika Belum Mencapai 22 Hari**: Lencana akan berstatus terkunci (*locked*) dan poin badge disimpan sementara (tidak dapat dicairkan) hingga target kehadiran bulanan tercapai.
+     - **Pengaturan Administrator**: Kebijakan ini dapat dikonfigurasi melalui menu **Konfigurasi (`/configuration`) -> Tab Gamifikasi & Poin Hadiah**, termasuk pengaturan ambang batas hari (misal 15, 20, 22, 25 hari) dan opsi rule lama (*Poin Langsung Masuk*) jika organisasi menghendaki.
 
 2. **Melakukan Check-In Harian**:
    - Buka menu **Daily Check-In & Hadiah** pada sidebar navigasi atau klik kartu metrik ke-5 di Dashboard utama.
@@ -1002,6 +1081,225 @@ Khusus pengguna dengan hak akses **Administrator**:
 3. Gulir ke **Bagian 4: Kompaksi & Defragmentasi Basis Data (VACUUM Engine)**.
 4. Klik tombol **Jalankan Kompaksi (VACUUM)**.
 5. Sistem akan menjalankan proses `VACUUM ANALYZE` (PostgreSQL) atau `VACUUM` (SQLite) untuk memulihkan ruang penyimpanan disk pasca pembersihan data dan menampilkan rincian kapasitas ruang yang berhasil dioptimalkan.
+
+---
+
+## 21. Modul Deteksi Integritas, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan
+
+### 21.1 Peringatan Darurat Tugas Duplikat pada Dashboard
+- Jika terdapat tugas yang sama persis tanpa perbedaan sedikit pun (judul, proyek, personil penugasan, dan perusahaan sama), sistem akan memunculkan **Spanduk Peringatan Darurat (Redundancy Alert)** di bagian atas Dashboard.
+- Spanduk ini menginformasikan secara transparan:
+  - Jumlah total tugas duplikat yang redundan.
+  - Jumlah kelompok kerja yang terdampak.
+  - Sampel judul tugas duplikat.
+- Spanduk dilengkapi dua tombol aksi langsung:
+  - **Bersihkan Semua Otomatis**: Menghapus seluruh data salinan seketika dengan aman.
+  - **Periksa Detail Duplikat**: Membuka dialog modal untuk melihat perbandingan rekaman asli dan salinan.
+
+### 21.2 Pembersihan Otomatis 1-Klik & Modal Inspeksi Salinan
+1. Klik tombol **Periksa Detail Duplikat** pada banner Dashboard.
+2. Jendela modal akan menampilkan kelompok tugas duplikat:
+   - Baris berlabel **Data Asli (Pertama Dibuat)**: Data yang akan tetap dipertahankan.
+   - Baris berlabel **Salinan Duplikat**: Data redundan yang dapat dihapus.
+3. Anda dapat menghapus salinan tertentu satu per satu dengan mengeklik tombol tempat sampah merah pada baris yang diinginkan, atau mengeklik **Bersihkan Semua Salinan Sekarang**.
+
+### 21.3 Smart Re-linking Sesi Kerja, Catatan & Subtask
+Sebelum salinan duplikat dihapus, sistem menjalankan mekanisme **Smart Re-linking**:
+- Sesi jam kerja (*Timesheet Sessions*) pada tugas salinan otomatis dipindahkan ke tugas asli.
+- Catatan kerja (*Notes*) pada tugas salinan otomatis dialihkan ke tugas asli.
+- Sub-tugas (*Subtasks*) yang menginduk pada tugas salinan dialihkan ke tugas asli.
+- Dengan demikian, tidak ada data historis waktu kerja atau dokumentasi yang hilang saat duplikat dibersihkan.
+
+### 21.4 Proteksi Pencegahan Input Ganda
+Sistem secara proaktif mencegah data tugas bertambah 2x lipat:
+- **Formulir Tugas Manual**: Jika pengguna secara tidak sengaja menekan tombol buat tugas berkali-kali untuk tugas yang identik, sistem menolak duplikasi dan menampilkan pesan informasi.
+- **Sinkronisasi Multi-Instance**: Layanan sinkronisasi memverifikasi keberadaan tugas sebelum melakukan insert agar proses replikasi antar server tidak melipatgandakan data.
+
+---
+
+## 22. Konfigurasi Gamifikasi, Nilai Tukar Poin Rupiah & Plafon Anggaran Klaim
+
+### 22.1 Pengaturan Rasio Nilai Tukar Poin (Acuan 10 Poin = Rp 100) & Tombol Preset
+Khusus pengguna **Administrator**:
+1. Buka menu **Konfigurasi** dari sidebar.
+2. Klik tab **Gamifikasi & Poin Hadiah**.
+3. Pada panel **Nilai Tukar Poin & Konversi Rupiah**, Anda dapat mengubah rasio konversi:
+   - Acuan bawaan: **10 Poin = Rp 100** (Rp 10 per poin).
+   - Gunakan **Tombol Preset Cepat**:
+     - *Standar Kantor (10 Poin = Rp 100)*: Cocok untuk operasional reguler tim.
+     - *Menengah (10 Poin = Rp 250)*: Nilai Rp 25 per poin.
+     - *Premium (10 Poin = Rp 500)*: Nilai Rp 50 per poin.
+     - *Ultra Disiplin (10 Poin = Rp 1.000)*: Nilai Rp 100 per poin untuk apresiasi tinggi.
+     - *Setara 1:1 (1 Poin = Rp 100)*: 1 poin bernilai langsung Rp 100.
+4. Klik **Simpan Pengaturan Gamifikasi**.
+
+### 22.2 Live Interactive Simulator Penukaran Hadiah
+- Di bawah kolom input rasio, tersedia kalkulator simulasi interaktif yang merespons ketikan Anda secara langsung.
+- Simulator menampilkan nilai Rupiah riil untuk 50 Poin, 100 Poin, 250 Poin, 500 Poin, dan 1.000 Poin sesuai rasio kurs yang sedang diuji.
+
+### 22.3 Plafon Anggaran Pengeluaran Bulanan & Progress Bar Utilisasi
+- **Plafon Anggaran Bulanan (`MonthlyClaimExpenseBudgetLimit`)**: Batas maksimal anggaran Rupiah yang disediakan perusahaan untuk penukaran reward karyawan setiap bulannya (misal: Rp 5.000.000 / bulan).
+- **Progress Bar Utilisasi Real-Time**:
+  - *Hijau*: Pemakaian aman (< 75% dari plafon).
+  - *Kuning Warning*: Pemakaian mendekati batas (75% - 89%).
+  - *Merah Kritis*: Pemakaian $\ge$ 90% atau melebihi kuota pagu.
+
+### 22.4 Metrik Keuangan Klaim Real-Time & Batasan Transaksi
+- **4 Kartu Metrik Keuangan**:
+  1. *Sisa Kuota Anggaran Bulan Berjalan*: Dana yang masih aman untuk persetujuan klaim hadiah.
+  2. *Pengeluaran Disetujui Bulan Ini*: Total Rupiah klaim berstatus Approved / Delivered pada bulan aktif.
+  3. *Total Pengeluaran All-Time*: Akumulasi pengeluaran reward sepanjang masa.
+  4. *Klaim Pending Review*: Jumlah antrean klaim karyawan yang menunggu persetujuan admin.
+- **Batasan Transaksi**:
+  - *Minimal Poin per Klaim*: Batas paling sedikit poin untuk mengajukan 1 voucher (contoh: 50 poin).
+  - *Maksimal Poin per Transaksi*: Batas maksimal poin per satu kali penukaran (contoh: 5.000 poin).
+  - *Toggle Klaim Aktif*: Sakelar untuk menonaktifkan atau mengaktifkan sementara modul klaim hadiah saat masa pemeliharaan anggaran.
+
+### 22.5 Aturan Pembukaan Lencana & Syarat Login 22 Hari Bulanan
+- **Syarat Login Bulanan (Require Monthly Login)**:
+  - Administrator dapat mengaktifkan atau menonaktifkan kewajiban kehadiran/check-in bulanan untuk membuka badge.
+  - Saat diaktifkan (default: Aktif), seluruh lencana dan poin badge akan berstatus terkunci hingga karyawan mencapai target hari login dalam bulan tersebut.
+- **Target Hari Login & Klaim Bulanan**:
+  - Secara default ditetapkan **22 Hari** (mengikuti standar hari kerja sebulan kalender).
+  - Dilengkapi tombol preset cepat: **15 Hari**, **20 Hari**, **22 Hari (Default)**, **25 Hari**, dan **28 Hari**.
+- **Opsi Rule Lama (Poin Badge Langsung Masuk)**:
+  - Toggle alternatif jika perusahaan menghendaki poin lencana langsung masuk ke saldo karyawan seketika saat badge diraih tanpa menunggu target 22 hari login bulanan.
+
+---
+
+## 23. Modul Invoice & Penagihan Proyek
+
+### 23.1 Pembaruan Status Invoice Real-Time pada UI Grid
+- Pada halaman **Invoice** (`/invoices`), status tagihan (Draft, Terkirim, Sebagian, Lunas, Dibatalkan) dapat diperbarui dengan cepat melalui dropdown aksi.
+- Grid data secara otomatis memperbarui label status dan warna badge seketika tanpa perlu memuat ulang peramban (*instant auto-refresh*), menyelesaikan kendala tampilan status lama.
+
+### 23.2 Registrasi Instan Perusahaan Baru dari Form/Dropdown Invoice
+- Saat membuat invoice baru (`/invoices/create`), jika nama perusahaan klien yang akan ditagihkan belum terdaftar di sistem:
+  1. Buka dropdown pemilih perusahaan / klien.
+  2. Klik tombol **"+ Tambah Perusahaan Baru"**.
+  3. Modal popup pendaftaran perusahaan akan muncul di layar.
+  4. Isi **Nama Perusahaan**, **Kode Perusahaan**, dan deskripsi singkat, lalu klik **Simpan Perusahaan**.
+  5. Perusahaan baru langsung otomatis terpilih di formulir invoice tanpa mereset data isian yang sudah Anda ketik.
+  6. Perusahaan yang baru dibuat dapat ditambahkan anggota tim, proyek, dan kontak PIC lebih lanjut di menu Perusahaan.
+
+### 23.3 Katalog Master Item Tagihan & Jasa (MasterInvoiceItems) & Kategori Terpusat
+- Pengguna dapat mengelola daftar standar jasa penagihan (misal: *Pengembangan Modul API*, *Jasa Desain UI/UX*, *Maintenance Server Bulanan*).
+- Menentukan satuan kerja (Jam, Hari, Bulan, Paket) dan tarif standar per unit sehingga pengisian invoice menjadi lebih cepat dan terstandarisasi.
+- **Kategori Item Jasa sebagai Master Data Terkonfigurasi**:
+  1. Kategori pada formulir penambahan item katalog kini sepenuhnya terhubung dengan Master Data aplikasi.
+  2. Administrator dapat mengelola daftar kategori ini melalui menu **Konfigurasi Sistem > Master Data & SDLC > Subtab Kategori Item & Jasa**.
+  3. Setiap kategori dapat diatur nama, kode singkatan, warna identitas, ikon visual, urutan tampil, cakupan (Global atau khusus Perusahaan), dan status aktif.
+  4. Perubahan nama kategori pada Master Data akan otomatis menyinkronkan item katalog terkait, dan kategori yang masih digunakan dilindungi dari penghapusan tidak sengaja.
+
+### 23.4 Pratinjau & Cetak Dokumen PDF Standar A4
+- Klik tombol **📄 Pratinjau PDF / Cetak** pada baris invoice yang diinginkan.
+- Sistem menampilkan pratinjau dokumen penagihan profesional standar A4 dengan:
+  - Kop resmi dan nomor invoice unik.
+  - Tanggal terbit dan batas waktu pembayaran (*due date*).
+  - Identitas lengkap klien penerima tagihan.
+  - Tabel rincian layanan, kuantitas, harga satuan, diskon, PPN 11%, dan total pembayaran.
+  - Petunjuk rekening bank transfer dan kolom tanda tangan otorisasi.
+- Klik tombol **Cetak Invoice** untuk mencetak langsung ke printer fisik atau menyimpan sebagai berkas PDF.
+
+---
+
+## 24. Modul Kuota Penyimpanan Perusahaan & Batas Ukuran File
+
+### 24.1 Manajemen Kuota Penyimpanan per Perusahaan
+Khusus pengguna **Administrator**:
+1. Buka menu **Konfigurasi** -> **Penyimpanan & Kuota Perusahaan**.
+2. Anda dapat melihat statistik pemakaian ruang disk oleh masing-masing perusahaan (berkas lampiran catatan, avatar, dan dokumen).
+3. Atur batas kuota maksimal per perusahaan (misal: 1.024 MB atau 5.120 MB). Jika kuota tercapai, sistem akan mengingatkan pengguna untuk membersihkan berkas lama.
+
+### 24.2 Batas Maksimal Ukuran Unggah Berkas
+- Tetapkan batas maksimal ukuran per file lampiran (default: 10 MB per berkas).
+- Sistem memvalidasi ukuran berkas di peramban sebelum proses unggah dimulai, menghemat kuota internet dan mencegah kegagalan unggah.
+
+---
+
+## 25. Modul Pembayaran Invoice & Kas Masuk
+
+Modul **Pembayaran Tagihan & Kas Masuk** (`/invoices/payments`) dirancang untuk mempermudah pencatatan penerimaan dana dari klien/pelanggan atas tagihan invoice yang diterbitkan. Sub-menu ini dapat diakses langsung melalui bilah samping (*Sidebar*): **Invoice & Tagihan** -> **Pembayaran Tagihan**.
+
+### 25.1 Ringkasan KPI Finansial Kas Masuk
+Di bagian atas halaman disajikan 4 kartu metrik utama yang menyajikan ringkasan keuangan real-time:
+1. **Total Kas Masuk**: Akumulasi seluruh nominal pembayaran berstatus berhasil yang telah diterima sistem.
+2. **Pembayaran Bulan Ini**: Total kas masuk khusus pada bulan kalender berjalan untuk memantau performa likuiditas bulanan.
+3. **Rata-rata Pembayaran**: Rata-rata nominal per transaksi pembayaran yang masuk ke perusahaan.
+4. **Total Transaksi**: Total frekuensi transaksi pembayaran yang tercatat di database.
+
+### 25.2 Mencatat Transaksi Pembayaran Baru
+Untuk mencatat pembayaran baru dari klien:
+1. Klik tombol **"+ Catat Pembayaran"** pada bilah aksi kanan atas.
+2. Jendela modal formulir pembayaran akan muncul di layar:
+   - **Tanggal Pembayaran**: Pilih tanggal efektif penerimaan dana menggunakan pemilih tanggal (*Datepicker*).
+   - **Nama Klien**: Pilih klien pembayar melalui dropdown yang terintegrasi dengan Master Data Klien dan Perusahaan.
+   - **Metode Pembayaran**: Pilih salah satu metode baku:
+     - `CASH` (Pembayaran Tunai)
+     - `BANK TRANSFER` (Transfer Rekening Bank)
+     - `CREDIT` (Kartu Kredit / Nota Kredit)
+     - `OTHERS` (Metode Pembayaran Lainnya / Giro)
+   - **Nominal (Rupiah)**: Masukkan jumlah uang yang dibayarkan (angka desimal presisi).
+   - **Catatan Transaksi**: Ketik keterangan transaksi (hingga 1.500 karakter), seperti nomor referensi transfer bank, nomor bukti setor kasir, atau memo khusus.
+3. Klik tombol **"Simpan Pembayaran"**. Nomor bukti transaksi unik (`PAY-YYYYMMDD-XXXX`) akan diterbitkan secara otomatis dan status invoice terkait disinkronkan ke status *Sebagian* atau *Lunas*.
+
+### 25.3 Penyaringan, Pencarian & Ekspor Laporan (Excel, CSV, Cetak PDF)
+- **Filter Rentang Tanggal**: Masukkan Tanggal Mulai dan Tanggal Selesai untuk melihat transaksi pada periode tertentu.
+- **Filter Metode & Klien**: Gunakan dropdown filter metode pembayaran atau filter klien untuk mempersempit daftar.
+- **Pencarian Cepat**: Ketik nomor referensi, nama klien, atau catatan pada kotak pencarian untuk menemukan data dalam hitungan milidetik.
+- **Ekspor Dokumen**:
+  - Klik **Excel** untuk mengunduh laporan spreadsheet resmi (`.xlsx`).
+  - Klik **CSV** untuk kebutuhan integrasi data akuntansi lanjutan.
+  - Klik **Cetak PDF** untuk melihat dan mencetak lembar rekapitulasi pembayaran kas masuk standar akuntansi.
+
+---
+
+## 26. Kustomisasi Animasi Lottie & Branding Halaman Login
+
+Administrator sistem dapat mengubah tampilan visual halaman login agar sesuai dengan identitas korporat perusahaan tanpa perlu menyentuh kode program.
+
+### 26.1 Mengunggah Animasi Lottie JSON Kustom
+1. Buka menu **Konfigurasi** -> Tab **Pengaturan Profil Aplikasi & Entitas Perusahaan**.
+2. Pada bagian **Branding & Animasi Halaman Login**, Anda akan melihat kartu pratinjau visual animasi aktif saat ini.
+3. Klik tombol **"Pilih Berkas Lottie (.json)"** dan pilih berkas animasi Lottie yang telah disiapkan dari komputer Anda.
+4. Sistem akan langsung menampilkan pratinjau animasi live pada antarmuka konfigurasi.
+5. Gulir ke bawah dan klik tombol **"Simpan Seluruh Perubahan"** pada bilah simpan mengambang di bagian bawah layar. Berkas animasi akan diunggah dan disimpan ke direktori media sistem.
+
+### 26.2 Penggunaan Gambar Grafis Biasa & Reset Bawaan
+- Jika Anda tidak memiliki animasi Lottie berformat `.json`, Anda dapat mengeklik tombol **"Unggah Gambar Biasa"** untuk memilih berkas grafis (`.png`, `.jpg`, `.jpeg`, `.svg`, `.webp`). Sistem akan secara cerdas menampilkan gambar tersebut sebagai ilustrasi visual utama pada halaman login.
+- Klik tombol **"Kembalikan ke Default"** jika Anda ingin mengembalikan visual halaman login ke animasi Lottie bawaan sistem Work Tracker Pro.
+
+---
+
+## 27. Harmonisasi Tombol Simpan Konfigurasi (Single-Action Sticky Bar)
+
+Untuk menghadirkan pengalaman pengguna yang lebih bersih dan menghindari kebingungan tombol simpan ganda (*double save button issue*):
+- Seluruh sub-halaman pada menu **Konfigurasi Sistem** (`/configuration`) kini menggunakan **Bilah Aksi Mengambang (Floating Sticky Save Bar)** yang membentang rapi di bagian bawah layar peramban.
+- Anda dapat berpindah-pindah antar tab konfigurasi (Profil Aplikasi, Gamifikasi, Format Dokumen, Sinkronisasi Host, dan Kuota Penyimpanan) secara leluasa.
+- Setelah selesai melakukan pengaturan di tab mana pun, cukup klik satu kali tombol **"Simpan Seluruh Perubahan"** di bilah bawah.
+- Seluruh formulir pengaturan disimpan secara terpadu dan atomik ke basis data, disertai notifikasi toast konfirmasi sukses.
+
+---
+
+## 28. Prosedur Pengosongan Basis Data (Clean Data) & Impor Paket 500MB
+
+### 28.1 Fitur Pengosongan Data Operasional (Clean Data)
+Saat Anda ingin menyiapkan sistem untuk inisialisasi baru atau menerima pembaruan data penuh dari server induk tanpa bentrok:
+1. Masuk sebagai **Administrator**, lalu buka menu **Konfigurasi** -> Tab **Sinkronisasi Multi-Instance**.
+2. Pada panel *Tindakan Pemeliharaan*, temukan tombol **"Kosongkan Seluruh Data Operasional (Clean Data)"**.
+3. Sistem akan memunculkan dialog konfirmasi keamanan bertingkat demi mencegah kesalahan klik.
+4. Setelah konfirmasi diberikan, sistem akan mengosongkan seluruh data operasional (Tugas, Proyek, Presensi, Catatan, Invoice, Item, Pembayaran, Pesan, Dokumen) dengan **tetap melindungi akun Administrator utama** (`admin@trackerkerja.local`) dan entitas master perusahaan default (**MaktabIT Technology**).
+
+### 28.2 Sinkronisasi Remote dengan Kunci Rahasia Host & Impor Paket 500MB
+- **Sinkronisasi Tarik Data Otomatis (*Pull Sync*)**:
+  1. Masukkan URL Host Induk (contoh: `https://tracker.saidilmuna.space`).
+  2. Masukkan Kunci Rahasia Sinkronisasi (*Sync API Key*).
+  3. Beri tanda centang pada opsi **"Clean & Fresh Import"** untuk mengosongkan data lama sebelum menyuntikkan data baru secara steril.
+  4. Klik **"Tarik Data dari Host Induk"**. Sistem akan mengambil seluruh 12+ modul data beserta berkas lampirannya secara otomatis.
+- **Unggah Paket Offline Air-Gapped (Hingga 500 MB)**:
+  1. Pada kotak *Unggah Paket Sinkronisasi Offline*, klik tombol pilih berkas dan pilih paket arsip `.zip`.
+  2. Berkat peningkatan arsitektur streaming proxy Next.js 16 (`500mb` & timeout 300 detik), Anda dapat mengunggah paket arsip berukuran puluhan hingga ratusan megabyte secara mulus tanpa kegagalan koneksi.
+  3. Sistem akan mengekstrak berkas, memvalidasi dependensi kunci relasional, dan mengeksekusi skrip transaksi secara otomatis.
 
 ---
 

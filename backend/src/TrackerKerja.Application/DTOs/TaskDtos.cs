@@ -137,7 +137,8 @@ public record TaskExportFilterDto
     public DateTimeOffset? EndDate { get; init; }
     public int? ProjectId { get; init; }
     public int? Status { get; init; }
-    public string Scope { get; init; } = "mine"; // "mine" | "all"
+    public string Scope { get; init; } = "all"; // "mine" | "all"
+    public int? CompanyId { get; init; }
 }
 
 public record BulkUpdateTaskStatusRequest(
@@ -152,4 +153,42 @@ public record BulkUpdateTaskPriorityRequest(
 
 public record BulkDeleteTasksRequest(
     List<int> TaskIds
+);
+
+public record DuplicateTaskItemDto(
+    int Id,
+    string Title,
+    string? Description,
+    int? ProjectId,
+    string? ProjectName,
+    string? AssignedToUserId,
+    string? AssignedToUserName,
+    int? CompanyId,
+    string? Status,
+    string? Priority,
+    DateTimeOffset CreatedAt
+);
+
+public record DuplicateTaskGroupDto(
+    string GroupKey,
+    string Title,
+    int? ProjectId,
+    string? ProjectName,
+    string? AssignedToUserId,
+    string? AssignedToUserName,
+    int TotalCopies,
+    int RedundantCopiesCount,
+    DuplicateTaskItemDto PrimaryTask,
+    List<DuplicateTaskItemDto> DuplicateCopies
+);
+
+public record DuplicateTasksSummaryDto(
+    int TotalDuplicateGroups,
+    int TotalRedundantTasks,
+    List<DuplicateTaskGroupDto> Groups
+);
+
+public record CleanupDuplicateTasksRequest(
+    int? CompanyId = null,
+    List<int>? DuplicateTaskIds = null
 );
