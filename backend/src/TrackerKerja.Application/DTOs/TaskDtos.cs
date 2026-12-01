@@ -75,7 +75,13 @@ public record CreateTaskRequest(
     string? AssignedToUserId = null,
     int? ParentTaskId = null,
     DateTimeOffset? StartDate = null,
-    DateTimeOffset? DueDate = null
+    DateTimeOffset? DueDate = null,
+    // Optional Initial Work Duration
+    int? DurationMinutes = null,
+    DateTimeOffset? WorkSessionStartTime = null,
+    DateTimeOffset? WorkSessionEndTime = null,
+    string? WorkSessionNotes = null,
+    DateOnly? WorkSessionDate = null
 );
 
 public record UpdateTaskRequest(
@@ -112,7 +118,17 @@ public record UnifiedSaveTaskRequest(
     bool LogManualSession = false,
     DateTimeOffset? ManualSessionStartTime = null,
     DateTimeOffset? ManualSessionEndTime = null,
-    string? ManualSessionNotes = null
+    string? ManualSessionNotes = null,
+    int? ManualSessionDurationMinutes = null,
+    DateOnly? ManualSessionDate = null
+);
+
+public record AddTaskDurationRequest(
+    int DurationMinutes,
+    DateOnly? WorkDate = null,
+    DateTimeOffset? StartTime = null,
+    DateTimeOffset? EndTime = null,
+    string? Notes = null
 );
 
 public record UpdateTaskStatusRequest(

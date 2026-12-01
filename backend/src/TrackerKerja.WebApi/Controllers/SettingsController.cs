@@ -71,6 +71,36 @@ public class SettingsController : ControllerBase
             ));
         }
 
+        if (settings.All(s => s.Key != TrackerKerja.Infrastructure.Services.WorkScheduleHelper.AlignWithWorkingHoursKey))
+        {
+            settings.Add(new SystemSettingDto(
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.AlignWithWorkingHoursKey,
+                "true",
+                "Sesuaikan waktu durasi pekerjaan pada Task dengan jam kerja pengguna (jika tidak dicentang, dimulai dari waktu saat ini)",
+                DateTimeOffset.UtcNow
+            ));
+        }
+
+        if (settings.All(s => s.Key != TrackerKerja.Infrastructure.Services.WorkScheduleHelper.DefaultWorkStartKey))
+        {
+            settings.Add(new SystemSettingDto(
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.DefaultWorkStartKey,
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.FallbackWorkStart,
+                "Jam mulai kerja bawaan sistem (Clock In default, format HH:mm)",
+                DateTimeOffset.UtcNow
+            ));
+        }
+
+        if (settings.All(s => s.Key != TrackerKerja.Infrastructure.Services.WorkScheduleHelper.DefaultWorkEndKey))
+        {
+            settings.Add(new SystemSettingDto(
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.DefaultWorkEndKey,
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.FallbackWorkEnd,
+                "Jam selesai kerja bawaan sistem (Clock Out default, format HH:mm)",
+                DateTimeOffset.UtcNow
+            ));
+        }
+
         return Ok(new { success = true, data = settings });
     }
 

@@ -16,6 +16,9 @@ import {
   Loader2,
   CheckCircle2,
   Tag,
+  Clock,
+  Sparkles,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
@@ -76,6 +79,12 @@ export function CreateTaskDialog({
   const [dueDate, setDueDate] = useState<string>("");
   const [obstacle, setObstacle] = useState<string>("");
   const [solution, setSolution] = useState<string>("");
+  const [durationHours, setDurationHours] = useState<number>(0);
+  const [durationMinutesPart, setDurationMinutesPart] = useState<number>(0);
+  const [workSessionDate, setWorkSessionDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [workSessionNotes, setWorkSessionNotes] = useState<string>("");
+
+  const totalDurationMinutes = Math.max(0, (Number(durationHours) || 0) * 60 + (Number(durationMinutesPart) || 0));
 
   // Update status when defaultStatus prop changes
   React.useEffect(() => {
@@ -141,6 +150,21 @@ export function CreateTaskDialog({
     enabled: open,
   });
 
+  // 4. Duration preview based on "Sesuaikan dengan waktu kerja" config & user schedule
+  const { data: durationPreview } = useQuery<any>({
+    queryKey: ["createTaskDurationPreview", totalDurationMinutes, workSessionDate, assignedToUserId],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        durationMinutes: String(Math.max(1, totalDurationMinutes)),
+      });
+      if (workSessionDate) params.set("workDate", workSessionDate);
+      if (assignedToUserId) params.set("userId", assignedToUserId);
+      const res = await apiClient.get(`/tasks/duration-preview?${params.toString()}`);
+      return res.data?.data;
+    },
+    enabled: open && totalDurationMinutes > 0,
+  });
+
   const projectOptions = React.useMemo(() => [
     { value: "", label: "-- Tanpa Proyek --" },
     ...projects.map((p) => ({
@@ -203,6 +227,9 @@ export function CreateTaskDialog({
         dueDate: formatIsoOrNull(dueDate),
         obstacle: obstacle.trim() || null,
         solution: solution.trim() || null,
+        durationMinutes: totalDurationMinutes > 0 ? totalDurationMinutes : null,
+        workSessionDate: totalDurationMinutes > 0 && workSessionDate ? workSessionDate : null,
+        workSessionNotes: totalDurationMinutes > 0 ? (workSessionNotes.trim() || null) : null,
       };
 
       const res = await apiClient.post("/tasks", payload);
@@ -237,6 +264,10 @@ export function CreateTaskDialog({
     setDueDate("");
     setObstacle("");
     setSolution("");
+    setDurationHours(0);
+    setDurationMinutesPart(0);
+    setWorkSessionDate(new Date().toISOString().split("T")[0]);
+    setWorkSessionNotes("");
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -446,6 +477,106 @@ export function CreateTaskDialog({
                 className="mt-1 text-xs"
               />
             </div>
+          </div>
+
+          {/* Durasi Pekerjaan (Opsional) */}
+          <div className="rounded-xl border border-indigo-200/70 bg-indigo-50/40 p-3.5 dark:border-indigo-900/50 dark:bg-indigo-950/20 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-indigo-800 dark:text-indigo-300">
+                <Clock className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                Durasi Pekerjaan Awal (Opsional)
+              </label>
+              <div className="flex flex-wrap items-center gap-1">
+                {[
+                  { label: "30m", mins: 30 },
+                  { label: "1j", mins: 60 },
+                  { label: "2j", mins: 120 },
+                  { label: "4j", mins: 240 },
+                  { label: "8j", mins: 480 },
+                ].map((preset) => (
+                  <button
+                    key={preset.mins}
+                    type="button"
+                    onClick={() => {
+                      setDurationHours(Math.floor(preset.mins / 60));
+                      setDurationMinutesPart(preset.mins % 60);
+                    }}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-bold transition ${
+                      totalDurationMinutes === preset.mins
+                        ? "border-indigo-600 bg-indigo-600 text-white"
+                        : "border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-gray-900 dark:text-indigo-300"
+                    }`}
+                  >
+                    +{preset.label}
+                  </button>
+                ))}
+                {totalDurationMinutes > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDurationHours(0);
+                      setDurationMinutesPart(0);
+                      setWorkSessionNotes("");
+                    }}
+                    className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-gray-500 hover:text-rose-600"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300">Jam</label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={24}
+                  value={durationHours}
+                  onChange={(e) => setDurationHours(Math.max(0, Math.min(24, Number(e.target.value) || 0)))}
+                  className="mt-0.5 text-xs bg-white dark:bg-gray-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300">Menit</label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={59}
+                  value={durationMinutesPart}
+                  onChange={(e) => setDurationMinutesPart(Math.max(0, Math.min(59, Number(e.target.value) || 0)))}
+                  className="mt-0.5 text-xs bg-white dark:bg-gray-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300">Tanggal Kerja</label>
+                <Input
+                  type="date"
+                  value={workSessionDate}
+                  onChange={(e) => setWorkSessionDate(e.target.value)}
+                  disabled={durationPreview?.alignedWithWorkingHours === false}
+                  className="mt-0.5 text-xs bg-white dark:bg-gray-900"
+                />
+              </div>
+            </div>
+
+            {totalDurationMinutes > 0 && durationPreview && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200/80 bg-white/80 px-2.5 py-1.5 text-[11px] dark:border-indigo-900/60 dark:bg-gray-900/80">
+                <span className="flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-300">
+                  <Sparkles className="h-3 w-3" />
+                  {durationPreview.alignedWithWorkingHours
+                    ? `Sesuai Jam Kerja (${durationPreview.workStartTime} - ${durationPreview.workEndTime})`
+                    : "Mulai Saat Ini"}
+                </span>
+                <span className="font-mono font-bold text-gray-800 dark:text-gray-200">
+                  {new Date(durationPreview.startTime).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}
+                  {" - "}
+                  {new Date(durationPreview.endTime).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Kendala & Solusi (Opsional) */}

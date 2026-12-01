@@ -57,6 +57,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/t
 import { ImportExcelDialog } from "@/components/tasks/import-excel-dialog";
 import { ExportTasksDialog } from "@/components/tasks/export-excel-dialog";
 import { CreateTaskDialog } from "@/components/tasks/create-task-dialog";
+import { AddDurationDialog } from "@/components/tasks/add-duration-dialog";
 import { toast } from "sonner";
 import Link from "next/link";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -87,6 +88,10 @@ export default function TasksListPage() {
   // Chart state (Tampilan grafik terbagi berdasarkan nama proyek)
   const [chartView, setChartView] = useState<"bar" | "pie">("bar");
   const [isChartCollapsed, setIsChartCollapsed] = useState(false);
+
+  // Add Duration Quick Modal state
+  const [durationModalOpen, setDurationModalOpen] = useState(false);
+  const [durationTargetTask, setDurationTargetTask] = useState<any | null>(null);
 
   // Paging state: 20, 50, 100, 200
   const [page, setPage] = useState<number>(1);
@@ -1491,6 +1496,19 @@ export default function TasksListPage() {
                     {/* Aksi */}
                     <td className="px-4 py-3.5 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setDurationTargetTask(t);
+                            setDurationModalOpen(true);
+                          }}
+                          title="Tambahkan durasi pekerjaan pada tugas ini"
+                          className="h-7 gap-1 px-2 text-[11px] font-semibold border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                        >
+                          <Clock className="h-3 w-3" />
+                          <span>{hours > 0 ? `${hours}j` : "+ Durasi"}</span>
+                        </Button>
                         <Link href={`/tasks/${t.id}`}>
                           <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/50">
                             Studio &rarr;
@@ -1865,6 +1883,13 @@ export default function TasksListPage() {
 
       {/* Modal Ekspor Excel */}
       <ExportTasksDialog open={exportModalOpen} onOpenChange={setExportModalOpen} />
+
+      {/* Modal Tambah Durasi Pekerjaan */}
+      <AddDurationDialog
+        open={durationModalOpen}
+        onOpenChange={setDurationModalOpen}
+        task={durationTargetTask}
+      />
     </div>
   );
 }

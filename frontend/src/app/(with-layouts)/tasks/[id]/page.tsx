@@ -78,6 +78,28 @@ export default function TaskStudioPage() {
   const [manualStartTime, setManualStartTime] = useState("");
   const [manualEndTime, setManualEndTime] = useState("");
   const [manualNotes, setManualNotes] = useState("");
+  const [durationHoursInput, setDurationHoursInput] = useState<number>(0);
+  const [durationMinutesInput, setDurationMinutesInput] = useState<number>(0);
+  const [durationWorkDate, setDurationWorkDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [loadingTimePreset, setLoadingTimePreset] = useState(false);
+
+  // Query Work Schedule & "Sesuaikan dengan waktu kerja" config
+  const { data: workSchedule } = useQuery<any>({
+    queryKey: ["taskStudioWorkSchedule", assignedToUserId],
+    queryFn: async () => {
+      try {
+        const q = assignedToUserId ? `?userId=${encodeURIComponent(assignedToUserId)}` : "";
+        const res = await apiClient.get(`/attendances/work-schedule${q}`);
+        return res.data?.data;
+      } catch {
+        return {
+          workStartTime: "08:00",
+          workEndTime: "17:00",
+          alignTaskDurationWithWorkingHours: true,
+        };
+      }
+    },
+  });
 
   // Subtask form
   const [subtaskTitle, setSubtaskTitle] = useState("");
@@ -265,16 +287,61 @@ export default function TaskStudioPage() {
     }
   };
 
-  // Handle Quick Manual Time Presets (+30m, +1h, +2h, +4h, +8h, Reset) - FSD 5.5 & 5.21
-  const handleTimePreset = (minutes: number) => {
-    const now = new Date();
-    const start = new Date(now.getTime() - minutes * 60 * 1000);
+  // Handle Quick Manual Time Presets (+30m, +1h, +2h, +4h, +8h, atau input durasi kustom)
+  // Menghormati setting Konfigurasi "Sesuaikan dengan waktu kerja"
+  const handleTimePreset = async (minutes: number) => {
+    const safeMinutes = Math.max(1, minutes);
+    setDurationHoursInput(Math.floor(safeMinutes / 60));
+    setDurationMinutesInput(safeMinutes % 60);
+
     const pad = (n: number) => String(n).padStart(2, "0");
     const formatLocal = (d: Date) =>
       `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-    setManualEndTime(formatLocal(now));
-    setManualStartTime(formatLocal(start));
+    try {
+      setLoadingTimePreset(true);
+      const params = new URLSearchParams({
+        durationMinutes: String(safeMinutes),
+      });
+      if (durationWorkDate) params.set("workDate", durationWorkDate);
+      if (assignedToUserId) params.set("userId", assignedToUserId);
+
+      const res = await apiClient.get(`/tasks/duration-preview?${params.toString()}`);
+      const data = res.data?.data;
+      if (data?.startTime && data?.endTime) {
+        setManualStartTime(formatLocal(new Date(data.startTime)));
+        setManualEndTime(formatLocal(new Date(data.endTime)));
+        setLogManualSession(true);
+        return;
+      }
+    } catch {
+      // Fallback perhitungan lokal jika endpoint preview gagal
+    } finally {
+      setLoadingTimePreset(false);
+    }
+
+    const align = workSchedule?.alignTaskDurationWithWorkingHours !== false;
+    if (align) {
+      const [wsH, wsM] = String(workSchedule?.workStartTime || "08:00").split(":").map(Number);
+      const [weH, weM] = String(workSchedule?.workEndTime || "17:00").split(":").map(Number);
+      const baseDate = durationWorkDate ? new Date(`${durationWorkDate}T00:00:00`) : new Date();
+      const workStart = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), wsH || 8, wsM || 0, 0);
+      const workEnd = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), weH || 17, weM || 0, 0);
+      let start = new Date(workStart.getTime());
+      let end = new Date(start.getTime() + safeMinutes * 60 * 1000);
+      if (end > workEnd && safeMinutes * 60 * 1000 <= workEnd.getTime() - workStart.getTime()) {
+        end = new Date(workEnd.getTime());
+        start = new Date(end.getTime() - safeMinutes * 60 * 1000);
+      }
+      setManualStartTime(formatLocal(start));
+      setManualEndTime(formatLocal(end));
+    } else {
+      // Tidak dicentang: mulai dari waktu saat ini
+      const now = new Date();
+      const end = new Date(now.getTime() + safeMinutes * 60 * 1000);
+      setManualStartTime(formatLocal(now));
+      setManualEndTime(formatLocal(end));
+    }
     setLogManualSession(true);
   };
 
@@ -282,8 +349,40 @@ export default function TaskStudioPage() {
     setManualStartTime("");
     setManualEndTime("");
     setManualNotes("");
+    setDurationHoursInput(0);
+    setDurationMinutesInput(0);
     setLogManualSession(false);
   };
+
+  // Quick Add Duration Mutation (Simpan durasi langsung tanpa harus tekan Unified Save)
+  const quickAddDurationMutation = useMutation({
+    mutationFn: async () => {
+      const totalMins = (Number(durationHoursInput) || 0) * 60 + (Number(durationMinutesInput) || 0);
+      if (totalMins <= 0 && (!manualStartTime || !manualEndTime)) {
+        throw new Error("Masukkan durasi pekerjaan atau pilih preset terlebih dahulu.");
+      }
+      const res = await apiClient.post(`/tasks/${taskId}/duration`, {
+        durationMinutes: totalMins > 0 ? totalMins : 60,
+        workDate: durationWorkDate || null,
+        startTime: manualStartTime ? formatIsoOrNull(manualStartTime) : null,
+        endTime: manualEndTime ? formatIsoOrNull(manualEndTime) : null,
+        notes: manualNotes.trim() || null,
+      });
+      return res.data;
+    },
+    onSuccess: (data) => {
+      toast.success(data?.message || "Durasi pekerjaan berhasil ditambahkan!");
+      handleTimeReset();
+      queryClient.invalidateQueries({ queryKey: ["taskDetail", taskId] });
+      queryClient.invalidateQueries({ queryKey: ["tasksList"] });
+      queryClient.invalidateQueries({ queryKey: ["kanbanTasks"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboardStats"] });
+      queryClient.invalidateQueries({ queryKey: ["timesheetSessions"] });
+    },
+    onError: (err: any) => {
+      toast.error(extractErrorMessage(err, "Gagal menambahkan durasi pekerjaan"));
+    },
+  });
 
   // Safe ISO date formatter helper
   const formatIsoOrNull = (dStr?: string | null) => {
@@ -676,6 +775,79 @@ export default function TaskStudioPage() {
                 </label>
               </div>
 
+              {/* Mode Penyesuaian Waktu Kerja Indicator */}
+              <div
+                className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] ${
+                  workSchedule?.alignTaskDurationWithWorkingHours === false
+                    ? "border-amber-200 bg-amber-50/80 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
+                    : "border-emerald-200 bg-emerald-50/80 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
+                }`}
+              >
+                <span className="flex items-center gap-1.5 font-bold">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {workSchedule?.alignTaskDurationWithWorkingHours === false
+                    ? "Mode Konfigurasi: Mulai dari Waktu Saat Ini"
+                    : `Mode Konfigurasi: Sesuaikan dengan Waktu Kerja (${workSchedule?.workStartTime || "08:00"} - ${workSchedule?.workEndTime || "17:00"})`}
+                </span>
+                {loadingTimePreset && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              </div>
+
+              {/* Input Durasi Kustom (Jam & Menit) + Tanggal */}
+              <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 items-end">
+                <div>
+                  <label className="block text-[11px] font-semibold text-indigo-900 dark:text-indigo-300">
+                    Durasi (Jam)
+                  </label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={24}
+                    disabled={!canEdit}
+                    value={durationHoursInput}
+                    onChange={(e) => setDurationHoursInput(Math.max(0, Math.min(24, Number(e.target.value) || 0)))}
+                    className="mt-1 text-xs bg-white dark:bg-gray-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-indigo-900 dark:text-indigo-300">
+                    Durasi (Menit)
+                  </label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={59}
+                    disabled={!canEdit}
+                    value={durationMinutesInput}
+                    onChange={(e) => setDurationMinutesInput(Math.max(0, Math.min(59, Number(e.target.value) || 0)))}
+                    className="mt-1 text-xs bg-white dark:bg-gray-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-indigo-900 dark:text-indigo-300">
+                    Tanggal Pengerjaan
+                  </label>
+                  <Input
+                    type="date"
+                    disabled={!canEdit || workSchedule?.alignTaskDurationWithWorkingHours === false}
+                    value={durationWorkDate}
+                    onChange={(e) => setDurationWorkDate(e.target.value)}
+                    className="mt-1 text-xs bg-white dark:bg-gray-900"
+                  />
+                </div>
+                <div className="flex gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canEdit || loadingTimePreset || ((Number(durationHoursInput) || 0) * 60 + (Number(durationMinutesInput) || 0)) <= 0}
+                    onClick={() => handleTimePreset((Number(durationHoursInput) || 0) * 60 + (Number(durationMinutesInput) || 0))}
+                    className="h-9 flex-1 text-xs font-bold border-indigo-300 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:text-indigo-300"
+                  >
+                    Terapkan
+                  </Button>
+                </div>
+              </div>
+
               {/* Quick Time Preset Buttons (FSD 5.5: +30m, +1h, +2h, +4h, +8h, Reset) */}
               <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-indigo-200/60 pt-3 dark:border-indigo-900/60">
                 <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300">Preset Cepat:</span>
@@ -772,6 +944,25 @@ export default function TaskStudioPage() {
                       className="mt-1 text-xs bg-white dark:bg-gray-900 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
+
+                  {canEdit && (
+                    <div className="flex justify-end pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={quickAddDurationMutation.isPending}
+                        onClick={() => quickAddDurationMutation.mutate()}
+                        className="gap-1.5 bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs"
+                      >
+                        {quickAddDurationMutation.isPending ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" />
+                        )}
+                        Catat Durasi Sekarang
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

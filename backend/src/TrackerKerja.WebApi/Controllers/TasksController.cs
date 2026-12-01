@@ -573,6 +573,60 @@ public class TasksController : ControllerBase
         _context.Tasks.Add(task);
         await _context.SaveChangesAsync();
 
+        // Tambahkan durasi pekerjaan awal jika diisi saat pembuatan tugas
+        if ((request.DurationMinutes.HasValue && request.DurationMinutes.Value > 0) ||
+            (request.WorkSessionStartTime.HasValue && request.WorkSessionEndTime.HasValue))
+        {
+            var sessionUserId = !string.IsNullOrEmpty(task.AssignedToUserId)
+                ? task.AssignedToUserId
+                : (_tenantService.UserId ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value);
+
+            if (!string.IsNullOrEmpty(sessionUserId))
+            {
+                DateTimeOffset startUtc;
+                DateTimeOffset endUtc;
+
+                if (request.WorkSessionStartTime.HasValue && request.WorkSessionEndTime.HasValue &&
+                    request.WorkSessionEndTime.Value > request.WorkSessionStartTime.Value)
+                {
+                    startUtc = request.WorkSessionStartTime.Value.ToUniversalTime();
+                    endUtc = request.WorkSessionEndTime.Value.ToUniversalTime();
+                }
+                else
+                {
+                    var targetDate = request.WorkSessionDate ??
+                        (task.StartDate.HasValue
+                            ? DateOnly.FromDateTime(task.StartDate.Value.ToOffset(WorkScheduleHelper.WibOffset).DateTime)
+                            : (DateOnly?)null);
+
+                    var resolved = await WorkScheduleHelper.ResolveTaskSessionWindowAsync(
+                        _context,
+                        sessionUserId,
+                        request.DurationMinutes!.Value,
+                        targetDate);
+                    startUtc = resolved.StartTimeUtc;
+                    endUtc = resolved.EndTimeUtc;
+                }
+
+                var durationSecs = Math.Max(1, (long)(endUtc - startUtc).TotalSeconds);
+                var session = new WorkSession
+                {
+                    TaskId = task.Id,
+                    UserId = sessionUserId,
+                    StartTime = startUtc,
+                    EndTime = endUtc,
+                    Duration = durationSecs,
+                    Notes = string.IsNullOrWhiteSpace(request.WorkSessionNotes)
+                        ? "Durasi awal saat pembuatan tugas"
+                        : request.WorkSessionNotes.Trim(),
+                    CreatedAt = DateTimeOffset.UtcNow
+                };
+                _context.Sessions.Add(session);
+                await _context.SaveChangesAsync();
+                task.Sessions.Add(session);
+            }
+        }
+
         if (_notificationService != null && !string.IsNullOrEmpty(task.AssignedToUserId) && task.AssignedToUserId != _tenantService.UserId)
         {
             var companyId = task.CompanyId ?? _tenantService.CompanyId ?? 1;
@@ -743,30 +797,52 @@ public class TasksController : ControllerBase
                 }
 
                 // 2. Add manual work session atomically if requested
-                if (request.LogManualSession && request.ManualSessionStartTime.HasValue && request.ManualSessionEndTime.HasValue)
+                if (request.LogManualSession)
                 {
-                    var duration = (long)(request.ManualSessionEndTime.Value - request.ManualSessionStartTime.Value).TotalSeconds;
-                    if (duration > 0)
+                    var sessionUserId = !string.IsNullOrEmpty(task.AssignedToUserId)
+                        ? task.AssignedToUserId
+                        : (!string.IsNullOrEmpty(task.CreatedByUserId) ? task.CreatedByUserId : (_tenantService.UserId ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value));
+
+                    if (!string.IsNullOrEmpty(sessionUserId))
                     {
-                        // When adding work session during task edit, attribute to the task's assigned user (or creator), NOT the admin editor
-                        var sessionUserId = !string.IsNullOrEmpty(task.AssignedToUserId)
-                            ? task.AssignedToUserId
-                            : (!string.IsNullOrEmpty(task.CreatedByUserId) ? task.CreatedByUserId : (_tenantService.UserId ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value));
+                        DateTimeOffset? startUtc = null;
+                        DateTimeOffset? endUtc = null;
 
-                        if (!string.IsNullOrEmpty(sessionUserId))
+                        if (request.ManualSessionStartTime.HasValue && request.ManualSessionEndTime.HasValue &&
+                            request.ManualSessionEndTime.Value > request.ManualSessionStartTime.Value)
                         {
-                            var session = new WorkSession
-                            {
-                                TaskId = task.Id,
-                                UserId = sessionUserId,
-                                StartTime = request.ManualSessionStartTime.Value,
-                                EndTime = request.ManualSessionEndTime.Value,
-                                Duration = duration,
-                                Notes = string.IsNullOrWhiteSpace(request.ManualSessionNotes) ? "Dicatat via Unified Save Form" : request.ManualSessionNotes.Trim(),
-                                CreatedAt = DateTimeOffset.UtcNow
-                            };
+                            startUtc = request.ManualSessionStartTime.Value.ToUniversalTime();
+                            endUtc = request.ManualSessionEndTime.Value.ToUniversalTime();
+                        }
+                        else if (request.ManualSessionDurationMinutes.HasValue && request.ManualSessionDurationMinutes.Value > 0)
+                        {
+                            var resolved = await WorkScheduleHelper.ResolveTaskSessionWindowAsync(
+                                _context,
+                                sessionUserId,
+                                request.ManualSessionDurationMinutes.Value,
+                                request.ManualSessionDate);
+                            startUtc = resolved.StartTimeUtc;
+                            endUtc = resolved.EndTimeUtc;
+                        }
 
-                            _context.Sessions.Add(session);
+                        if (startUtc.HasValue && endUtc.HasValue)
+                        {
+                            var duration = (long)(endUtc.Value - startUtc.Value).TotalSeconds;
+                            if (duration > 0)
+                            {
+                                var session = new WorkSession
+                                {
+                                    TaskId = task.Id,
+                                    UserId = sessionUserId,
+                                    StartTime = startUtc.Value,
+                                    EndTime = endUtc.Value,
+                                    Duration = duration,
+                                    Notes = string.IsNullOrWhiteSpace(request.ManualSessionNotes) ? "Dicatat via Unified Save Form" : request.ManualSessionNotes.Trim(),
+                                    CreatedAt = DateTimeOffset.UtcNow
+                                };
+
+                                _context.Sessions.Add(session);
+                            }
                         }
                     }
                 }
@@ -814,6 +890,143 @@ public class TasksController : ControllerBase
                 if (transaction != null) await transaction.RollbackAsync();
                 var innerMsg = ex.InnerException != null ? $" ({ex.InnerException.Message})" : "";
                 return StatusCode(500, new { success = false, message = "Gagal menyimpan perubahan: " + ex.Message + innerMsg });
+            }
+        });
+    }
+
+    [HttpGet("duration-preview")]
+    public async Task<IActionResult> PreviewTaskDuration(
+        [FromQuery] int durationMinutes = 60,
+        [FromQuery] DateOnly? workDate = null,
+        [FromQuery] string? userId = null)
+    {
+        var currentUserId = _tenantService.UserId ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(currentUserId)) return Unauthorized();
+
+        var targetUserId = !string.IsNullOrWhiteSpace(userId) && (_tenantService.IsAdmin || _tenantService.IsProjectManager)
+            ? userId.Trim()
+            : currentUserId;
+
+        var safeMinutes = Math.Clamp(durationMinutes, 1, 24 * 60);
+        var resolved = await WorkScheduleHelper.ResolveTaskSessionWindowAsync(
+            _context,
+            targetUserId,
+            safeMinutes,
+            workDate);
+
+        return Ok(new
+        {
+            success = true,
+            data = new
+            {
+                durationMinutes = safeMinutes,
+                startTime = resolved.StartTimeUtc,
+                endTime = resolved.EndTimeUtc,
+                startTimeLocal = resolved.StartTimeUtc.ToOffset(WorkScheduleHelper.WibOffset).ToString("yyyy-MM-ddTHH:mm"),
+                endTimeLocal = resolved.EndTimeUtc.ToOffset(WorkScheduleHelper.WibOffset).ToString("yyyy-MM-ddTHH:mm"),
+                alignedWithWorkingHours = resolved.AlignedWithWorkingHours,
+                workStartTime = resolved.WorkStartTime,
+                workEndTime = resolved.WorkEndTime
+            }
+        });
+    }
+
+    [HttpPost("{id:int}/duration")]
+    public async Task<IActionResult> AddTaskDuration(int id, [FromBody] AddTaskDurationRequest request)
+    {
+        var currentUserId = _tenantService.UserId ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(currentUserId)) return Unauthorized();
+
+        if (request.DurationMinutes <= 0 && (!request.StartTime.HasValue || !request.EndTime.HasValue))
+        {
+            return BadRequest(new { success = false, message = "Durasi pekerjaan harus lebih besar dari 0 menit." });
+        }
+
+        var task = await _context.Tasks.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == id);
+        if (task == null) return NotFound(new { success = false, message = "Tugas tidak ditemukan." });
+
+        // Izinkan pembuat tugas, penerima tugas (assignee), PM perusahaan sama, atau Admin untuk mencatat durasi
+        var isAssignee = !string.IsNullOrEmpty(task.AssignedToUserId) && task.AssignedToUserId == currentUserId;
+        if (!CanUserModifyTask(task) && !isAssignee)
+        {
+            return StatusCode(403, new { success = false, message = "Anda tidak memiliki izin untuk menambahkan durasi pada tugas ini." });
+        }
+
+        var sessionUserId = !string.IsNullOrEmpty(task.AssignedToUserId)
+            ? task.AssignedToUserId
+            : currentUserId;
+
+        DateTimeOffset startUtc;
+        DateTimeOffset endUtc;
+        bool alignedWithWorkingHours;
+        string workStartTime;
+        string workEndTime;
+
+        if (request.StartTime.HasValue && request.EndTime.HasValue && request.EndTime.Value > request.StartTime.Value)
+        {
+            var schedule = await WorkScheduleHelper.GetUserWorkScheduleAsync(_context, sessionUserId);
+            startUtc = request.StartTime.Value.ToUniversalTime();
+            endUtc = request.EndTime.Value.ToUniversalTime();
+            alignedWithWorkingHours = schedule.AlignTaskDurationWithWorkingHours;
+            workStartTime = schedule.WorkStartTime;
+            workEndTime = schedule.WorkEndTime;
+        }
+        else
+        {
+            var resolved = await WorkScheduleHelper.ResolveTaskSessionWindowAsync(
+                _context,
+                sessionUserId,
+                request.DurationMinutes,
+                request.WorkDate);
+            startUtc = resolved.StartTimeUtc;
+            endUtc = resolved.EndTimeUtc;
+            alignedWithWorkingHours = resolved.AlignedWithWorkingHours;
+            workStartTime = resolved.WorkStartTime;
+            workEndTime = resolved.WorkEndTime;
+        }
+
+        var durationSeconds = Math.Max(1, (long)(endUtc - startUtc).TotalSeconds);
+        var session = new WorkSession
+        {
+            TaskId = task.Id,
+            UserId = sessionUserId,
+            StartTime = startUtc,
+            EndTime = endUtc,
+            Duration = durationSeconds,
+            Notes = string.IsNullOrWhiteSpace(request.Notes)
+                ? (alignedWithWorkingHours
+                    ? $"Durasi kerja ({workStartTime}-{workEndTime})"
+                    : "Durasi kerja (mulai saat ini)")
+                : request.Notes.Trim(),
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        _context.Sessions.Add(session);
+        task.UpdatedAt = DateTimeOffset.UtcNow;
+        await _context.SaveChangesAsync();
+
+        var startWib = startUtc.ToOffset(WorkScheduleHelper.WibOffset);
+        var endWib = endUtc.ToOffset(WorkScheduleHelper.WibOffset);
+
+        return Ok(new
+        {
+            success = true,
+            message = alignedWithWorkingHours
+                ? $"Durasi pekerjaan berhasil ditambahkan sesuai jam kerja ({startWib:HH:mm} - {endWib:HH:mm})."
+                : $"Durasi pekerjaan berhasil ditambahkan mulai saat ini ({startWib:HH:mm} - {endWib:HH:mm}).",
+            data = new
+            {
+                sessionId = session.Id,
+                taskId = task.Id,
+                userId = session.UserId,
+                startTime = session.StartTime,
+                endTime = session.EndTime,
+                duration = session.Duration,
+                durationHours = Math.Round(session.Duration / 3600.0, 2),
+                notes = session.Notes,
+                alignedWithWorkingHours,
+                workStartTime,
+                workEndTime
             }
         });
     }

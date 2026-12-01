@@ -128,6 +128,9 @@ export default function ConfigurationPage() {
     AppName: "TrackerKerja Modern",
     CompanyDisplayName: "Wahana Central Holding",
     DefaultCurrency: "IDR",
+    TaskDurationAlignWithWorkingHours: "true",
+    DefaultWorkStartTime: "08:00",
+    DefaultWorkEndTime: "17:00",
     MaxChatAttachmentSizeMb: "25",
     LoginIllustrationUrl: "",
     LoginIllustrationType: "default",
@@ -1558,6 +1561,92 @@ export default function ConfigurationPage() {
               <span className="mt-1 text-[11px] text-gray-400">
                 Digunakan pada perhitungan burn rate dan anggaran proyek (misal: IDR, USD).
               </span>
+            </div>
+          </div>
+
+          {/* Pengaturan Durasi Pekerjaan Task & Jam Kerja */}
+          <div className="mt-8 pt-6 border-t border-gray-100 dark:border-gray-800">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                <Clock className="h-4 w-4" />
+              </span>
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                Pengaturan Durasi Pekerjaan Task & Jam Kerja
+              </h3>
+            </div>
+            <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+              Atur bagaimana sistem menentukan rentang waktu mulai dan selesai ketika pengguna memasukkan durasi pekerjaan pada Task.
+            </p>
+
+            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20 space-y-4">
+              <label className="flex items-start gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={
+                    String(settings.TaskDurationAlignWithWorkingHours ?? "true").toLowerCase() !== "false" &&
+                    String(settings.TaskDurationAlignWithWorkingHours ?? "true") !== "0"
+                  }
+                  onChange={(e) =>
+                    handleFieldChange("TaskDurationAlignWithWorkingHours", e.target.checked ? "true" : "false")
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
+                />
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-gray-900 dark:text-white">
+                      Sesuaikan dengan waktu kerja
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                        String(settings.TaskDurationAlignWithWorkingHours ?? "true").toLowerCase() !== "false"
+                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                          : "bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300"
+                      )}
+                    >
+                      {String(settings.TaskDurationAlignWithWorkingHours ?? "true").toLowerCase() !== "false"
+                        ? "Aktif (Sesuai Jam Kerja)"
+                        : "Nonaktif (Mulai Saat Ini)"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
+                    Jika <strong>dicentang</strong>, durasi pekerjaan yang ditambahkan pada Task akan dijadwalkan mengikuti rentang jam kerja pengguna (default{" "}
+                    <strong>{settings.DefaultWorkStartTime || "08:00"} – {settings.DefaultWorkEndTime || "17:00"}</strong> atau sesuai jadwal yang diubah pengguna pada halaman Presensi). Jika <strong>tidak dicentang</strong>, waktu pengerjaan akan dimulai dari <strong>waktu saat ini</strong>.
+                  </p>
+                </div>
+              </label>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-3 border-t border-emerald-200/60 dark:border-emerald-900/40">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-gray-700 dark:text-gray-300">
+                    Jam Masuk Kerja Default (Clock In)
+                  </label>
+                  <Input
+                    type="time"
+                    value={settings.DefaultWorkStartTime || "08:00"}
+                    onChange={(e) => handleFieldChange("DefaultWorkStartTime", e.target.value)}
+                    className="w-44 bg-white dark:bg-gray-900 font-semibold"
+                  />
+                  <span className="mt-1 block text-[11px] text-gray-500 dark:text-gray-400">
+                    Bawaan sistem: 08:00 pagi (pengguna dapat mengubah jadwal pribadinya di halaman Presensi).
+                  </span>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-gray-700 dark:text-gray-300">
+                    Jam Pulang Kerja Default (Clock Out)
+                  </label>
+                  <Input
+                    type="time"
+                    value={settings.DefaultWorkEndTime || "17:00"}
+                    onChange={(e) => handleFieldChange("DefaultWorkEndTime", e.target.value)}
+                    className="w-44 bg-white dark:bg-gray-900 font-semibold"
+                  />
+                  <span className="mt-1 block text-[11px] text-gray-500 dark:text-gray-400">
+                    Bawaan sistem: 17:00 sore.
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
 
