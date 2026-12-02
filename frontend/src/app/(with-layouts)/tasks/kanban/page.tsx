@@ -43,6 +43,7 @@ import {
 } from "@/components/tailgrids/core/dialog";
 import { ImportExcelDialog } from "@/components/tasks/import-excel-dialog";
 import { CreateTaskDialog } from "@/components/tasks/create-task-dialog";
+import { parseTaskStatus, parseTaskPriority } from "@/utils/task-status";
 import { toast } from "sonner";
 import Link from "next/link";
 
@@ -633,7 +634,7 @@ export default function KanbanPage() {
       </div>
 
       {/* 2. Interactive Filter Toolbar */}
-      <div className="rounded-2xl border border-gray-200/80 bg-white p-3.5 shadow-xs dark:border-gray-800 dark:bg-gray-900">
+      <div className="rounded-2xl border border-card-border bg-card-background p-3.5 shadow-xs text-text-primary">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           {/* Search Box */}
           <div className="relative flex-1">
@@ -961,19 +962,19 @@ export default function KanbanPage() {
               className={`flex flex-col rounded-2xl border transition-all duration-200 p-4 shadow-xs min-h-[540px] ${
                 isDropActive
                   ? `${col.dropZoneHighlight} scale-[1.01]`
-                  : "border-gray-200/80 bg-gray-50/70 dark:border-gray-800 dark:bg-gray-900/60"
+                  : "border-card-border bg-gray-50/80 dark:bg-card-background text-text-primary"
               } ${!isMobileVisible ? "hidden md:flex" : "flex"}`}
             >
               {/* Column Header */}
-              <div className="mb-3.5 flex items-center justify-between border-b border-gray-200/70 pb-3 dark:border-gray-800">
+              <div className="mb-3.5 flex items-center justify-between border-b border-card-border pb-3">
                 <div className="flex items-center gap-2">
                   <span
                     className={`h-2.5 w-2.5 rounded-full ${col.badgeColor}`}
                   />
-                  <h3 className="font-extrabold text-xs text-gray-900 dark:text-white uppercase tracking-wider">
+                  <h3 className="font-extrabold text-xs text-text-primary uppercase tracking-wider">
                     {col.shortTitle}
                   </h3>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-black text-gray-600 shadow-xs dark:bg-gray-800 dark:text-gray-300">
+                  <span className="rounded-full border border-card-border bg-white dark:bg-card-surface-area px-2 py-0.5 text-[11px] font-black text-text-secondary shadow-xs">
                     {tasksInCol.length}
                   </span>
                   {col.id === "Done" && (
@@ -1018,12 +1019,14 @@ export default function KanbanPage() {
               <div className="flex-1 space-y-3.5 overflow-y-auto max-h-[calc(100vh-250px)] pr-1">
                 {tasksInCol.map((task: any) => {
                   const isBeingDragged = draggedTaskId === task.id;
+                  const taskStatusNum = parseTaskStatus(task.status);
+                  const taskPriorityNum = parseTaskPriority(task.priority);
                   const prio =
-                    priorityConfig[task.priority] || priorityConfig[1];
+                    priorityConfig[taskPriorityNum] || priorityConfig[1];
                   const isOverdue =
                     task.dueDate &&
                     new Date(task.dueDate) < new Date() &&
-                    task.status !== 2;
+                    taskStatusNum !== 2;
 
                   // Active timer check
                   const activeSession = activeTimers.find(
@@ -1041,18 +1044,18 @@ export default function KanbanPage() {
                       draggable={true}
                       onDragStart={(e) => handleDragStart(e, task.id)}
                       onDragEnd={handleDragEnd}
-                      className={`group relative rounded-xl border p-4 shadow-xs transition-all duration-200 cursor-grab active:cursor-grabbing select-none ${
+                      className={`group relative rounded-xl border p-4 shadow-xs transition-all duration-200 cursor-grab active:cursor-grabbing select-none text-text-primary ${
                         isBeingDragged
-                          ? "opacity-35 scale-[0.98] border-dashed border-indigo-500 bg-indigo-50/50"
+                          ? "opacity-40 scale-[0.98] border-dashed border-primary-500 bg-primary-500/10"
                           : isTimerRunning
-                            ? "border-emerald-400 bg-white shadow-emerald-500/10 ring-2 ring-emerald-500/30 dark:border-emerald-600 dark:bg-gray-850"
-                            : "border-gray-200/80 bg-white hover:border-indigo-400 hover:shadow-md dark:border-gray-800 dark:bg-gray-850 dark:hover:border-indigo-600"
+                            ? "border-emerald-500 bg-white dark:bg-card-surface-area shadow-emerald-500/10 ring-2 ring-emerald-500/30"
+                            : "border-card-border bg-white dark:bg-card-surface-area hover:border-primary-500 hover:shadow-md"
                       }`}
                     >
                       {/* Top Bar: Drag Handle, Project & Priority Badges */}
                       <div className="flex items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1.5 truncate">
-                          <GripVertical className="h-3.5 w-3.5 shrink-0 text-gray-300 group-hover:text-gray-500 transition dark:text-gray-600 dark:group-hover:text-gray-400" />
+                          <GripVertical className="h-3.5 w-3.5 shrink-0 text-text-secondary/60 group-hover:text-text-primary transition" />
                           {task.projectName ? (
                             <span
                               className="rounded px-1.5 py-0.5 text-[9px] font-bold text-white truncate max-w-[120px]"
@@ -1063,7 +1066,7 @@ export default function KanbanPage() {
                               {task.projectName}
                             </span>
                           ) : (
-                            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+                            <span className="rounded border border-card-border bg-card-background px-1.5 py-0.5 text-[9px] font-medium text-text-secondary">
                               Umum
                             </span>
                           )}
@@ -1084,7 +1087,7 @@ export default function KanbanPage() {
                           className="flex-1"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <h4 className="text-sm font-bold text-gray-900 hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400 leading-snug transition-colors">
+                          <h4 className="text-sm font-bold text-text-primary hover:text-primary-500 leading-snug transition-colors">
                             {task.title}
                           </h4>
                         </Link>
@@ -1094,7 +1097,7 @@ export default function KanbanPage() {
                             e.stopPropagation();
                             setQuickViewTask(task);
                           }}
-                          className="shrink-0 p-1 text-gray-300 hover:text-indigo-600 dark:text-gray-600 dark:hover:text-indigo-400 transition"
+                          className="shrink-0 p-1 text-text-secondary hover:text-primary-500 transition"
                           title="Lihat Pratinjau Cepat"
                         >
                           <Eye className="h-3.5 w-3.5" />
@@ -1103,15 +1106,15 @@ export default function KanbanPage() {
 
                       {/* Milestone Tag */}
                       {task.milestone && (
-                        <div className="mt-1 flex items-center gap-1 text-[10px] text-gray-400 font-medium">
-                          <MilestoneIcon className="h-3 w-3 text-indigo-400" />
+                        <div className="mt-1 flex items-center gap-1 text-[10px] text-text-secondary font-medium">
+                          <MilestoneIcon className="h-3 w-3 text-primary-500" />
                           <span>{task.milestone}</span>
                         </div>
                       )}
 
                       {/* Live Timer Running Indicator Banner */}
                       {isTimerRunning && (
-                        <div className="mt-2.5 flex items-center justify-between rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                        <div className="mt-2.5 flex items-center justify-between rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
                           <div className="flex items-center gap-1.5">
                             <span className="relative flex h-2 w-2">
                               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -1139,8 +1142,8 @@ export default function KanbanPage() {
 
                       {/* Obstacle Alert */}
                       {task.obstacle && (
-                        <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-rose-50 p-2 text-[11px] text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200/60 dark:border-rose-900/60">
-                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                        <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-rose-500/10 p-2 text-[11px] text-rose-700 dark:text-rose-200 border border-rose-500/30">
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500 dark:text-rose-400" />
                           <span className="line-clamp-2 leading-tight">
                             <strong>Kendala:</strong> {task.obstacle}
                           </span>
@@ -1149,8 +1152,8 @@ export default function KanbanPage() {
 
                       {/* Solution Highlight */}
                       {task.solution && (
-                        <div className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-emerald-50 p-2 text-[11px] text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-900/60">
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <div className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-emerald-500/10 p-2 text-[11px] text-emerald-700 dark:text-emerald-200 border border-emerald-500/30">
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500 dark:text-emerald-400" />
                           <span className="line-clamp-2 leading-tight">
                             <strong>Solusi:</strong> {task.solution}
                           </span>
@@ -1158,10 +1161,10 @@ export default function KanbanPage() {
                       )}
 
                       {/* Subtasks Count & Due Date Badges */}
-                      <div className="mt-2.5 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
+                      <div className="mt-2.5 flex items-center justify-between text-[11px] text-text-secondary">
                         {/* Subtasks Counter */}
                         {task.subtasksCount > 0 ? (
-                          <div className="flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-400">
+                          <div className="flex items-center gap-1 font-semibold text-primary-600 dark:text-primary-400">
                             <CheckSquare className="h-3.5 w-3.5" />
                             <span>
                               {task.completedSubtasksCount || 0}/
@@ -1178,7 +1181,7 @@ export default function KanbanPage() {
                             className={`flex items-center gap-1 font-medium text-[10px] ${
                               isOverdue
                                 ? "text-rose-600 font-bold dark:text-rose-400"
-                                : "text-gray-400"
+                                : "text-text-secondary"
                             }`}
                           >
                             <Calendar className="h-3 w-3" />
@@ -1195,18 +1198,18 @@ export default function KanbanPage() {
 
                       {/* Progress Bar */}
                       <div className="mt-2.5">
-                        <div className="flex items-center justify-between text-[10px] text-gray-400 mb-1">
+                        <div className="flex items-center justify-between text-[10px] text-text-secondary mb-1">
                           <span>Progres</span>
-                          <span className="font-bold text-gray-600 dark:text-gray-300">
+                          <span className="font-bold text-text-primary">
                             {task.progress}%
                           </span>
                         </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200/80 dark:bg-white/10">
                           <div
                             className={`h-full transition-all duration-300 ${
                               task.progress === 100
                                 ? "bg-emerald-500"
-                                : "bg-indigo-600"
+                                : "bg-primary-500"
                             }`}
                             style={{ width: `${task.progress}%` }}
                           />
@@ -1214,18 +1217,18 @@ export default function KanbanPage() {
                       </div>
 
                       {/* Card Footer: Assignee PIC (Prominent) + Quick Action Buttons */}
-                      <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-2.5 dark:border-gray-800">
+                      <div className="mt-3 flex items-center justify-between border-t border-card-border pt-2.5">
                         {/* Assignee Avatar & Name */}
                         <div
                           className="flex items-center gap-1.5 min-w-0 pr-2"
                           title={`Ditugaskan kepada: ${task.assignedToUserName || "Belum ada PIC"}`}
                         >
-                          <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 ring-1 ring-indigo-200 dark:ring-indigo-800">
+                          <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary-500/15 text-[10px] font-bold text-primary-600 dark:text-primary-300 ring-1 ring-primary-500/30">
                             {(task.assignedToUserName || "U")[0].toUpperCase()}
                           </div>
-                          <span className="truncate text-[11px] font-semibold text-gray-700 dark:text-gray-200">
+                          <span className="truncate text-[11px] font-semibold text-text-primary">
                             {task.assignedToUserName || (
-                              <span className="text-gray-400 italic">
+                              <span className="text-text-secondary italic">
                                 Belum ada PIC
                               </span>
                             )}
@@ -1238,7 +1241,7 @@ export default function KanbanPage() {
                             <Button
                               size="sm"
                               variant="ghost"
-                              className="h-6 w-6 p-0 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+                              className="h-6 w-6 p-0 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15"
                               title="Mulai Live Timer Untuk Tugas Ini"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1251,7 +1254,7 @@ export default function KanbanPage() {
 
                           {/* Quick Status Select */}
                           <select
-                            value={task.status}
+                            value={taskStatusNum}
                             onClick={(e) => e.stopPropagation()}
                             onChange={(e) => {
                               e.stopPropagation();
@@ -1260,7 +1263,7 @@ export default function KanbanPage() {
                                 status: Number(e.target.value),
                               });
                             }}
-                            className="rounded-lg border border-gray-200 bg-white dark:bg-gray-800 px-1.5 py-0.5 text-[10px] font-bold text-gray-700 dark:border-gray-700 dark:text-gray-300"
+                            className="rounded-lg border border-card-border bg-card-background px-1.5 py-0.5 text-[10px] font-bold text-text-primary outline-none focus:border-primary-500"
                             title="Pindah Status Tugas"
                           >
                             <option value={0}>📋 Todo</option>
@@ -1277,12 +1280,12 @@ export default function KanbanPage() {
 
                 {/* Empty State */}
                 {tasksInCol.length === 0 && !isDropActive && (
-                  <div className="py-14 text-center text-xs text-gray-400 border border-dashed border-gray-200/90 rounded-2xl dark:border-gray-800 p-4">
+                  <div className="py-14 text-center text-xs text-text-secondary border border-dashed border-card-border rounded-2xl p-4">
                     <p>Tidak ada tugas di kolom {col.shortTitle}.</p>
                     <button
                       type="button"
                       onClick={() => openCreateDialogForStatus(col.statusValue)}
-                      className="mt-2.5 inline-flex items-center gap-1 text-indigo-600 hover:underline font-bold dark:text-indigo-400"
+                      className="mt-2.5 inline-flex items-center gap-1 text-primary-600 hover:underline font-bold dark:text-primary-400"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Tambah Tugas
@@ -1309,10 +1312,10 @@ export default function KanbanPage() {
                 </span>
                 <span
                   className={`rounded border px-2 py-0.5 text-[10px] font-bold ${
-                    priorityConfig[quickViewTask.priority]?.badge
+                    priorityConfig[parseTaskPriority(quickViewTask.priority)]?.badge
                   }`}
                 >
-                  Prioritas: {priorityConfig[quickViewTask.priority]?.label}
+                  Prioritas: {priorityConfig[parseTaskPriority(quickViewTask.priority)]?.label}
                 </span>
               </div>
               <DialogTitle className="mt-2 text-base font-extrabold text-gray-900 dark:text-white leading-snug">
