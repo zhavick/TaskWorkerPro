@@ -269,4 +269,68 @@ public class DuplicateTaskDetectionTests
         var total = await _context.Tasks.CountAsync(t => t.Title == "Rapat Koordinasi Mingguan");
         total.Should().Be(1);
     }
+
+    [Fact]
+    public async Task TasksController_GetDuplicateTasks_SupportsExactAndTitleMatchModes()
+    {
+        var now = DateTimeOffset.UtcNow;
+        _context.Projects.Add(new Project { Id = 2, Name = "Proyek Beta", CompanyId = 10 });
+        _context.Tasks.AddRange(
+            new WorkTask
+            {
+                Id = 601,
+                Title = "Integrasi Payment Gateway",
+                CompanyId = 10,
+                ProjectId = 1,
+                AssignedToUserId = "user-1",
+                CreatedAt = now.AddHours(-3)
+            },
+            new WorkTask
+            {
+                Id = 602, // Exact duplicate (same title, project, PIC)
+                Title = "Integrasi Payment Gateway",
+                CompanyId = 10,
+                ProjectId = 1,
+                AssignedToUserId = "user-1",
+                CreatedAt = now.AddHours(-2)
+            },
+            new WorkTask
+            {
+                Id = 603, // Same title in different project
+                Title = "Setup CI/CD Pipeline",
+                CompanyId = 10,
+                ProjectId = 1,
+                AssignedToUserId = "user-1",
+                CreatedAt = now.AddHours(-2)
+            },
+            new WorkTask
+            {
+                Id = 604, // Same title in Project 2
+                Title = "Setup CI/CD Pipeline",
+                CompanyId = 10,
+                ProjectId = 2,
+                AssignedToUserId = "user-1",
+                CreatedAt = now.AddHours(-1)
+            }
+        );
+        await _context.SaveChangesAsync();
+
+        var controller = new TasksController(_context, _tenantService);
+
+        // Mode exact: only "Integrasi Payment Gateway"
+        var exactRes = await controller.GetDuplicateTasks(matchMode: "exact") as OkObjectResult;
+        exactRes.Should().NotBeNull();
+        var exactSummary = exactRes!.Value!.GetType().GetProperty("data")?.GetValue(exactRes.Value) as DuplicateTasksSummaryDto;
+        exactSummary.Should().NotBeNull();
+        exactSummary!.TotalDuplicateGroups.Should().Be(1);
+        exactSummary.Groups.First().Title.Should().Be("Integrasi Payment Gateway");
+
+        // Mode title: detects both duplicate titles across projects
+        var titleRes = await controller.GetDuplicateTasks(matchMode: "title") as OkObjectResult;
+        titleRes.Should().NotBeNull();
+        var titleSummary = titleRes!.Value!.GetType().GetProperty("data")?.GetValue(titleRes.Value) as DuplicateTasksSummaryDto;
+        titleSummary.Should().NotBeNull();
+        titleSummary!.TotalDuplicateGroups.Should().Be(2);
+        titleSummary.Groups.Select(g => g.Title).Should().Contain(new[] { "Integrasi Payment Gateway", "Setup CI/CD Pipeline" });
+    }
 }

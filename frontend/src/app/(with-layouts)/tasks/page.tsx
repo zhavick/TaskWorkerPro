@@ -37,6 +37,7 @@ import {
   ChevronUp,
   CalendarDays,
   User,
+  Copy,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -58,6 +59,7 @@ import { ImportExcelDialog } from "@/components/tasks/import-excel-dialog";
 import { ExportTasksDialog } from "@/components/tasks/export-excel-dialog";
 import { CreateTaskDialog } from "@/components/tasks/create-task-dialog";
 import { AddDurationDialog } from "@/components/tasks/add-duration-dialog";
+import { CheckDuplicatesDialog } from "@/components/tasks/check-duplicates-dialog";
 import { toast } from "sonner";
 import Link from "next/link";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -92,6 +94,9 @@ export default function TasksListPage() {
   // Add Duration Quick Modal state
   const [durationModalOpen, setDurationModalOpen] = useState(false);
   const [durationTargetTask, setDurationTargetTask] = useState<any | null>(null);
+
+  // Duplicate Check Modal state
+  const [duplicateCheckModalOpen, setDuplicateCheckModalOpen] = useState(false);
 
   // Paging state: 20, 50, 100, 200
   const [page, setPage] = useState<number>(1);
@@ -501,6 +506,15 @@ export default function TasksListPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setDuplicateCheckModalOpen(true)}
+            className="gap-2 border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-400 dark:hover:bg-amber-950/40 text-xs"
+            title="Periksa apakah terdapat duplikasi data tugas yang sudah masuk"
+          >
+            <Copy className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            Cek Duplikasi
+          </Button>
           <Button
             variant="outline"
             onClick={() => setImportModalOpen(true)}
@@ -1889,6 +1903,14 @@ export default function TasksListPage() {
         open={durationModalOpen}
         onOpenChange={setDurationModalOpen}
         task={durationTargetTask}
+      />
+
+      {/* Modal Cek Duplikasi Tugas */}
+      <CheckDuplicatesDialog
+        open={duplicateCheckModalOpen}
+        onOpenChange={setDuplicateCheckModalOpen}
+        projectId={projectFilter}
+        onlyMyTasks={onlyMyTasks}
       />
     </div>
   );

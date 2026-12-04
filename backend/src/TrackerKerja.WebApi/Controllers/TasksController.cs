@@ -333,6 +333,222 @@ public class TasksController : ControllerBase
         return Ok(new { success = true, data = kanban });
     }
 
+    [HttpGet("duplicates")]
+    public async Task<IActionResult> GetDuplicateTasks(
+        [FromQuery] int? projectId = null,
+        [FromQuery] string? filter = null,
+        [FromQuery] string? matchMode = "exact")
+    {
+        var summary = await BuildDuplicateTasksSummaryAsync(projectId, filter, matchMode);
+        return Ok(new { success = true, data = summary });
+    }
+
+    [HttpPost("duplicates/cleanup")]
+    public async Task<IActionResult> CleanupDuplicateTasks([FromBody] CleanupDuplicateTasksRequest? request = null)
+    {
+        var summary = await BuildDuplicateTasksSummaryAsync(null, null, "exact");
+        if (summary.TotalRedundantTasks == 0)
+        {
+            return Ok(new
+            {
+                success = true,
+                message = "Tidak ditemukan tugas duplikat untuk dibersihkan.",
+                deletedCount = 0
+            });
+        }
+
+        var redundantIdsToDelete = new HashSet<int>();
+        var remappingMap = new Dictionary<int, int>();
+
+        foreach (var grp in summary.Groups)
+        {
+            foreach (var dup in grp.DuplicateCopies)
+            {
+                if (request?.DuplicateTaskIds == null || request.DuplicateTaskIds.Count == 0 || request.DuplicateTaskIds.Contains(dup.Id))
+                {
+                    redundantIdsToDelete.Add(dup.Id);
+                    remappingMap[dup.Id] = grp.PrimaryTask.Id;
+                }
+            }
+        }
+
+        if (redundantIdsToDelete.Count == 0)
+        {
+            return Ok(new
+            {
+                success = true,
+                message = "Tidak ada ID tugas duplikat yang cocok untuk dibersihkan.",
+                deletedCount = 0
+            });
+        }
+
+        var tasksToDelete = await _context.Tasks
+            .Where(t => redundantIdsToDelete.Contains(t.Id))
+            .ToListAsync();
+
+        // Pastikan izin modifikasi berlaku untuk non-admin
+        var modifiableTasks = tasksToDelete.Where(CanUserModifyTask).ToList();
+        if (modifiableTasks.Count == 0)
+        {
+            return StatusCode(403, new
+            {
+                success = false,
+                message = "Anda tidak memiliki izin untuk menghapus tugas duplikat terpilih."
+            });
+        }
+
+        var allowedIds = modifiableTasks.Select(t => t.Id).ToHashSet();
+
+        foreach (var (dupId, primaryId) in remappingMap)
+        {
+            if (!allowedIds.Contains(dupId)) continue;
+
+            var sessions = await _context.Sessions.Where(s => s.TaskId == dupId).ToListAsync();
+            foreach (var s in sessions) s.TaskId = primaryId;
+
+            var notes = await _context.Notes.Where(n => n.TaskId == dupId).ToListAsync();
+            foreach (var n in notes) n.TaskId = primaryId;
+
+            var subtasks = await _context.Tasks.Where(t => t.ParentTaskId == dupId).ToListAsync();
+            foreach (var sub in subtasks) sub.ParentTaskId = primaryId;
+        }
+
+        _context.Tasks.RemoveRange(modifiableTasks);
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            success = true,
+            message = $"Berhasil membersihkan {modifiableTasks.Count} tugas duplikat. Data asli dipertahankan dan sesi/catatan terkait telah dialihkan.",
+            deletedCount = modifiableTasks.Count,
+            cleanedTaskIds = modifiableTasks.Select(t => t.Id).ToList()
+        });
+    }
+
+    private async Task<DuplicateTasksSummaryDto> BuildDuplicateTasksSummaryAsync(
+        int? projectId,
+        string? filter,
+        string? matchMode)
+    {
+        var tasksQuery = _context.Tasks
+            .Include(t => t.Project)
+            .Include(t => t.AssignedToUser)
+            .AsNoTracking()
+            .Where(t => t.ParentTaskId == null)
+            .AsQueryable();
+
+        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue)
+        {
+            tasksQuery = tasksQuery.Where(t => t.CompanyId == _tenantService.CompanyId.Value);
+        }
+
+        if (string.Equals(filter, "mine", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(_tenantService.UserId))
+        {
+            tasksQuery = tasksQuery.Where(t => t.AssignedToUserId == _tenantService.UserId);
+        }
+
+        if (projectId.HasValue)
+        {
+            if (projectId.Value <= 0)
+                tasksQuery = tasksQuery.Where(t => t.ProjectId == null);
+            else
+                tasksQuery = tasksQuery.Where(t => t.ProjectId == projectId.Value);
+        }
+
+        var allTasks = await tasksQuery
+            .Select(t => new
+            {
+                t.Id,
+                Title = t.Title != null ? t.Title.Trim() : string.Empty,
+                Description = t.Description != null ? t.Description.Trim() : string.Empty,
+                t.ProjectId,
+                ProjectName = t.Project != null ? t.Project.Name : "Tanpa Proyek",
+                t.AssignedToUserId,
+                AssignedToUserName = t.AssignedToUser != null ? (t.AssignedToUser.FullName ?? t.AssignedToUser.UserName ?? "Anggota") : "Belum Ditugaskan",
+                t.CompanyId,
+                Status = t.Status.ToString(),
+                Priority = t.Priority.ToString(),
+                t.CreatedAt
+            })
+            .ToListAsync();
+
+        var isTitleOnly = string.Equals(matchMode, "title", StringComparison.OrdinalIgnoreCase);
+
+        var grouped = isTitleOnly
+            ? allTasks
+                .Where(t => !string.IsNullOrWhiteSpace(t.Title))
+                .GroupBy(t => $"{t.CompanyId ?? 0}__TITLE__{t.Title.ToLowerInvariant()}")
+                .Where(g => g.Count() > 1)
+                .ToList()
+            : allTasks
+                .Where(t => !string.IsNullOrWhiteSpace(t.Title))
+                .GroupBy(t => $"{t.CompanyId ?? 0}_{t.ProjectId ?? 0}_{t.AssignedToUserId ?? string.Empty}_{t.Title.ToLowerInvariant()}")
+                .Where(g => g.Count() > 1)
+                .ToList();
+
+        var groupDtos = new List<DuplicateTaskGroupDto>();
+        int totalRedundant = 0;
+
+        foreach (var g in grouped)
+        {
+            var ordered = g.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToList();
+            var primary = ordered.First();
+            var duplicates = ordered.Skip(1).ToList();
+            totalRedundant += duplicates.Count;
+
+            var primaryDto = new DuplicateTaskItemDto(
+                primary.Id,
+                primary.Title,
+                primary.Description,
+                primary.ProjectId == 0 ? null : primary.ProjectId,
+                primary.ProjectName,
+                string.IsNullOrEmpty(primary.AssignedToUserId) ? null : primary.AssignedToUserId,
+                primary.AssignedToUserName,
+                primary.CompanyId == 0 ? null : primary.CompanyId,
+                primary.Status,
+                primary.Priority,
+                primary.CreatedAt
+            );
+
+            var dupDtos = duplicates.Select(d => new DuplicateTaskItemDto(
+                d.Id,
+                d.Title,
+                d.Description,
+                d.ProjectId == 0 ? null : d.ProjectId,
+                d.ProjectName,
+                string.IsNullOrEmpty(d.AssignedToUserId) ? null : d.AssignedToUserId,
+                d.AssignedToUserName,
+                d.CompanyId == 0 ? null : d.CompanyId,
+                d.Status,
+                d.Priority,
+                d.CreatedAt
+            )).ToList();
+
+            groupDtos.Add(new DuplicateTaskGroupDto(
+                GroupKey: g.Key,
+                Title: primary.Title,
+                ProjectId: primary.ProjectId == 0 ? null : primary.ProjectId,
+                ProjectName: isTitleOnly
+                    ? string.Join(", ", ordered.Select(x => x.ProjectName).Distinct())
+                    : primary.ProjectName,
+                AssignedToUserId: string.IsNullOrEmpty(primary.AssignedToUserId) ? null : primary.AssignedToUserId,
+                AssignedToUserName: isTitleOnly
+                    ? string.Join(", ", ordered.Select(x => x.AssignedToUserName).Distinct())
+                    : primary.AssignedToUserName,
+                TotalCopies: ordered.Count,
+                RedundantCopiesCount: duplicates.Count,
+                PrimaryTask: primaryDto,
+                DuplicateCopies: dupDtos
+            ));
+        }
+
+        return new DuplicateTasksSummaryDto(
+            TotalDuplicateGroups: groupDtos.Count,
+            TotalRedundantTasks: totalRedundant,
+            Groups: groupDtos.OrderByDescending(g => g.TotalCopies).ThenBy(g => g.Title).ToList()
+        );
+    }
+
     [HttpGet("summary")]
     public async Task<IActionResult> GetSummary(
         [FromQuery] int? projectId = null,
