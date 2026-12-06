@@ -9,6 +9,15 @@ public enum TaskImportValidationStatus
     Error
 }
 
+public record ImportDiscrepancyItemDto(
+    int RowIndex,
+    int ExcelRowNumber,
+    string? SheetName,
+    string Title,
+    string Category,
+    string Reason
+);
+
 public record TaskImportRowDto(
     int RowIndex,
     string? TaskCode,
@@ -35,7 +44,11 @@ public record TaskImportRowDto(
     string? PicEmail = null,
     string? Notes = null,
     List<string>? Differences = null,
-    bool HasDifferences = false
+    bool HasDifferences = false,
+    bool IsDuplicateInFile = false,
+    int? DuplicateOfRowIndex = null,
+    string? SheetName = null,
+    int ExcelRowNumber = 0
 );
 
 public record TaskImportPreviewDto(
@@ -49,7 +62,11 @@ public record TaskImportPreviewDto(
     string? DetectedCompanyName = null,
     int UpdatedCount = 0,
     int UnchangedCount = 0,
-    int NewCount = 0
+    int NewCount = 0,
+    int DuplicateInFileCount = 0,
+    int SkippedEmptyRowsCount = 0,
+    List<string>? ProcessedSheets = null,
+    List<string>? IgnoredSheets = null
 );
 
 public record TaskImportCommitRequest(
@@ -72,5 +89,9 @@ public record TaskImportResultDto(
     int TotalProjectsCreated,
     List<string> Messages,
     int TotalUsersCreated = 0,
-    int TotalUpdated = 0
+    int TotalUpdated = 0,
+    int TotalCreated = 0,
+    int TotalDuplicatesInFile = 0,
+    int TotalSkipped = 0,
+    List<ImportDiscrepancyItemDto>? Discrepancies = null
 );

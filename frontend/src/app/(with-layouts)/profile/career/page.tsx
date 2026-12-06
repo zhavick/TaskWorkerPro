@@ -98,19 +98,26 @@ export default function CareerAndSkillPage() {
       skills: UserSkillItem[];
     }) => {
       const response = await apiClient.put("/profile/details", {
-        careers: payload.careers.map((c) => ({
-          companyName: c.companyName.trim(),
-          startYear: Number(c.startYear),
-          startMonth: Number(c.startMonth),
-          endYear: c.isCurrent ? null : Number(c.endYear),
-          endMonth: c.isCurrent ? null : Number(c.endMonth),
-          isCurrent: Boolean(c.isCurrent),
-          jobTitle: c.jobTitle.trim(),
-          position: c.position.trim(),
-          description: c.description?.trim() || null,
-        })),
-        skills: payload.skills.map((s) => ({
-          name: s.name.trim(),
+        careers: (payload.careers || []).map((c) => {
+          const isCurr = Boolean(c.isCurrent);
+          const sYear = Number(c.startYear) || CURRENT_YEAR;
+          const sMonth = Math.max(1, Math.min(12, Number(c.startMonth) || 1));
+          const eYear = isCurr ? null : (Number(c.endYear) || Math.max(sYear, CURRENT_YEAR));
+          const eMonth = isCurr ? null : Math.max(1, Math.min(12, Number(c.endMonth) || 12));
+          return {
+            companyName: (c.companyName ?? "").trim(),
+            startYear: sYear,
+            startMonth: sMonth,
+            endYear: eYear,
+            endMonth: eMonth,
+            isCurrent: isCurr,
+            jobTitle: (c.jobTitle ?? "").trim(),
+            position: (c.position ?? "").trim(),
+            description: c.description?.trim() || null,
+          };
+        }),
+        skills: (payload.skills || []).map((s) => ({
+          name: (s.name ?? "").trim(),
           percentage: Math.max(0, Math.min(100, Math.round(Number(s.percentage) || 0))),
         })),
       });
@@ -125,7 +132,16 @@ export default function CareerAndSkillPage() {
       queryClient.invalidateQueries({ queryKey: ["currentUserProfile"] });
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || "Gagal menyimpan data karir dan skill.");
+      const validationErrors = err?.response?.data?.errors
+        ? Object.values(err.response.data.errors).flat().join(" ")
+        : null;
+      toast.error(
+        err?.response?.data?.message ||
+          validationErrors ||
+          err?.response?.data?.title ||
+          err?.message ||
+          "Gagal menyimpan data karir dan skill."
+      );
     },
   });
 
@@ -147,8 +163,9 @@ export default function CareerAndSkillPage() {
     setIsCareerModalOpen(true);
   };
 
-  const handleSaveCareerItem = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveCareerItem = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (saveDetailsMutation.isPending) return;
 
     if (!careerForm.companyName.trim()) {
       toast.error("Nama perusahaan wajib diisi.");
@@ -158,18 +175,25 @@ export default function CareerAndSkillPage() {
       toast.error("Jabatan wajib diisi.");
       return;
     }
-    if (!careerForm.position.trim()) {
-      toast.error("Posisi wajib diisi.");
+
+    const parsedStartYear = Number(careerForm.startYear);
+    const parsedStartMonth = Number(careerForm.startMonth) || 1;
+    if (!parsedStartYear || parsedStartYear < 1950 || parsedStartYear > 2100) {
+      toast.error("Tahun bergabung harus antara 1950 hingga 2100.");
       return;
     }
 
-    const startTotal = Number(careerForm.startYear) * 12 + Number(careerForm.startMonth);
+    const startTotal = parsedStartYear * 12 + parsedStartMonth;
+    let parsedEndYear: number | null = null;
+    let parsedEndMonth: number | null = null;
     if (!careerForm.isCurrent) {
-      if (!careerForm.endYear || !careerForm.endMonth) {
-        toast.error("Tahun dan bulan keluar wajib diisi.");
+      parsedEndYear = Number(careerForm.endYear);
+      parsedEndMonth = Number(careerForm.endMonth) || 12;
+      if (!parsedEndYear || parsedEndYear < 1950 || parsedEndYear > 2100) {
+        toast.error("Tahun keluar harus antara 1950 hingga 2100.");
         return;
       }
-      const endTotal = Number(careerForm.endYear) * 12 + Number(careerForm.endMonth);
+      const endTotal = parsedEndYear * 12 + parsedEndMonth;
       if (endTotal < startTotal) {
         toast.error("Tanggal keluar tidak boleh lebih awal dari tanggal bergabung.");
         return;
@@ -180,11 +204,11 @@ export default function CareerAndSkillPage() {
       ...careerForm,
       companyName: careerForm.companyName.trim(),
       jobTitle: careerForm.jobTitle.trim(),
-      position: careerForm.position.trim(),
-      startYear: Number(careerForm.startYear),
-      startMonth: Number(careerForm.startMonth),
-      endYear: careerForm.isCurrent ? null : Number(careerForm.endYear),
-      endMonth: careerForm.isCurrent ? null : Number(careerForm.endMonth),
+      position: (careerForm.position ?? "").trim(),
+      startYear: parsedStartYear,
+      startMonth: parsedStartMonth,
+      endYear: careerForm.isCurrent ? null : parsedEndYear,
+      endMonth: careerForm.isCurrent ? null : parsedEndMonth,
       description: careerForm.description?.trim() || null,
     };
 
@@ -630,7 +654,7 @@ export default function CareerAndSkillPage() {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
-                  Posisi <span className="text-rose-500">*</span>
+                  Posisi / Status Kerja (Opsional)
                 </label>
                 <Input
                   value={careerForm.position}
@@ -638,7 +662,6 @@ export default function CareerAndSkillPage() {
                     setCareerForm((prev) => ({ ...prev, position: e.target.value }))
                   }
                   placeholder="contoh: Full-time / Tech Lead"
-                  required
                   className="text-xs"
                 />
               </div>
@@ -783,8 +806,9 @@ export default function CareerAndSkillPage() {
                 Batal
               </Button>
               <Button
-                type="submit"
+                type="button"
                 size="sm"
+                onClick={() => handleSaveCareerItem()}
                 disabled={saveDetailsMutation.isPending}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold gap-1.5"
               >

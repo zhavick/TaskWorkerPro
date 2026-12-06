@@ -21,7 +21,7 @@ public record UserCareerItemRequest(
     int? EndMonth,
     bool IsCurrent,
     string JobTitle,
-    string Position,
+    string? Position = "",
     string? Description = null
 );
 
@@ -37,8 +37,8 @@ public record UserSkillItemRequest(
 );
 
 public record UpdateProfileDetailsRequest(
-    List<UserCareerItemRequest> Careers,
-    List<UserSkillItemRequest> Skills
+    List<UserCareerItemRequest>? Careers = null,
+    List<UserSkillItemRequest>? Skills = null
 );
 
 public record UserProfileDto(

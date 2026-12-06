@@ -37,44 +37,106 @@ public class ProfileController : ControllerBase
             if (_schemaChecked) return;
             if (_context.Database.IsRelational())
             {
-                await _context.Database.ExecuteSqlRawAsync(@"
-                    DO $$
-                    BEGIN
-                        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'asp_net_users') THEN
-                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS gender VARCHAR(30);
-                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS religion VARCHAR(50);
-                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS hobby VARCHAR(500);
-                            ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
-                        END IF;
-                    END $$;
+                var providerName = _context.Database.ProviderName ?? string.Empty;
+                var isPostgres = providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase);
 
-                    CREATE TABLE IF NOT EXISTS user_careers (
-                        id SERIAL PRIMARY KEY,
-                        user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
-                        company_name VARCHAR(200) NOT NULL,
-                        start_year INTEGER NOT NULL,
-                        start_month INTEGER NOT NULL,
-                        end_year INTEGER,
-                        end_month INTEGER,
-                        is_current BOOLEAN NOT NULL DEFAULT FALSE,
-                        job_title VARCHAR(150) NOT NULL,
-                        position VARCHAR(150) NOT NULL DEFAULT '',
-                        description TEXT,
-                        order_index INTEGER NOT NULL DEFAULT 0,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-                    );
-                    CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);
+                if (isPostgres)
+                {
+                    var ddlStatements = new[]
+                    {
+                        @"DO $$ BEGIN
+                            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'asp_net_users') THEN
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS gender VARCHAR(30);
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS religion VARCHAR(50);
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS hobby VARCHAR(500);
+                                ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+                            END IF;
+                        END $$;",
+                        @"CREATE TABLE IF NOT EXISTS user_careers (
+                            id SERIAL PRIMARY KEY,
+                            user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                            company_name VARCHAR(200) NOT NULL,
+                            start_year INTEGER NOT NULL,
+                            start_month INTEGER NOT NULL,
+                            end_year INTEGER,
+                            end_month INTEGER,
+                            is_current BOOLEAN NOT NULL DEFAULT FALSE,
+                            job_title VARCHAR(150) NOT NULL,
+                            position VARCHAR(150) NOT NULL DEFAULT '',
+                            description TEXT,
+                            order_index INTEGER NOT NULL DEFAULT 0,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                        );",
+                        @"ALTER TABLE user_careers ADD COLUMN IF NOT EXISTS position VARCHAR(150) NOT NULL DEFAULT '';
+                          ALTER TABLE user_careers ADD COLUMN IF NOT EXISTS description TEXT;
+                          ALTER TABLE user_careers ADD COLUMN IF NOT EXISTS order_index INTEGER NOT NULL DEFAULT 0;
+                          ALTER TABLE user_careers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+                        @"CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);",
+                        @"CREATE TABLE IF NOT EXISTS user_skills (
+                            id SERIAL PRIMARY KEY,
+                            user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+                            name VARCHAR(120) NOT NULL,
+                            percentage INTEGER NOT NULL DEFAULT 0,
+                            order_index INTEGER NOT NULL DEFAULT 0,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                        );",
+                        @"ALTER TABLE user_skills ADD COLUMN IF NOT EXISTS order_index INTEGER NOT NULL DEFAULT 0;
+                          ALTER TABLE user_skills ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+                        @"CREATE INDEX IF NOT EXISTS ix_user_skills_user_id ON user_skills(user_id);",
+                        @"SELECT setval(pg_get_serial_sequence('user_careers', 'id'), COALESCE((SELECT MAX(id) FROM user_careers), 1), (SELECT COUNT(*) > 0 FROM user_careers));",
+                        @"SELECT setval(pg_get_serial_sequence('user_skills', 'id'), COALESCE((SELECT MAX(id) FROM user_skills), 1), (SELECT COUNT(*) > 0 FROM user_skills));"
+                    };
 
-                    CREATE TABLE IF NOT EXISTS user_skills (
-                        id SERIAL PRIMARY KEY,
-                        user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
-                        name VARCHAR(120) NOT NULL,
-                        percentage INTEGER NOT NULL DEFAULT 0,
-                        order_index INTEGER NOT NULL DEFAULT 0,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-                    );
-                    CREATE INDEX IF NOT EXISTS ix_user_skills_user_id ON user_skills(user_id);
-                ");
+                    foreach (var sql in ddlStatements)
+                    {
+                        try
+                        {
+                            await _context.Database.ExecuteSqlRawAsync(sql);
+                        }
+                        catch
+                        {
+                            // Continue ensuring remaining tables/columns independently
+                        }
+                    }
+                }
+                else
+                {
+                    var sqliteStatements = new[]
+                    {
+                        @"CREATE TABLE IF NOT EXISTS user_careers (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            user_id TEXT NOT NULL,
+                            company_name TEXT NOT NULL,
+                            start_year INTEGER NOT NULL,
+                            start_month INTEGER NOT NULL,
+                            end_year INTEGER,
+                            end_month INTEGER,
+                            is_current INTEGER NOT NULL DEFAULT 0,
+                            job_title TEXT NOT NULL,
+                            position TEXT NOT NULL DEFAULT '',
+                            description TEXT,
+                            order_index INTEGER NOT NULL DEFAULT 0,
+                            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                        );",
+                        @"CREATE TABLE IF NOT EXISTS user_skills (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            user_id TEXT NOT NULL,
+                            name TEXT NOT NULL,
+                            percentage INTEGER NOT NULL DEFAULT 0,
+                            order_index INTEGER NOT NULL DEFAULT 0,
+                            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                        );"
+                    };
+
+                    foreach (var sql in sqliteStatements)
+                    {
+                        try
+                        {
+                            await _context.Database.ExecuteSqlRawAsync(sql);
+                        }
+                        catch { }
+                    }
+                }
             }
             _schemaChecked = true;
         }
@@ -393,13 +455,64 @@ public class ProfileController : ControllerBase
         var existingCareers = await _context.UserCareers.Where(c => c.UserId == userId).ToListAsync();
         var existingSkills = await _context.UserSkills.Where(s => s.UserId == userId).ToListAsync();
 
-        _context.UserCareers.RemoveRange(existingCareers);
-        _context.UserSkills.RemoveRange(existingSkills);
+        try
+        {
+            if (request.Careers != null)
+            {
+                _context.UserCareers.RemoveRange(existingCareers);
+                if (cleanCareers.Count > 0) await _context.UserCareers.AddRangeAsync(cleanCareers);
+            }
+            else
+            {
+                cleanCareers = existingCareers;
+            }
 
-        if (cleanCareers.Count > 0) await _context.UserCareers.AddRangeAsync(cleanCareers);
-        if (cleanSkills.Count > 0) await _context.UserSkills.AddRangeAsync(cleanSkills);
+            if (request.Skills != null)
+            {
+                _context.UserSkills.RemoveRange(existingSkills);
+                if (cleanSkills.Count > 0) await _context.UserSkills.AddRangeAsync(cleanSkills);
+            }
+            else
+            {
+                cleanSkills = existingSkills;
+            }
 
-        await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            // Jika terjadi sequence out-of-sync di PostgreSQL (misal setelah restore), sinkronkan ulang dan coba simpan sekali lagi
+            var isPostgres = (_context.Database.ProviderName ?? string.Empty).Contains("Npgsql", StringComparison.OrdinalIgnoreCase);
+            if (isPostgres)
+            {
+                try
+                {
+                    await _context.Database.ExecuteSqlRawAsync(@"
+                        SELECT setval(pg_get_serial_sequence('user_careers', 'id'), COALESCE((SELECT MAX(id) FROM user_careers), 1), (SELECT COUNT(*) > 0 FROM user_careers));
+                        SELECT setval(pg_get_serial_sequence('user_skills', 'id'), COALESCE((SELECT MAX(id) FROM user_skills), 1), (SELECT COUNT(*) > 0 FROM user_skills));
+                    ");
+                    await _context.SaveChangesAsync();
+                }
+                catch (Exception retryEx)
+                {
+                    var detail = retryEx.InnerException?.Message ?? retryEx.Message;
+                    return StatusCode(500, new
+                    {
+                        success = false,
+                        message = $"Gagal menyimpan riwayat karir dan skill: {detail}"
+                    });
+                }
+            }
+            else
+            {
+                var detail = ex.InnerException?.Message ?? ex.Message;
+                return StatusCode(500, new
+                {
+                    success = false,
+                    message = $"Gagal menyimpan riwayat karir dan skill: {detail}"
+                });
+            }
+        }
 
         var savedCareers = cleanCareers
             .OrderByDescending(c => c.IsCurrent)

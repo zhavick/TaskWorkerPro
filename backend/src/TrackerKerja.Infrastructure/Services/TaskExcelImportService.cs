@@ -381,7 +381,10 @@ public class TaskExcelImportService : ITaskExcelImportService
 
         var rows = new List<TaskImportRowDto>();
         int rowIndex = 0;
+        int skippedEmptyRowsCount = 0;
         var seenBatchKeys = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var processedSheets = new List<string>();
+        var ignoredSheets = new List<string>();
 
         var sheetsToProcess = new List<IXLWorksheet>();
         int totalSheets = workbook.Worksheets.Count;
@@ -392,12 +395,21 @@ public class TaskExcelImportService : ITaskExcelImportService
             {
                 sheetsToProcess.Add(ws);
             }
+            else
+            {
+                ignoredSheets.Add(ws.Name);
+            }
         }
 
         foreach (var ws in sheetsToProcess)
         {
             var headerRow = DetectHeaderRow(ws);
-            if (headerRow == null) continue;
+            if (headerRow == null)
+            {
+                ignoredSheets.Add($"{ws.Name} (tanpa header kolom)");
+                continue;
+            }
+            processedSheets.Add(ws.Name);
 
             var lastCol = ws.LastColumnUsed()?.ColumnNumber() ?? 0;
             var headers = Enumerable.Range(1, Math.Min(lastCol, 40))
@@ -544,6 +556,7 @@ public class TaskExcelImportService : ITaskExcelImportService
                 // Abaikan baris kosong total
                 if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(projectName) && string.IsNullOrWhiteSpace(taskCode))
                 {
+                    skippedEmptyRowsCount++;
                     continue;
                 }
 
@@ -639,18 +652,25 @@ public class TaskExcelImportService : ITaskExcelImportService
 
                 if (matchedExistingTask == null && !string.IsNullOrWhiteSpace(title))
                 {
-                    // Rule: Nama tugas sama diizinkan jika member berbeda. Jika member sama, lakukan pembaruan tugas yang sudah ada.
+                    var normTitle = NormalizeTitle(title);
+                    // Rule: Nama tugas sama diizinkan jika member berbeda atau proyek berbeda.
                     if (matchedProjectId.HasValue)
                     {
-                        dbTaskByUserAndProjAndTitle.TryGetValue($"{picLookupKey}|{matchedProjectId.Value}|{NormalizeTitle(title)}", out matchedExistingTask);
+                        dbTaskByUserAndProjAndTitle.TryGetValue($"{picLookupKey}|{matchedProjectId.Value}|{normTitle}", out matchedExistingTask);
+                        if (matchedExistingTask == null && picLookupKey == "UNASSIGNED")
+                        {
+                            matchedExistingTask = existingTasks.FirstOrDefault(t =>
+                                t.ProjectId == matchedProjectId.Value &&
+                                string.Equals(NormalizeTitle(t.Title), normTitle, StringComparison.OrdinalIgnoreCase));
+                        }
                     }
-                    if (matchedExistingTask == null)
+                    else if (string.IsNullOrWhiteSpace(projectName))
                     {
-                        dbTaskByUserAndTitle.TryGetValue($"{picLookupKey}|{NormalizeTitle(title)}", out matchedExistingTask);
-                    }
-                    if (matchedExistingTask == null && picLookupKey == "UNASSIGNED")
-                    {
-                        dbTaskByTitle.TryGetValue(NormalizeTitle(title), out matchedExistingTask);
+                        dbTaskByUserAndTitle.TryGetValue($"{picLookupKey}|{normTitle}", out matchedExistingTask);
+                        if (matchedExistingTask == null && picLookupKey == "UNASSIGNED")
+                        {
+                            dbTaskByTitle.TryGetValue(normTitle, out matchedExistingTask);
+                        }
                     }
                 }
 
@@ -746,14 +766,22 @@ public class TaskExcelImportService : ITaskExcelImportService
                     }
                 }
 
-                // Deteksi Duplikasi di dalam File Excel itu sendiri (member berbeda diizinkan nama task sama)
+                // Deteksi Duplikasi di dalam File Excel itu sendiri (member berbeda / proyek berbeda diizinkan nama task sama)
+                bool isDuplicateInFile = false;
+                int? duplicateOfRowIndex = null;
                 var identityKey = !string.IsNullOrWhiteSpace(taskCode)
                     ? "CODE:" + taskCode.Trim().ToUpperInvariant()
                     : "TITLE_USER:" + picLookupKey + "|" + (projectName?.Trim().ToUpperInvariant() ?? "DEF") + "|" + NormalizeTitle(title);
 
                 if (seenBatchKeys.TryGetValue(identityKey, out var previousRowIdx))
                 {
-                    validationMessages.Add($"Duplikasi dengan baris #{previousRowIdx} di file ini terdeteksi; nilai versi ter-update akan digunakan.");
+                    isDuplicateInFile = true;
+                    duplicateOfRowIndex = previousRowIdx;
+                    validationMessages.Add($"Duplikasi dalam file Excel dengan baris #{previousRowIdx}; data akan digabung (menggunakan versi ter-update).");
+                    if (validationStatus == TaskImportValidationStatus.Valid)
+                    {
+                        validationStatus = TaskImportValidationStatus.Warning;
+                    }
                 }
                 else
                 {
@@ -786,7 +814,11 @@ public class TaskExcelImportService : ITaskExcelImportService
                     PicEmail: resolvedPicEmail,
                     Notes: notesText,
                     Differences: differences,
-                    HasDifferences: hasDifferences
+                    HasDifferences: hasDifferences,
+                    IsDuplicateInFile: isDuplicateInFile,
+                    DuplicateOfRowIndex: duplicateOfRowIndex,
+                    SheetName: ws.Name,
+                    ExcelRowNumber: r
                 ));
             }
         }
@@ -795,9 +827,10 @@ public class TaskExcelImportService : ITaskExcelImportService
         int validCount = rows.Count(r => r.ValidationStatus == TaskImportValidationStatus.Valid);
         int warningCount = rows.Count(r => r.ValidationStatus == TaskImportValidationStatus.Warning);
         int errorCount = rows.Count(r => r.ValidationStatus == TaskImportValidationStatus.Error);
-        int updatedCount = rows.Count(r => r.IsUpdate && r.HasDifferences);
-        int unchangedCount = rows.Count(r => r.IsUpdate && !r.HasDifferences);
-        int newCount = rows.Count(r => !r.IsUpdate && r.ValidationStatus != TaskImportValidationStatus.Error);
+        int duplicateInFileCount = rows.Count(r => r.IsDuplicateInFile);
+        int updatedCount = rows.Count(r => !r.IsDuplicateInFile && r.IsUpdate && r.HasDifferences);
+        int unchangedCount = rows.Count(r => !r.IsDuplicateInFile && r.IsUpdate && !r.HasDifferences);
+        int newCount = rows.Count(r => !r.IsDuplicateInFile && !r.IsUpdate && r.ValidationStatus != TaskImportValidationStatus.Error);
 
         return new TaskImportPreviewDto(
             fileName,
@@ -810,7 +843,11 @@ public class TaskExcelImportService : ITaskExcelImportService
             detectedCompanyName,
             UpdatedCount: updatedCount,
             UnchangedCount: unchangedCount,
-            NewCount: newCount
+            NewCount: newCount,
+            DuplicateInFileCount: duplicateInFileCount,
+            SkippedEmptyRowsCount: skippedEmptyRowsCount,
+            ProcessedSheets: processedSheets,
+            IgnoredSheets: ignoredSheets
         );
     }
 
@@ -826,6 +863,38 @@ public class TaskExcelImportService : ITaskExcelImportService
         int totalUsersCreated = 0;
 
         var selectedIndexes = request.SelectedRowIndexes?.ToHashSet();
+        var discrepancies = new List<ImportDiscrepancyItemDto>();
+        int totalSkipped = 0;
+        int totalDuplicatesInFile = 0;
+
+        foreach (var r in request.Rows)
+        {
+            if (r.ValidationStatus == TaskImportValidationStatus.Error)
+            {
+                totalSkipped++;
+                discrepancies.Add(new ImportDiscrepancyItemDto(
+                    r.RowIndex,
+                    r.ExcelRowNumber,
+                    r.SheetName,
+                    string.IsNullOrWhiteSpace(r.Title) ? "(Judul Kosong)" : r.Title,
+                    "Error / Tidak Valid",
+                    r.ValidationMessages?.FirstOrDefault() ?? "Data baris tidak memenuhi validasi (mis. judul kosong)."
+                ));
+            }
+            else if (selectedIndexes != null && !selectedIndexes.Contains(r.RowIndex))
+            {
+                totalSkipped++;
+                discrepancies.Add(new ImportDiscrepancyItemDto(
+                    r.RowIndex,
+                    r.ExcelRowNumber,
+                    r.SheetName,
+                    string.IsNullOrWhiteSpace(r.Title) ? "(Tanpa Judul)" : r.Title,
+                    "Tidak Dipilih",
+                    "Baris tidak dicentang oleh pengguna pada tahap pratinjau."
+                ));
+            }
+        }
+
         var candidateRows = request.Rows
             .Where(r => r.ValidationStatus != TaskImportValidationStatus.Error)
             .Where(r => selectedIndexes == null || selectedIndexes.Contains(r.RowIndex))
@@ -833,7 +902,15 @@ public class TaskExcelImportService : ITaskExcelImportService
 
         if (candidateRows.Count == 0)
         {
-            return new TaskImportResultDto(0, 0, 0, ["Tidak ada baris valid yang dipilih untuk diimpor."]);
+            return new TaskImportResultDto(
+                0, 0, 0,
+                ["Tidak ada baris valid yang dipilih untuk diimpor."],
+                TotalUsersCreated: 0,
+                TotalUpdated: 0,
+                TotalCreated: 0,
+                TotalDuplicatesInFile: 0,
+                TotalSkipped: totalSkipped,
+                Discrepancies: discrepancies);
         }
 
         await EnsureSchemaSynchronizedAsync(cancellationToken);
@@ -997,6 +1074,16 @@ public class TaskExcelImportService : ITaskExcelImportService
 
             if (batchIdentityMap.TryGetValue(identityKey, out var existingRowInBatch))
             {
+                totalDuplicatesInFile++;
+                discrepancies.Add(new ImportDiscrepancyItemDto(
+                    row.RowIndex,
+                    row.ExcelRowNumber,
+                    row.SheetName,
+                    row.Title,
+                    "Duplikat di File",
+                    $"Duplikat identik dengan baris #{existingRowInBatch.RowIndex} pada file Excel ini; digabung menjadi 1 tugas (memakai data versi terbaru)."
+                ));
+
                 // Jika ditemukan duplikasi di dalam file, ambil nilai dari versi yang ter-update
                 if (IsCandidateMoreUpdated(row, existingRowInBatch))
                 {
@@ -1274,17 +1361,24 @@ public class TaskExcelImportService : ITaskExcelImportService
             var targetPicKey = !string.IsNullOrEmpty(assignedUserId) ? assignedUserId : rowPicKey;
             if (targetTask == null && !string.IsNullOrWhiteSpace(row.Title))
             {
+                var normTitle = NormalizeTitle(row.Title);
                 if (project != null)
                 {
-                    dbTaskByUserAndProjAndTitle.TryGetValue($"{targetPicKey}|{project.Id}|{NormalizeTitle(row.Title)}", out targetTask);
+                    dbTaskByUserAndProjAndTitle.TryGetValue($"{targetPicKey}|{project.Id}|{normTitle}", out targetTask);
+                    if (targetTask == null && targetPicKey == "UNASSIGNED")
+                    {
+                        targetTask = existingTasks.FirstOrDefault(t =>
+                            t.ProjectId == project.Id &&
+                            string.Equals(NormalizeTitle(t.Title), normTitle, StringComparison.OrdinalIgnoreCase));
+                    }
                 }
-                if (targetTask == null)
+                else if (string.IsNullOrWhiteSpace(row.ProjectName))
                 {
-                    dbTaskByUserAndTitle.TryGetValue($"{targetPicKey}|{NormalizeTitle(row.Title)}", out targetTask);
-                }
-                if (targetTask == null && targetPicKey == "UNASSIGNED")
-                {
-                    dbTaskByTitle.TryGetValue(NormalizeTitle(row.Title), out targetTask);
+                    dbTaskByUserAndTitle.TryGetValue($"{targetPicKey}|{normTitle}", out targetTask);
+                    if (targetTask == null && targetPicKey == "UNASSIGNED")
+                    {
+                        dbTaskByTitle.TryGetValue(normTitle, out targetTask);
+                    }
                 }
             }
 
@@ -1357,6 +1451,17 @@ public class TaskExcelImportService : ITaskExcelImportService
 
                 targetTask.UpdatedAt = DateTimeOffset.UtcNow;
                 totalUpdated++;
+
+                discrepancies.Add(new ImportDiscrepancyItemDto(
+                    row.RowIndex,
+                    row.ExcelRowNumber,
+                    row.SheetName,
+                    row.Title,
+                    row.HasDifferences ? "Diperbarui (Sudah Ada di Sistem)" : "Sama Persis (Sudah Ada di Sistem)",
+                    row.HasDifferences
+                        ? $"Memperbarui tugas existing #{targetTask.Id} ({string.Join(", ", (row.Differences ?? []).Take(3))}); tidak menambah baris tugas baru."
+                        : $"Tugas #{targetTask.Id} sudah terdaftar dengan data identik di sistem; tidak dibuat duplikat baru."
+                ));
 
                 if (!string.IsNullOrWhiteSpace(row.TaskCode))
                 {
@@ -1501,11 +1606,18 @@ public class TaskExcelImportService : ITaskExcelImportService
             await transaction.CommitAsync(cancellationToken);
         }
 
-        var resultDetail = totalUsersCreated > 0
-            ? $"Berhasil mengimpor {totalImported} tugas dari {totalProcessed} baris data ({totalUpdated} diperbarui, {totalProjectsCreated} proyek baru, {totalUsersCreated} akun personil baru dibuat)."
-            : totalUpdated > 0
-            ? $"Berhasil mengimpor {totalImported} tugas dari {totalProcessed} baris data ({totalUpdated} diperbarui, {totalProjectsCreated} proyek baru dibuat)."
-            : $"Berhasil mengimpor {totalImported} tugas dari {totalProcessed} baris data ({totalProjectsCreated} proyek baru dibuat).";
+        var totalCreated = tasksToInsert.Count;
+        var summaryParts = new List<string>
+        {
+            $"{totalCreated} tugas baru ditambahkan"
+        };
+        if (totalUpdated > 0) summaryParts.Add($"{totalUpdated} tugas existing diperbarui (tidak diduplikasi)");
+        if (totalDuplicatesInFile > 0) summaryParts.Add($"{totalDuplicatesInFile} baris duplikat dalam file digabung");
+        if (totalSkipped > 0) summaryParts.Add($"{totalSkipped} baris dilewati/error");
+        if (totalProjectsCreated > 0) summaryParts.Add($"{totalProjectsCreated} proyek baru dibuat");
+        if (totalUsersCreated > 0) summaryParts.Add($"{totalUsersCreated} akun personil baru dibuat");
+
+        var resultDetail = $"Rekonsiliasi impor dari {request.Rows.Count} baris file ({totalProcessed} dipilih): {string.Join(", ", summaryParts)}.";
         messages.Add(resultDetail);
 
             return new TaskImportResultDto(
@@ -1514,7 +1626,11 @@ public class TaskExcelImportService : ITaskExcelImportService
                 totalProjectsCreated,
                 messages,
                 totalUsersCreated,
-                totalUpdated
+                totalUpdated,
+                totalCreated,
+                totalDuplicatesInFile,
+                totalSkipped,
+                discrepancies
             );
         });
     }
