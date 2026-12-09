@@ -48,6 +48,7 @@ public class AppDbContext : DbContext
     public DbSet<UserBadgeSnapshot> UserBadgeSnapshots => Set<UserBadgeSnapshot>();
     public DbSet<ImportLog> ImportLogs => Set<ImportLog>();
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
+    public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
     public DbSet<TimesheetPeriod> TimesheetPeriods => Set<TimesheetPeriod>();
     public DbSet<CompanyTimesheetConfig> CompanyTimesheetConfigs => Set<CompanyTimesheetConfig>();
     public DbSet<Holiday> Holidays => Set<Holiday>();
@@ -372,6 +373,11 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<Announcement>().HasQueryFilter(a =>
             IsCurrentUserSuperAdmin || a.CompanyId == null || CurrentCompanyId == null || a.CompanyId == CurrentCompanyId);
+
+        modelBuilder.Entity<UserNotificationPreference>().ToTable("user_notification_preferences");
+        modelBuilder.Entity<UserNotificationPreference>()
+            .HasIndex(p => new { p.UserId, p.Key })
+            .IsUnique();
 
         modelBuilder.Entity<UserNotification>().ToTable("user_notifications");
         modelBuilder.Entity<UserNotification>()

@@ -162,6 +162,51 @@ public class ProfileController : ControllerBase
         };
     }
 
+    [HttpGet("notification-preferences")]
+    public async Task<IActionResult> GetNotificationPreferences()
+    {
+        var userId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(userId)) return Unauthorized();
+        var prefs = await NotificationPreferenceHelper.GetAllAsync(_context, userId);
+        return Ok(new { success = true, data = prefs });
+    }
+
+    public record UpdateNotificationPreferencesRequest(Dictionary<string, bool>? Preferences);
+
+    [HttpPut("notification-preferences")]
+    public async Task<IActionResult> UpdateNotificationPreferences([FromBody] UpdateNotificationPreferencesRequest request)
+    {
+        var userId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(userId)) return Unauthorized();
+        if (request?.Preferences == null || request.Preferences.Count == 0)
+            return BadRequest(new { success = false, message = "Tidak ada preferensi yang dikirim." });
+
+        var invalid = request.Preferences.Keys.Where(k => !NotificationPreferenceHelper.AllKeys.Contains(k)).ToList();
+        if (invalid.Count > 0)
+            return BadRequest(new { success = false, message = $"Kunci preferensi tidak dikenal: {string.Join(", ", invalid)}" });
+
+        await NotificationPreferenceHelper.EnsureSchemaAsync(_context);
+        var existing = await _context.UserNotificationPreferences.Where(p => p.UserId == userId).ToListAsync();
+        foreach (var (key, enabled) in request.Preferences)
+        {
+            var row = existing.FirstOrDefault(p => p.Key == key);
+            if (row == null)
+            {
+                _context.UserNotificationPreferences.Add(new UserNotificationPreference
+                {
+                    UserId = userId, Key = key, IsEnabled = enabled, UpdatedAt = DateTimeOffset.UtcNow
+                });
+            }
+            else
+            {
+                row.IsEnabled = enabled;
+                row.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+        }
+        await _context.SaveChangesAsync();
+        var prefs = await NotificationPreferenceHelper.GetAllAsync(_context, userId);
+        return Ok(new { success = true, message = "Preferensi notifikasi disimpan.", data = prefs });
+    }
     [HttpGet]
     public async Task<IActionResult> GetProfile()
     {

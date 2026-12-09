@@ -18,12 +18,15 @@ public class AuthController : ControllerBase
     private readonly AppDbContext _context;
     private readonly IJwtTokenService _jwtService;
     private readonly ICurrentTenantService? _tenantService;
+    private readonly INotificationService? _notificationService;
 
     public AuthController(
         AppDbContext context,
         IJwtTokenService jwtService,
-        ICurrentTenantService? tenantService = null)
+        ICurrentTenantService? tenantService = null,
+        INotificationService? notificationService = null)
     {
+        _notificationService = notificationService;
         _context = context;
         _jwtService = jwtService;
         _tenantService = tenantService;
@@ -115,6 +118,20 @@ public class AuthController : ControllerBase
         });
     }
 
+    private async Task TrySendSecurityAlertAsync(AppUser user, string title, string message)
+    {
+        if (_notificationService == null || user.CompanyId == null) return;
+        try
+        {
+            await _notificationService.SendNotificationAsync(
+                user.Id, user.CompanyId.Value, title, message, "Security", "/profile/security", null);
+        }
+        catch
+        {
+            // Notifikasi keamanan tidak boleh menggagalkan proses login
+        }
+    }
+
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
@@ -137,6 +154,9 @@ public class AuthController : ControllerBase
                     user.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(30);
                 }
                 await _context.SaveChangesAsync();
+
+                await TrySendSecurityAlertAsync(user, "Percobaan Login Gagal",
+                    $"Terdeteksi percobaan login gagal pada akun Anda ({user.AccessFailedCount}x berturut-turut) pada {DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)):dd MMM yyyy HH:mm} WIB. Jika bukan Anda, segera ganti kata sandi.");
             }
 
             return Unauthorized(new { success = false, message = "Email atau kata sandi tidak cocok." });
@@ -181,6 +201,9 @@ public class AuthController : ControllerBase
         user.AccessFailedCount = 0;
         user.LockoutEnd = null;
         user.LastLoginAt = DateTimeOffset.UtcNow;
+
+        await TrySendSecurityAlertAsync(user, "Aktivitas Login Baru",
+            $"Akun Anda berhasil login pada {DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)):dd MMM yyyy HH:mm} WIB dari IP {HttpContext?.Connection?.RemoteIpAddress}. Jika bukan Anda, segera ganti kata sandi.");
 
         var isUserRoleAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-admin" || _context.Roles.Any(r => r.Id == ur.RoleId && (r.Name == "Administrator" || r.Name == "Admin" || r.Name == "SuperAdmin"))));
         var isPurgeRole = await _context.UserRoles.AnyAsync(ur => ur.UserId == user.Id && (ur.RoleId == "r-purge-admin" || _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == "DataPurgeAdmin")));

@@ -28,6 +28,16 @@ public class NotificationService : INotificationService
         string? actionUrl = null,
         string? createdByUserId = null)
     {
+        // Hormati preferensi notifikasi pengguna (enable / disable)
+        var prefKey = NotificationPreferenceHelper.KeyForCategory(category);
+        if (prefKey != null && !await NotificationPreferenceHelper.IsEnabledAsync(_context, userId, prefKey))
+        {
+            return new NotificationDto(
+                0, userId, companyId, title.Trim(), message.Trim(),
+                string.IsNullOrWhiteSpace(category) ? "Task" : category.Trim(),
+                actionUrl, true, null, DateTimeOffset.UtcNow, null);
+        }
+
         var notification = new UserNotification
         {
             UserId = userId,
@@ -98,6 +108,19 @@ public class NotificationService : INotificationService
         var cleanTitle = title.Trim();
         var cleanMessage = message.Trim();
 
+        var broadcastKey = NotificationPreferenceHelper.KeyForCategory(cleanCategory);
+        if (broadcastKey != null)
+        {
+            await NotificationPreferenceHelper.EnsureSchemaAsync(_context);
+            var disabledIds = (await _context.UserNotificationPreferences.AsNoTracking()
+                .Where(p => p.Key == broadcastKey && !p.IsEnabled)
+                .Select(p => p.UserId)
+                .ToListAsync()).ToHashSet();
+            if (disabledIds.Count > 0)
+                activeUsers = activeUsers.Where(u => !disabledIds.Contains(u.Id)).ToList();
+            if (activeUsers.Count == 0) return 0;
+        }
+
         var notifications = activeUsers.Select(u => new UserNotification
         {
             UserId = u.Id,
@@ -129,7 +152,14 @@ public class NotificationService : INotificationService
             creatorName
         );
 
-        await _hubContext.Clients.Group($"company_{companyId}").SendAsync("ReceiveNotification", sampleDto);
+        if (broadcastKey != null)
+        {
+            await _hubContext.Clients.Users(activeUsers.Select(u => u.Id).ToList()).SendAsync("ReceiveNotification", sampleDto);
+        }
+        else
+        {
+            await _hubContext.Clients.Group($"company_{companyId}").SendAsync("ReceiveNotification", sampleDto);
+        }
 
         return notifications.Count;
     }

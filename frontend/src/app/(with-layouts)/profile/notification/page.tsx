@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { apiClient } from "@/services/api/client";
 import { Toggle } from "@/components/tailgrids/core/toggle";
 import { Bell, Mail, ShieldAlert, Sparkles, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
@@ -53,11 +54,46 @@ export default function NotificationPage() {
     return initial;
   });
 
-  const handleToggle = (id: string, checked: boolean) => {
-    setSettings((prev) => ({ ...prev, [id]: checked }));
-    toast.success("Preferensi notifikasi disimpan");
-  };
+  const [loading, setLoading] = useState(true);
+  const [savingId, setSavingId] = useState<string | null>(null);
 
+  // Muat preferensi tersimpan dari server
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get("/profile/notification-preferences")
+      .then((res) => {
+        if (!active) return;
+        const data = (res.data?.data ?? {}) as Record<string, boolean>;
+        setSettings((prev) => ({ ...prev, ...data }));
+      })
+      .catch(() => {
+        if (active) toast.error("Gagal memuat preferensi notifikasi");
+      })
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggle = async (id: string, checked: boolean) => {
+    const previous = settings[id];
+    setSettings((prev) => ({ ...prev, [id]: checked }));
+    setSavingId(id);
+    try {
+      await apiClient.put("/profile/notification-preferences", {
+        preferences: { [id]: checked },
+      });
+      toast.success(
+        checked ? "Notifikasi diaktifkan" : "Notifikasi dinonaktifkan"
+      );
+    } catch {
+      setSettings((prev) => ({ ...prev, [id]: previous }));
+      toast.error("Gagal menyimpan preferensi notifikasi");
+    } finally {
+      setSavingId(null);
+    }
+  };
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Main Options Column (8 Kolom) */}
@@ -101,7 +137,8 @@ export default function NotificationPage() {
                   </div>
 
                   <Toggle
-                    defaultChecked={isChecked}
+                    checked={isChecked}
+                    disabled={loading || savingId === item.id}
                     onChange={(e) => handleToggle(item.id, e.target.checked)}
                     size="md"
                     className="shrink-0"

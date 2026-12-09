@@ -60,6 +60,7 @@ builder.Services.AddHttpClient();
 builder.Services.AddScoped<ISyncService, SyncService>();
 builder.Services.AddScoped<IBadgeEvaluationService, BadgeEvaluationService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddHostedService<TrackerKerja.WebApi.Services.DeadlineReminderService>();
 builder.Services.AddSignalR();
 
 // 4. JWT Authentication
