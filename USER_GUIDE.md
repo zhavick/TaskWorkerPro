@@ -1,9 +1,9 @@
 # Buku Panduan Pengguna (User Guide)
 # Work Tracker Pro (TrackerKerja Modern)
 
-> **Versi Aplikasi**: 4.5 (Modul Pembayaran Invoice & Kas Masuk, Harmonisasi Konfigurasi Single-Save, Kustomisasi Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync)  
+> **Versi Aplikasi**: 4.6 (Preferensi Notifikasi Fungsional, Perbandingan Data Sebelum Sinkronisasi, Durasi Tugas Sesuai Jam Kerja, Rekonsiliasi Impor Excel, Modul Pembayaran Invoice & 500MB Multi-Instance Sync)  
 > **Target Pengguna**: Seluruh Karyawan, System Analyst, Developer, QA, Technical Writer, Project Lead, dan Administrator  
-> **Terakhir Diperbarui**: 26 November 2026  
+> **Terakhir Diperbarui**: 10 Desember 2026  
 
 ---
 
@@ -126,6 +126,7 @@
     - 26.2 [Penggunaan Gambar Grafis Biasa & Reset Bawaan](#262-penggunaan-gambar-grafis-biasa--reset-bawaan)
 27. [Harmonisasi Tombol Simpan Konfigurasi (Single-Action Sticky Bar)](#27-harmonisasi-tombol-simpan-konfigurasi-single-action-sticky-bar)
 28. [Prosedur Pengosongan Basis Data (Clean Data) & Impor Paket 500MB](#28-prosedur-pengosongan-basis-data-clean-data--impor-paket-500mb)
+29. [Pembaruan v4.6: Fitur & Panduan Terbaru](#29-pembaruan-v46-fitur--panduan-terbaru)
     - 28.1 [Fitur Pengosongan Data Operasional (Clean Data)](#281-fitur-pengosongan-data-operasional-clean-data)
     - 28.2 [Sinkronisasi Remote dengan Kunci Rahasia Host & Impor Paket 500MB](#282-sinkronisasi-remote-dengan-kunci-rahasia-host--impor-paket-500mb)
 
@@ -1304,3 +1305,56 @@ Saat Anda ingin menyiapkan sistem untuk inisialisasi baru atau menerima pembarua
 ---
 
 *(Buku Panduan Pengguna Work Tracker Pro — Diterbitkan untuk Efisiensi & Transparansi Kerja Tim)*
+
+
+---
+
+## 29. Pembaruan v4.6: Fitur & Panduan Terbaru
+
+> Terakhir diperbarui: 10 Desember 2026.
+
+### 29.1 Mengatur Preferensi Notifikasi
+1. Buka **Profil → Preferensi Notifikasi** (`/profile/notification`).
+2. Aktifkan / nonaktifkan toggle sesuai kebutuhan. Setiap perubahan **langsung tersimpan** (muncul toast konfirmasi) dan tetap berlaku setelah halaman dimuat ulang.
+
+| Toggle | Bila Dimatikan |
+| :--- | :--- |
+| Penugasan & Perubahan Tugas | Anda tidak menerima notifikasi tugas/proyek baru. |
+| Pengingat Batas Waktu (Due Date) | Tidak ada pengingat 24 jam sebelum tenggat. |
+| Pengumuman Resmi Manajemen | Popup pengumuman tidak muncul saat login. |
+| Peringatan Keamanan & Sesi | Tidak ada notifikasi login baru / percobaan login gagal. |
+
+> Catatan: notifikasi dikirim di dalam aplikasi (lonceng & toast). Pengiriman melalui email belum tersedia.
+
+### 29.2 Memeriksa Jumlah Data Sebelum Sinkronisasi (Administrator)
+1. Buka **Konfigurasi → Sinkronisasi**, isi URL Host & API Key.
+2. Klik **Push ke Host Induk** atau **Tarik / Impor Seluruh Data Host**.
+3. Dialog **Perbandingan Jumlah Data** menampilkan jumlah data *Lokal (Child)* vs *Host Induk* beserta selisihnya.
+4. Perhatikan peringatan kuning: artinya tujuan sinkronisasi memiliki data **lebih banyak** sehingga dapat tertimpa. Pastikan arah sinkronisasi benar, lalu pilih **Lanjutkan** / **Tetap Lanjutkan**, atau **Batal**.
+5. Jika perbandingan gagal (mis. host tidak terjangkau), sinkronisasi tidak dijalankan.
+
+> Perbandingan hanya membandingkan **jumlah** data, bukan isinya.
+
+### 29.3 Durasi Tugas Sesuai Jam Kerja & Jadwal Presensi
+- Di **Konfigurasi**, centang **"Sesuaikan dengan waktu kerja"** agar durasi pekerjaan pada Task ditempatkan dalam jam kerja Anda (default 08:00–17:00). Jika tidak dicentang, durasi dimulai dari waktu saat ini.
+- Di **Presensi** (`/attendance`), atur jadwal jam masuk/pulang dan opsi acak (randomisasi) jam presensi sesuai kebutuhan.
+
+### 29.4 Impor Excel: Membaca Indikasi Duplikasi & Selisih Jumlah
+- Pada langkah **Preview**, perhatikan kartu **Duplikat File**, badge `Duplikat #Baris`, dan banner **Indikasi Selisih & Rekonsiliasi Data Excel**.
+- Pada langkah **Hasil**, lihat *Baris Diproses, Tugas Baru Masuk, Diperbarui, Duplikat di File, Dilewati/Error* serta daftar **Rincian Selisih** (nomor baris, sheet, judul, alasan) untuk mencocokkan jumlah baris Excel dengan data yang masuk.
+
+### 29.5 Cek Duplikasi Tugas
+Pada **Daftar Tugas** (`/tasks`), klik **Cek Duplikasi** untuk menampilkan popup berisi nama tugas yang terduplikasi.
+
+### 29.6 Riwayat Karir & Profil
+- **Profil → Karir & Skill** (`/profile/career`): tambahkan riwayat pekerjaan; kolom *Posisi / Status Kerja* bersifat opsional.
+- Foto profil tidak lagi bertabrakan dengan cover panoramik; pilih cover dari galeri bertema awan, gunung, perkebunan, pantai, kota modern, atau gurun.
+
+### 29.7 Pembaruan Lainnya
+- **Dashboard Project Manager**: chart *Pencapaian Pengerjaan Tim (Timesheet)* menampilkan seluruh anggota tim.
+- **Kanban**: warna kartu tugas mengikuti tema sehingga mudah dibaca.
+- **Impor ZIP**: berjalan di latar belakang; Anda dapat tetap memeriksa data. Pantau toast progres di bagian bawah layar dan **jangan melakukan reload paksa** selama proses berlangsung.
+- **Ekspor ZIP/SQL**: memuat seluruh data kecuali audit trail.
+- **Reward Store**: Administrator dapat menghapus katalog hadiah.
+- **Ekspor Excel** pada Tugas, Timesheet, dan Laporan telah diperbaiki.
+- Tab *Jejak Audit* tidak lagi ada pada Konfigurasi (gunakan menu **Audit Trail**).

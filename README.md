@@ -15,7 +15,17 @@
 
 ---
 
-## 🌟 Fitur Unggulan Sistem (v4.5 Modern)
+## 🌟 Fitur Unggulan Sistem (v4.6 Modern)
+
+### 🆕 Pembaruan v4.6 (Desember 2026)
+- **Preferensi Notifikasi Fungsional (`/profile/notification`)**: toggle *Penugasan & Perubahan Tugas*, *Pengingat Batas Waktu*, *Pengumuman Resmi Manajemen*, dan *Peringatan Keamanan & Sesi* kini tersimpan per pengguna (`user_notification_preferences`) dan benar-benar diberlakukan oleh `NotificationService`, popup pengumuman, serta `DeadlineReminderService` (pengingat 24 jam sebelum tenggat). Notifikasi keamanan dikirim saat login berhasil/gagal.
+- **Perbandingan Jumlah Data Sebelum Sinkronisasi (`/configuration` → Sinkronisasi)**: sebelum *Push* / *Pull*, aplikasi membandingkan total data server lokal (child) vs host induk (12 entitas) dan memperingatkan bila tujuan sinkronisasi memiliki data lebih banyak sehingga berisiko tertimpa (`POST /api/sync/compare`).
+- **Durasi Tugas Sesuai Jam Kerja**: pengaturan *"Sesuaikan dengan waktu kerja"* di `/configuration`; durasi tugas ditempatkan dalam jam kerja pengguna (default 08:00–17:00), bila tidak dicentang dimulai dari waktu saat ini. Jadwal & acak jam presensi dapat diubah di `/attendance`.
+- **Impor Excel dengan Rekonsiliasi**: indikator duplikat dalam file, tugas yang diperbarui vs baru, baris kosong/dilewati, sheet yang diabaikan, serta rincian selisih per baris; tugas berjudul sama di proyek berbeda tidak lagi saling menimpa.
+- **Cek Duplikasi Tugas** pada `/tasks` (popup daftar nama tugas yang terduplikasi), **warna kartu Kanban** mengikuti tema aktif, dan **chart Pencapaian Pengerjaan Tim** untuk Project Manager kini menampilkan seluruh anggota tim.
+- **Profil**: riwayat karir & skill (`/profile/career`, posisi kini opsional dan submit diperbaiki), foto profil tidak lagi bertabrakan dengan cover panoramik, galeri cover bertema (awan, gunung, perkebunan, pantai, kota modern, gurun).
+- **Impor ZIP Latar Belakang**: restore berjalan di background dengan toast progres persisten di bawah layar; ekspor ZIP/SQL membawa seluruh data kecuali audit trail; Administrator dapat menghapus katalog hadiah Reward Store; ekspor Tugas/Timesheet/Laporan diperbaiki; tab *Jejak Audit* dihapus dari halaman Konfigurasi.
+
 
 ### 💳 1. Modul Pembayaran Invoice & Kas Masuk (`/invoices/payments`)
 - **Pencatatan Pembayaran Tagihan Terintegrasi**: Modul pencatatan pembayaran invoice dan transaksi kas masuk dari klien/pelanggan secara terpusat, dapat diakses langsung melalui menu navigasi *Invoice & Tagihan > Pembayaran Tagihan*.
@@ -304,7 +314,7 @@ Seluruh akun pengguna demo berikut menggunakan kata sandi bawaan yang seragam: *
 - 📐 **[`FSD.md`](FSD.md)** (atau [`documents/FSD_WORK_TRACKER_PRO.md`](documents/FSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Fungsional (FSD)**, arsitektur modul, diagram Mermaid, tata letak studio bentang penuh, dan alur bisnis v4.5.
 - 📘 **[`TSD.md`](TSD.md)** (atau [`documents/TSD_WORK_TRACKER_PRO.md`](documents/TSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Teknis (TSD)**, controller & API retrieval procedures, arsitektur basis data relasional, katalog tabel, ERD lengkap, dan sample data v4.5.
 - 📖 **[`USER_GUIDE.md`](USER_GUIDE.md)** (atau [`documents/USER_GUIDE.md`](documents/USER_GUIDE.md)): **Buku Panduan Pengguna (User Guide)** terpadu untuk Member, Leader, dan Administrator.
-- 🐳 **[`DOCKER_GUIDE.md`](DOCKER_GUIDE.md)**: Panduan lengkap Docker multi-container, persistent volumes, backup data, dan otomatisasi deployment v4.5.
+- 🐳 **[`DOCKER_GUIDE.md`](DOCKER_GUIDE.md)**: Panduan lengkap Docker multi-container, persistent volumes, backup data, dan otomatisasi deployment v4.6.
 - 🧪 **[`QA/README.md`](QA/README.md)**: Panduan pengujian mutu (QA), konvensi penamaan test case, prosedur rilis, dan standar pengujian end-to-end.
 - 📊 **[`QA/Tracking_Test_Case_E2E_TrackerKerja.xlsx`](QA/Tracking_Test_Case_E2E_TrackerKerja.xlsx)**: Workbook spreadsheet pelacakan eksekutif 72 E2E Test Case dengan formula dinamis dan status tracking.
 - 📮 **[`TrackerKerja_Postman_Collection.json`](TrackerKerja_Postman_Collection.json)**: Koleksi Postman 2.1 untuk pengujian otomatis 120+ REST API endpoints.

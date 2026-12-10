@@ -1,9 +1,9 @@
 # Buku Panduan Pengguna (User Guide)
 # Work Tracker Pro (TrackerKerja Modern)
 
-> **Versi Aplikasi**: 4.5 (Modul Pembayaran Invoice & Kas Masuk, Harmonisasi Konfigurasi Single-Save, Kustomisasi Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync)  
+> **Versi Aplikasi**: 4.6 (Preferensi Notifikasi Fungsional, Perbandingan Data Sebelum Sinkronisasi, Durasi Tugas Sesuai Jam Kerja, Rekonsiliasi Impor Excel, Modul Pembayaran Invoice & 500MB Multi-Instance Sync)  
 > **Target Pengguna**: Seluruh Karyawan, System Analyst, Developer, QA, Technical Writer, Project Lead, dan Administrator  
-> **Terakhir Diperbarui**: 26 November 2026  
+> **Terakhir Diperbarui**: 10 Desember 2026  
 
 ---
 
@@ -31,6 +31,7 @@
    - 3.9 [Kartu Catatan & Dokumentasi Terkait pada Halaman Detail/Edit Tugas (/tasks/[id])](#39-kartu-catatan--dokumentasi-terkait-pada-halaman-detailedit-tugas-tasksid)
    - 3.10 [Penyatuan Formulir Edit Tugas & Pengisian Jam Kerja Manual (Satu Tombol Simpan)](#310-penyatuan-formulir-edit-tugas--pengisian-jam-kerja-manual-satu-tombol-simpan)
    - 3.11 [Hak Akses Edit Tugas untuk Project Manager (Sesama Perusahaan)](#311-hak-akses-edit-tugas-untuk-project-manager-sesama-perusahaan)
+   - 3.12 [Export Data Tugas ke Excel & Format Impor Ulang (RBAC Multi-Tenant)](#312-export-data-tugas-ke-excel--format-impor-ulang-rbac-multi-tenant)
 4. [Modul Project (Manajemen Proyek, Finansial & Alokasi Massal Tugas)](#4-modul-project-manajemen-proyek-finansial--alokasi-massal-tugas)
    - 4.1 [Membuat & Mengelola Proyek (Client, PM, Budget & Actual Cost)](#41-membuat--mengelola-proyek-client-pm-budget--actual-cost)
    - 4.2 [Analitik Finansial, Indikator Burn Rate & Linimasa Proyek](#42-analitik-finansial-indikator-burn-rate--linimasa-proyek)
@@ -125,6 +126,7 @@
     - 26.2 [Penggunaan Gambar Grafis Biasa & Reset Bawaan](#262-penggunaan-gambar-grafis-biasa--reset-bawaan)
 27. [Harmonisasi Tombol Simpan Konfigurasi (Single-Action Sticky Bar)](#27-harmonisasi-tombol-simpan-konfigurasi-single-action-sticky-bar)
 28. [Prosedur Pengosongan Basis Data (Clean Data) & Impor Paket 500MB](#28-prosedur-pengosongan-basis-data-clean-data--impor-paket-500mb)
+29. [Pembaruan v4.6: Fitur & Panduan Terbaru](#29-pembaruan-v46-fitur--panduan-terbaru)
     - 28.1 [Fitur Pengosongan Data Operasional (Clean Data)](#281-fitur-pengosongan-data-operasional-clean-data)
     - 28.2 [Sinkronisasi Remote dengan Kunci Rahasia Host & Impor Paket 500MB](#282-sinkronisasi-remote-dengan-kunci-rahasia-host--impor-paket-500mb)
 
@@ -142,6 +144,16 @@
    - Beri tanda centang pada opsi **Ingat Saya (Remember Me)** jika Anda ingin sesi login tetap tersimpan pada perangkat pribadi.
    - Klik tombol **Masuk (Login)** untuk masuk ke Dashboard utama.
    - *Catatan Keamanan*: Jika sesi Anda kedaluwarsa karena tidak ada aktivitas selama 1 jam, sistem otomatis mengalihkan Anda kembali ke halaman ini dengan notifikasi kuning: *"Sesi Anda telah berakhir karena tidak ada aktivitas selama 1 jam. Silakan masuk kembali."*
+
+   > 🔑 **Akun Bawaan Default Demo (PT. Demo Aplikasi Sejahtera - Kode: `DEMOAPP`)**:
+   > Untuk kebutuhan pengujian, telah disiapkan akun demo dengan kata sandi: **`Password123!`**
+   > - **Frontend Developer**: `user.ui@demo.com`
+   > - **Backend Developer**: `user.backend@demo.com`
+   > - **Project Manager**: `user.pm@demo.com`
+   >
+   > Akun Administrator MaktabIT Technology (Kode: `MAKTABIT`):
+   > - **Super Administrator**: `admin@trackerkerja.local` / `AdminSecurePassword2026!`
+   > - **System Administrator**: `admin@trackerkerja.com` / `AdminSecure@2026!!`
 
 2. **Pendaftaran Pengguna Baru Berbasis Kode Perusahaan (Zero-Knowledge Privacy)**:
    - Pada halaman login, klik tombol **Daftar Akun Baru**.
@@ -394,6 +406,31 @@ Pengguna dengan peran **Project Manager (PM)** diberikan wewenang tata kelola tu
 - **Pengeditan Tugas Lintas Anggota Co-Worker**: Project Manager dapat membuka, mengubah rincian, memperbarui status, progress, target deadline, serta menyesuaikan alokasi PIC pada seluruh tugas yang dimiliki oleh rekan kerja satu perusahaannya (`CompanyId`).
 - **Pencatatan Timesheet dan Timer**: PM dapat membantu mencatatkan sesi kerja atau penyesuaian jam kerja tugas untuk anggota perusahaannya.
 - **Batasan Keamanan**: Hak akses ini secara ketat terisolasi pada lingkup perusahaan aktif yang sama. PM tidak dapat melihat atau mengedit tugas dari perusahaan/tenant lain.
+
+### 3.12 Export Data Tugas ke Excel & Format Impor Ulang (RBAC Multi-Tenant)
+Fitur ekspor spreadsheet Excel pada halaman Tugas (`/tasks`) dilengkapi kontrol akses multi-tenant dan format data yang siap diimpor kembali ke sistem:
+1. **Cara Melakukan Ekspor Data Tugas**:
+   - Buka menu **Daftar Tugas** (`/tasks`).
+   - Klik tombol **Export Excel** di sudut kanan atas tabel tugas.
+   - Pilih format berkas yang diinginkan:
+     - **Format Standar (9 Kolom)**: Lembar kerja `"Daftar Tugas"` dengan kolom `No, Proyek, Judul Tugas, Prioritas, Status, Progres (%), PIC, Tenggat Waktu, Kendala & Solusi`.
+     - **Format ARMS Enterprise (23 Kolom)**: Lembar kerja `"Template"` dan referensi validasi `"Lookup"` dengan kode tugas (`TK-xxxx`), modul, milestone SDLC, kendala, solusi terpisah, dan catatan.
+   - Tentukan rentang waktu ekspor (default: **Semua Waktu** agar seluruh tugas historis terbawa).
+   - Tentukan cakupan tugas (**Semua Tim** atau **Tugas Saya Sendiri**).
+2. **Aturan Hak Akses Berbasis Peran (RBAC)**:
+   - **Administrator / SuperAdmin**:
+     - Memiliki **Full Access** ke seluruh tugas dan proyek lintas perusahaan (*cross-company*).
+     - Tidak dibatasi oleh perusahaan aktif login admin, memastikan tidak ada baris kosong (*empty rows*) saat mengekspor tugas.
+     - Disediakan dropdown **Filter Perusahaan** untuk mengekspor data seluruh perusahaan sekaligus ("Semua Perusahaan") atau memilih satu perusahaan spesifik.
+   - **Project Manager (PM)**:
+     - Dibatasi secara ketat (*Strict Scoping*) hanya untuk proyek dan perusahaan miliknya sendiri (`ProjectManagerId == currentUserId` atau proyek di bawah perusahaannya yang ia tangani).
+     - Sistem secara otomatis menolak permintaan ekspor data dari perusahaan lain dengan kode `403 Forbidden`.
+   - **Staff / Member**:
+     - Dibatasi hanya untuk mengekspor tugas yang ditugaskan kepada dirinya sendiri dalam ruang lingkup perusahaannya.
+3. **Kompatibilitas Penuh untuk Impor Ulang (Re-Import Ready)**:
+   - Berkas spreadsheet yang diekspor dapat langsung diedit di aplikasi spreadsheet (Microsoft Excel / Google Sheets / LibreOffice) dan diunggah kembali melalui menu **Import Task** (`/Import`).
+   - Sistem Diff Engine secara otomatis mengenali tugas lama melalui kode tugas atau kombinasi proyek + judul, membandingkan perubahannya, dan melakukan *in-place update* tanpa duplikasi.
+   - Kolom gabungan `Kendala & Solusi` pada format standar berformat `[Kendala: ...] [Solusi: ...]` secara otomatis dipisahkan kembali oleh parser impor ke dalam atribut kendala dan solusi yang sesuai.
 
 ---
 
@@ -800,7 +837,11 @@ Seluruh sub-halaman pada modul gamifikasi telah distandarisasi untuk menghadirka
    - **Aturan Perolehan Poin Check-In**:
      - **Pencapaian 15 Hari**: Pengguna yang konsisten melakukan daily check-in selama 15 hari berhak memperoleh **1/2 (50%)** dari total akumulasi target poin check-in bulanan.
      - **Pencapaian 30 Hari (Penuh)**: Pengguna yang menyelesaikan daily check-in hingga 30 hari penuh berhak memperoleh **1x (100%)** total akumulasi poin bulanan secara utuh.
-   - **Akumulasi Poin Lencana (Badge Points Aditif)**: Perolehan poin dari pencapaian lencana prestasi (*Master Badges*) bersifat aditif langsung dan **ditambahkan di atas** akumulasi saldo poin check-in bulanan Anda.
+   - **Aturan Pembukaan Lencana & Poin Hadiah (Syarat Login & Klaim 22 Hari Bulanan)**:
+     - **Mekanisme Gamifikasi Baru**: Perolehan lencana (*Badge*) **tidak otomatis langsung menambahkan ke saldo poin**. Poin diperoleh melalui login berkala dan klaim poin harian (*Daily Check-In*).
+     - **Target 22 Hari Login Bulanan**: Jika pengguna login dan mengklaim poin minimal **22 hari dalam sebulan** (setara hari kerja efektif standar), maka seluruh lencana dan poin badge Anda otomatis terbuka dan dikreditkan ke saldo akun.
+     - **Jika Belum Mencapai 22 Hari**: Lencana akan berstatus terkunci (*locked*) dan poin badge disimpan sementara (tidak dapat dicairkan) hingga target kehadiran bulanan tercapai.
+     - **Pengaturan Administrator**: Kebijakan ini dapat dikonfigurasi melalui menu **Konfigurasi (`/configuration`) -> Tab Gamifikasi & Poin Hadiah**, termasuk pengaturan ambang batas hari (misal 15, 20, 22, 25 hari) dan opsi rule lama (*Poin Langsung Masuk*) jika organisasi menghendaki.
 
 2. **Melakukan Check-In Harian**:
    - Buka menu **Daily Check-In & Hadiah** pada sidebar navigasi atau klik kartu metrik ke-5 di Dashboard utama.
@@ -1115,6 +1156,16 @@ Khusus pengguna **Administrator**:
   - *Maksimal Poin per Transaksi*: Batas maksimal poin per satu kali penukaran (contoh: 5.000 poin).
   - *Toggle Klaim Aktif*: Sakelar untuk menonaktifkan atau mengaktifkan sementara modul klaim hadiah saat masa pemeliharaan anggaran.
 
+### 22.5 Aturan Pembukaan Lencana & Syarat Login 22 Hari Bulanan
+- **Syarat Login Bulanan (Require Monthly Login)**:
+  - Administrator dapat mengaktifkan atau menonaktifkan kewajiban kehadiran/check-in bulanan untuk membuka badge.
+  - Saat diaktifkan (default: Aktif), seluruh lencana dan poin badge akan berstatus terkunci hingga karyawan mencapai target hari login dalam bulan tersebut.
+- **Target Hari Login & Klaim Bulanan**:
+  - Secara default ditetapkan **22 Hari** (mengikuti standar hari kerja sebulan kalender).
+  - Dilengkapi tombol preset cepat: **15 Hari**, **20 Hari**, **22 Hari (Default)**, **25 Hari**, dan **28 Hari**.
+- **Opsi Rule Lama (Poin Badge Langsung Masuk)**:
+  - Toggle alternatif jika perusahaan menghendaki poin lencana langsung masuk ke saldo karyawan seketika saat badge diraih tanpa menunggu target 22 hari login bulanan.
+
 ---
 
 ## 23. Modul Invoice & Penagihan Proyek
@@ -1132,9 +1183,14 @@ Khusus pengguna **Administrator**:
   5. Perusahaan baru langsung otomatis terpilih di formulir invoice tanpa mereset data isian yang sudah Anda ketik.
   6. Perusahaan yang baru dibuat dapat ditambahkan anggota tim, proyek, dan kontak PIC lebih lanjut di menu Perusahaan.
 
-### 23.3 Katalog Master Item Tagihan & Jasa (MasterInvoiceItems)
+### 23.3 Katalog Master Item Tagihan & Jasa (MasterInvoiceItems) & Kategori Terpusat
 - Pengguna dapat mengelola daftar standar jasa penagihan (misal: *Pengembangan Modul API*, *Jasa Desain UI/UX*, *Maintenance Server Bulanan*).
 - Menentukan satuan kerja (Jam, Hari, Bulan, Paket) dan tarif standar per unit sehingga pengisian invoice menjadi lebih cepat dan terstandarisasi.
+- **Kategori Item Jasa sebagai Master Data Terkonfigurasi**:
+  1. Kategori pada formulir penambahan item katalog kini sepenuhnya terhubung dengan Master Data aplikasi.
+  2. Administrator dapat mengelola daftar kategori ini melalui menu **Konfigurasi Sistem > Master Data & SDLC > Subtab Kategori Item & Jasa**.
+  3. Setiap kategori dapat diatur nama, kode singkatan, warna identitas, ikon visual, urutan tampil, cakupan (Global atau khusus Perusahaan), dan status aktif.
+  4. Perubahan nama kategori pada Master Data akan otomatis menyinkronkan item katalog terkait, dan kategori yang masih digunakan dilindungi dari penghapusan tidak sengaja.
 
 ### 23.4 Pratinjau & Cetak Dokumen PDF Standar A4
 - Klik tombol **📄 Pratinjau PDF / Cetak** pada baris invoice yang diinginkan.
@@ -1249,3 +1305,56 @@ Saat Anda ingin menyiapkan sistem untuk inisialisasi baru atau menerima pembarua
 ---
 
 *(Buku Panduan Pengguna Work Tracker Pro — Diterbitkan untuk Efisiensi & Transparansi Kerja Tim)*
+
+
+---
+
+## 29. Pembaruan v4.6: Fitur & Panduan Terbaru
+
+> Terakhir diperbarui: 10 Desember 2026.
+
+### 29.1 Mengatur Preferensi Notifikasi
+1. Buka **Profil → Preferensi Notifikasi** (`/profile/notification`).
+2. Aktifkan / nonaktifkan toggle sesuai kebutuhan. Setiap perubahan **langsung tersimpan** (muncul toast konfirmasi) dan tetap berlaku setelah halaman dimuat ulang.
+
+| Toggle | Bila Dimatikan |
+| :--- | :--- |
+| Penugasan & Perubahan Tugas | Anda tidak menerima notifikasi tugas/proyek baru. |
+| Pengingat Batas Waktu (Due Date) | Tidak ada pengingat 24 jam sebelum tenggat. |
+| Pengumuman Resmi Manajemen | Popup pengumuman tidak muncul saat login. |
+| Peringatan Keamanan & Sesi | Tidak ada notifikasi login baru / percobaan login gagal. |
+
+> Catatan: notifikasi dikirim di dalam aplikasi (lonceng & toast). Pengiriman melalui email belum tersedia.
+
+### 29.2 Memeriksa Jumlah Data Sebelum Sinkronisasi (Administrator)
+1. Buka **Konfigurasi → Sinkronisasi**, isi URL Host & API Key.
+2. Klik **Push ke Host Induk** atau **Tarik / Impor Seluruh Data Host**.
+3. Dialog **Perbandingan Jumlah Data** menampilkan jumlah data *Lokal (Child)* vs *Host Induk* beserta selisihnya.
+4. Perhatikan peringatan kuning: artinya tujuan sinkronisasi memiliki data **lebih banyak** sehingga dapat tertimpa. Pastikan arah sinkronisasi benar, lalu pilih **Lanjutkan** / **Tetap Lanjutkan**, atau **Batal**.
+5. Jika perbandingan gagal (mis. host tidak terjangkau), sinkronisasi tidak dijalankan.
+
+> Perbandingan hanya membandingkan **jumlah** data, bukan isinya.
+
+### 29.3 Durasi Tugas Sesuai Jam Kerja & Jadwal Presensi
+- Di **Konfigurasi**, centang **"Sesuaikan dengan waktu kerja"** agar durasi pekerjaan pada Task ditempatkan dalam jam kerja Anda (default 08:00–17:00). Jika tidak dicentang, durasi dimulai dari waktu saat ini.
+- Di **Presensi** (`/attendance`), atur jadwal jam masuk/pulang dan opsi acak (randomisasi) jam presensi sesuai kebutuhan.
+
+### 29.4 Impor Excel: Membaca Indikasi Duplikasi & Selisih Jumlah
+- Pada langkah **Preview**, perhatikan kartu **Duplikat File**, badge `Duplikat #Baris`, dan banner **Indikasi Selisih & Rekonsiliasi Data Excel**.
+- Pada langkah **Hasil**, lihat *Baris Diproses, Tugas Baru Masuk, Diperbarui, Duplikat di File, Dilewati/Error* serta daftar **Rincian Selisih** (nomor baris, sheet, judul, alasan) untuk mencocokkan jumlah baris Excel dengan data yang masuk.
+
+### 29.5 Cek Duplikasi Tugas
+Pada **Daftar Tugas** (`/tasks`), klik **Cek Duplikasi** untuk menampilkan popup berisi nama tugas yang terduplikasi.
+
+### 29.6 Riwayat Karir & Profil
+- **Profil → Karir & Skill** (`/profile/career`): tambahkan riwayat pekerjaan; kolom *Posisi / Status Kerja* bersifat opsional.
+- Foto profil tidak lagi bertabrakan dengan cover panoramik; pilih cover dari galeri bertema awan, gunung, perkebunan, pantai, kota modern, atau gurun.
+
+### 29.7 Pembaruan Lainnya
+- **Dashboard Project Manager**: chart *Pencapaian Pengerjaan Tim (Timesheet)* menampilkan seluruh anggota tim.
+- **Kanban**: warna kartu tugas mengikuti tema sehingga mudah dibaca.
+- **Impor ZIP**: berjalan di latar belakang; Anda dapat tetap memeriksa data. Pantau toast progres di bagian bawah layar dan **jangan melakukan reload paksa** selama proses berlangsung.
+- **Ekspor ZIP/SQL**: memuat seluruh data kecuali audit trail.
+- **Reward Store**: Administrator dapat menghapus katalog hadiah.
+- **Ekspor Excel** pada Tugas, Timesheet, dan Laporan telah diperbaiki.
+- Tab *Jejak Audit* tidak lagi ada pada Konfigurasi (gunakan menu **Audit Trail**).

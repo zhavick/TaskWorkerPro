@@ -2,11 +2,11 @@
 # WORK TRACKER PRO (TRACKERKERJA MODERN)
 
 > **Dokumen Spesifikasi Teknis: Arsitektur Pengambilan Data, Controller, API Endpoint, Layanan Backend, Desain Basis Data Relasional, dan Otomasi Deployment**  
-> **Versi Sistem:** v4.5 Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition  
+> **Versi Sistem:** v4.6 Functional Notification Preferences, Pre-Sync Record Count Comparison, Working-Hours Aligned Task Duration, Excel Import Reconciliation, Enterprise Payment Module & 500MB Multi-Instance Sync Edition  
 > **Target Framework:** Next.js 16 (React 19, TypeScript), .NET 8.0 (C# 12 Web API), Entity Framework Core 8  
 > **Mesin Basis Data:** PostgreSQL 16 & SQLite 3 (Write-Ahead Logging / WAL Mode)  
 > **Status Dokumen:** Approved & Published  
-> **Tanggal Rilis:** 26 November 2026  
+> **Tanggal Rilis:** 10 Desember 2026  
 
 ---
 
@@ -56,6 +56,8 @@
    - 4.2 Proteksi SQL Injection & Parameterized LINQ
    - 4.3 Isolasi Multi-Tenancy Berbasis `CompanyId` & Registrasi Kode Perusahaan
    - 4.4 Keamanan File Upload & MIME Whitelisting
+5. [LAMPIRAN A: PEMBARUAN TEKNIS v4.6](#lampiran-a-pembaruan-teknis-v46-10-desember-2026)
+   - A.1 Preferensi Notifikasi · A.2 Perbandingan Data Pra-Sinkronisasi · A.3 Durasi Tugas & Jadwal Presensi · A.4 Impor Excel & Rekonsiliasi · A.5 Dashboard PM · A.6 Profil & Karir · A.7 Ekspor/Impor & Lain-lain
 
 ---
 
@@ -66,11 +68,11 @@
 | Properti Dokumen | Rincian Teknis |
 | :--- | :--- |
 | **Nama Dokumen** | Technical Specification Document (TSD) Work Tracker Pro (TrackerKerja Modern) |
-| **Kode Dokumen** | TSD-WTP-4.4-202611 |
+| **Kode Dokumen** | TSD-WTP-4.6-202612 |
 | **Versi Aplikasi** | v4.4 Task Redundancy Cleanup, Dynamic Gamification Points & Exchange Rates, Invoice Instant Client Registration & PDF Export Edition |
 | **Arsitek Sistem** | Senior Systems & Software Engineering Team |
 | **Klasifikasi Akses** | Internal Development Team, Technical Leads, DevOps, & DB Administrator |
-| **Tanggal Pembaruan** | 23 November 2026 |
+| **Tanggal Pembaruan** | 10 Desember 2026 (v4.6, lihat Lampiran A) |
 
 ---
 
@@ -428,6 +430,9 @@ Layanan backend `TaskExcelImportService.cs` (`ITaskExcelImportService`) menyedia
 - **Deteksi Perubahan Lapangan (Field-by-Field Diff)**:
   - Membandingkan nilai lama di database vs nilai baru di Excel untuk 11 properti utama.
   - Jika terdapat perbedaan nilai, field dicatat ke dalam `Differences` dan `HasDifferences = true`.
+- **Ekstraksi Fleksibel Format Standar (Re-Import Compatibility)**:
+  - Kolom tenggat waktu mengenali berbagai alias header: `"tenggat waktu"`, `"tenggat"`, `"due date"`, `"duedate"`.
+  - Kolom gabungan `"kendala & solusi"` secara cerdas diekstraksi menggunakan ekspresi reguler `\[Kendala:\s*(?<k>.*?)\]` dan `\[Solusi:\s*(?<s>.*?)\]` sehingga berkas hasil ekspor standar 9-kolom dapat langsung diimpor ulang tanpa modifikasi.
 - **Eksekusi In-Place Update (`ExecuteImportAsync`)**:
   - Jika `row.IsUpdate` dan `row.ExistingTaskId.HasValue`, sistem memperbarui rekaman lama di tabel `WorkTasks` secara in-place tanpa mengubah kunci primer (`Id`), relasi sesi kerja (`WorkSessions`), lampiran berkas, maupun hak milik tenant (`CompanyId`).
 
@@ -438,6 +443,23 @@ Layanan backend `TaskExcelImportService.cs` (`ITaskExcelImportService`) menyedia
   - Tombol pintas navigasi eksternal membuka `/notes?taskId={taskId}`.
 - **Dukungan Kueri URL pada Halaman Catatan (`frontend/src/app/(with-layouts)/notes/page.tsx`)**:
   - Membaca `useSearchParams().get("taskId")`. Jika ada, kueri catatan menginjeksi filter `taskId` dan menampilkan banner filter aktif dengan opsi reset.
+
+##### 5. `ClosedXmlExportService` & `TasksController.ExportTasks` (RBAC Multi-Tenant & Re-Import Format)
+Layanan ekspor spreadsheet `ClosedXmlExportService.cs` (`IExcelExportService`) dan endpoint API `GET /api/tasks/export` mengimplementasikan kontrol akses berbasis peran (RBAC) multi-tenant yang ketat dan format data yang siap impor ulang:
+- **Matriks Otorisasi & Scoping Data**:
+  | Peran Pengguna | Cakupan Perusahaan (`CompanyId`) | Cakupan Proyek & Tugas |
+  |---|---|---|
+  | **Administrator / SuperAdmin** | **Full Access** lintas perusahaan. `targetCompanyId` ditentukan dari `filter.CompanyId` (default `null` = semua perusahaan). | Mengakses seluruh tugas dan proyek dari semua perusahaan tanpa batasan baris kosong. |
+  | **Project Manager** | **Strict Scoping** pada perusahaan miliknya sendiri (`pmCompanyId`). Jika meminta company lain, menghasilkan `403 Forbidden`. | Dibatasi hanya pada proyek yang dikelola (`p.ProjectManagerId == currentUserId` atau proyek di bawah perusahaannya yang ia tangani). |
+  | **Staff / Member** | Dibatasi pada perusahaannya sendiri. | Dibatasi hanya pada tugas yang ditugaskan kepada dirinya sendiri (`AssignedToUserId == currentUserId`). |
+- **Arsitektur Pemetaan Data Terpadu (`TaskSpreadsheetRow`)**:
+  - Menggunakan shared record internal dan pemetaan tunggal `MapTaskToSpreadsheetRow(task)` untuk menjamin konsistensi field di seluruh format ekspor.
+  - **Sheet "Daftar Tugas" (Format Standar 9-Kolom)**: Kolom `No, Proyek, Judul Tugas, Prioritas, Status, Progres (%), PIC, Tenggat Waktu, Kendala & Solusi`. Kolom kendala & solusi otomatis diformat `[Kendala: ...] [Solusi: ...]`.
+  - **Sheet "Template" & "Lookup" (Format ARMS 23-Kolom)**: Menghasilkan kode tugas sistem bersih (`TK-0001`), referensi dropdown dinamis pada lembar "Lookup" (daftar modul, prioritas, status, PIC, milestone waterfall).
+- **Frontend Dialog Ekspor (`export-excel-dialog.tsx`)**:
+  - Selector dropdown perusahaan khusus Administrator untuk menyaring berdasarkan perusahaan spesifik atau seluruh perusahaan ("Semua Perusahaan").
+  - Spanduk pemberitahuan pembatasan akses (*Project Manager Scoping Badge*).
+  - Default preset rentang waktu `"Semua Waktu"` (`datePreset = "all"`) guna mencegah terpotongnya data historis.
 
 ---
 
@@ -838,7 +860,11 @@ await _db.SaveChangesAsync();
    - **Ketentuan Akumulasi Poin Check-In**:
      - **Pencapaian 15 Hari**: Anggota yang konsisten melakukan daily check-in selama 15 hari berhak atas **1/2 (50%)** dari total akumulasi target poin check-in bulanan.
      - **Pencapaian 30 Hari (Penuh)**: Anggota yang menyelesaikan check-in hingga 30 hari penuh berhak atas **1x (100%)** total akumulasi poin bulanan secara penuh.
-   - **Akumulasi Poin Badge (Aditif)**: Seluruh poin yang diperoleh dari pembukaan lencana prestasi (*Master Badges*) bersifat permanen dan **ditambahkan langsung di atas** saldo akumulasi poin check-in bulanan pengguna.
+   - **Aturan Pembukaan Lencana & Poin Badge (Syarat Login 22 Hari Bulanan)**:
+     - Secara default, poin dari perolehan lencana (*Master Badges*) tidak otomatis langsung menambahkan ke saldo pengguna. Poin diperoleh melalui login dan klaim harian.
+     - Pengguna yang mencapai target check-in minimal **22 hari dalam bulan kalender** (`daysCheckedInThisMonth >= monthlyBadgeUnlockDaysThreshold`) membuka seluruh lencana yang diraih beserta nilai poinnya secara otomatis.
+     - Jika target belum tercapai (< 22 hari), lencana berstatus terkunci dan poin badge tidak ditambahkan ke saldo aktif (`effectiveBadgePoints = 0`, `lockedBadgePoints = rawBadgePoints`).
+     - Administrator dapat mengaktifkan `Gamification:BadgeDirectPointsEnabled = true` jika ingin kembali ke rule lama (poin lencana langsung masuk tanpa syarat 22 hari login).
 
 2. **Aturan Streak & Reset 2 Hari (`GetDailyCheckInStatusAsync`)**:
    ```csharp
@@ -857,7 +883,7 @@ await _db.SaveChangesAsync();
    }
    ```
 3. **Kalkulasi Saldo Poin Ketat (`GetUserPointsSummaryAsync`)**:
-   $$\text{PointsAvailable} = (\text{BadgePoints} + \text{MonthlyAccumulatedCheckInPoints}) - \text{PointsSpentNonRejectedClaims}$$
+   $$\text{PointsAvailable} = (\text{EffectiveBadgePoints} + \text{MonthlyAccumulatedCheckInPoints} + \text{MilestoneBonus}) - \text{PointsSpentNonRejectedClaims}$$
    - Konversi Rupiah: $\text{RupiahEquivalent} = \text{PointsAvailable} \times \text{PointValueRupiah}$ (default: 1 Poin = Rp 100).
 4. **Klaim Hadiah & Milestone Bulanan (`ClaimRewardAsync`)**:
    - Memverifikasi stok hadiah (`Stock > 0`).
@@ -1377,12 +1403,15 @@ public class GamificationConfigDto
     public int PendingClaimsCount { get; set; }
     public int TotalPointsRedeemed { get; set; }
 
-    // Kebijakan Batasan Transaksi
+    // Kebijakan Batasan Transaksi & Aturan Buka Badge
     public int MinimumPointsPerClaim { get; set; } = 50;
     public int MaximumPointsPerTransaction { get; set; } = 5000;
     public int DailyCheckInPoints { get; set; } = 10;
     public int MonthlyStreakBonusPoints { get; set; } = 500;
     public bool IsClaimRewardEnabled { get; set; } = true;
+    public bool RequireMonthlyLoginForBadgeUnlock { get; set; } = true;
+    public int MonthlyBadgeUnlockDaysThreshold { get; set; } = 22;
+    public bool BadgeDirectPointsEnabled { get; set; } = false;
 }
 ```
 
@@ -1423,8 +1452,12 @@ var totalPointsRedeemed = await _context.RewardClaims
 | **API** | `PUT /api/invoices/{id}` | `InvoicesController` | `Task<IActionResult> Update(id, [FromBody] dto)` | Memperbarui invoice |
 | **API** | `PUT /api/invoices/{id}/status` | `InvoicesController` | `Task<IActionResult> UpdateStatus(id, [FromBody] dto)` | Pembaruan status cepat (Draft, Sent, Paid, etc.) |
 | **API** | `DELETE /api/invoices/{id}` | `InvoicesController` | `Task<IActionResult> Delete(id)` | Menghapus invoice |
-| **API** | `GET /api/master-invoice-items` | `MasterInvoiceItemsController` | `Task<IActionResult> GetAll()` | Mengambil katalog master item tagihan/jasa |
-| **API** | `POST /api/master-invoice-items` | `MasterInvoiceItemsController` | `Task<IActionResult> Create([FromBody] dto)` | Menambah item jasa baru ke katalog |
+| **API** | `GET /api/invoices/items` | `InvoicesController` | `Task<IActionResult> GetInvoiceItems(...)` | Mengambil katalog master item tagihan/jasa |
+| **API** | `POST /api/invoices/items` | `InvoicesController` | `Task<IActionResult> CreateInvoiceItem([FromBody] dto)` | Menambah item jasa baru ke katalog |
+| **API** | `GET /api/master/item-categories` | `MasterDataController` | `Task<IActionResult> GetItemCategories(...)` | Mengambil daftar master kategori item jasa & produk |
+| **API** | `POST /api/master/item-categories` | `MasterDataController` | `Task<IActionResult> CreateItemCategory([FromBody] dto)` | Menambah master kategori item jasa baru |
+| **API** | `PUT /api/master/item-categories/{id}` | `MasterDataController` | `Task<IActionResult> UpdateItemCategory(id, [FromBody] dto)` | Mengubah master kategori & sinkronisasi nama item |
+| **API** | `DELETE /api/master/item-categories/{id}` | `MasterDataController` | `Task<IActionResult> DeleteItemCategory(id)` | Menghapus master kategori jika belum digunakan item |
 | **API** | `POST /api/companies/quick-create` | `CompaniesController` | `Task<IActionResult> QuickCreate([FromBody] dto)` | Registrasi instan perusahaan langsung dari modal invoice |
 
 #### B. Pembaruan Status Invoice Real-Time & Cache Refresh
@@ -2609,3 +2642,58 @@ Modul pengumuman dirancang dengan pemisahan peran yang tegas (*Admin CRUD vs Use
 ## 5. KESIMPULAN
 
 Dokumen TSD ini menjadi acuan teknis definitif bagi arsitektur sistem, pengembangan antarmuka, pembuatan integrasi API eksternal, serta pemeliharaan skema basis data **Work Tracker Pro (TrackerKerja) v3.7**. Seluruh tim teknis wajib mematuhi standar penamaan prosedur, struktur relasional tabel, dan konvensi otorisasi yang telah dijabarkan di atas.
+
+
+---
+
+## Lampiran A: Pembaruan Teknis v4.6 (10 Desember 2026)
+
+### A.1 Preferensi Notifikasi (Notification Preferences)
+- **Entitas**: `UserNotificationPreference` (`Id`, `UserId`, `Key`, `IsEnabled`, `UpdatedAt`) → tabel `user_notification_preferences`, indeks unik `(user_id, key)`, FK `user_id → asp_net_users(id)` `ON DELETE CASCADE`. Tabel dibuat lazy (`CREATE TABLE IF NOT EXISTS`, PostgreSQL & SQLite) oleh `NotificationPreferenceHelper.EnsureSchemaAsync`.
+- **Kunci preferensi**: `task-assignment`, `deadline-reminder`, `announcement-modal`, `security-alerts`. Tidak ada baris = aktif (default).
+- **Endpoint** (`ProfileController`, `[Authorize]`):
+
+| Method | Route | Deskripsi |
+| :--- | :--- | :--- |
+| `GET` | `/api/profile/notification-preferences` | Mengembalikan `{ success, data: { key: bool } }` untuk 4 kunci. |
+| `PUT` | `/api/profile/notification-preferences` | Body `{ "preferences": { "task-assignment": false } }`; kunci tidak dikenal → `400`; upsert per kunci. |
+
+- **Pemetaan kategori → kunci** (`NotificationPreferenceHelper.KeyForCategory`): `Task`/`Project` → `task-assignment`; `Deadline`/`Reminder` → `deadline-reminder`; `Announcement` → `announcement-modal`; `Security` → `security-alerts`; kategori lain tidak dapat dinonaktifkan.
+- **Enforcement**:
+  - `NotificationService.SendNotificationAsync`: bila preferensi nonaktif, tidak menyimpan dan tidak mengirim SignalR; mengembalikan `NotificationDto` dengan `Id = 0`.
+  - `NotificationService.BroadcastCompanyAsync`: penerima yang menonaktifkan kategori terkait dikeluarkan; push SignalR dikirim hanya ke pengguna yang aktif (`Clients.Users(...)`).
+  - `AnnouncementsController.GetActiveAnnouncements` (`GET /api/announcements/active`): mengembalikan daftar kosong bila `announcement-modal` nonaktif.
+  - `AuthController.Login`: mengirim notifikasi kategori `Security` (login berhasil & percobaan gagal) melalui `INotificationService` opsional; kegagalan pengiriman tidak menggagalkan login.
+  - `DeadlineReminderService : BackgroundService` (terdaftar di `Program.cs`): interval 30 menit, memindai tugas `DueDate` ∈ (sekarang, +24 jam], status ≠ Done, memiliki PIC & `CompanyId`; deduplikasi berdasarkan `ActionUrl = /tasks?deadline={id}` dalam 48 jam.
+- **Catatan sinkronisasi**: tabel `user_notification_preferences` belum termasuk dalam ekspor/sinkronisasi (preferensi tidak ikut terbawa saat restore).
+
+### A.2 Perbandingan Jumlah Data Pra-Sinkronisasi
+- **Endpoint**: `POST /api/sync/compare` (`[Authorize]`, hanya Administrator). Body `SyncCompareRequest { HostUrl, ApiKey, AllowUntrustedSsl }`.
+- **Implementasi**: `ISyncService.CompareWithHostAsync` → `PingRemoteHostAsync` (host, `GET /api/sync/ping`) + `GetLocalPingInfoAsync` (lokal) → `SyncCompareResult.Create(local, host)`.
+- **Respons** `SyncCompareResult`: `Local`, `Host` (`SyncPingResponse`), `Rows[]` (`SyncCountRowDto`: `Key`, `Label`, `Local`, `Host`, `Difference`, `Status`), `HasDifferences`, `LocalTotal`, `HostTotal`, `PushRisks[]` (host > lokal), `PullRisks[]` (lokal > host), `ComparedAt`.
+- **Frontend**: `configuration/page.tsx` — tombol Push/Pull memanggil `startSyncWithCompare(direction)`, dialog perbandingan tampil, dan `pushMutation`/`pullMutation` hanya dijalankan setelah konfirmasi pengguna. Bila compare gagal, sinkronisasi tidak dijalankan.
+- **Batasan**: perbandingan jumlah baris (bukan isi); konfirmasi bersifat UI (endpoint `push`/`pull` tidak menolak panggilan langsung).
+
+### A.3 Durasi Tugas Sesuai Jam Kerja & Jadwal Presensi
+- Pengaturan sistem: kunci `WorkScheduleHelper.AlignWithWorkingHoursKey` (checkbox *Sesuaikan dengan waktu kerja*), di-seed oleh `SettingsController` bila belum ada.
+- `CreateTaskRequest` memuat `DurationMinutes` & `ManualSessionDurationMinutes` (opsional); `AddTaskDurationRequest` untuk menambah durasi pada tugas yang ada. Penempatan waktu memakai `WorkScheduleHelper.GetUserWorkScheduleAsync`.
+- `AttendancesController`: `GET /api/attendances/work-schedule` (jadwal pengguna; default 08:00–17:00 dengan opsi `RandomizeEnabled` & `RandomizeRangeMinutes`); `GetTodayStatus` membangun clock-in/out otomatis melalui `WorkScheduleHelper.BuildAttendanceTimes`. Pengguna dapat mengubah jadwal di `/attendance`.
+
+### A.4 Impor Excel & Rekonsiliasi (`TaskExcelImportService`)
+- DTO baru/diperluas (`TaskImportDtos.cs`): `ImportDiscrepancyItemDto`; `TaskImportRowDto` (`IsDuplicateInFile`, `DuplicateOfRowIndex`, `SheetName`, `ExcelRowNumber`); `TaskImportPreviewDto` (`DuplicateInFileCount`, `SkippedEmptyRowsCount`, `ProcessedSheets`, `IgnoredSheets`); `TaskImportResultDto` (`TotalCreated`, `TotalDuplicatesInFile`, `TotalSkipped`, `Discrepancies`).
+- Pencocokan tugas existing: kunci `(proyek, judul ternormalisasi, PIC)`; tugas berjudul sama di proyek berbeda tidak lagi saling menimpa; bila PIC tidak ditentukan, pencocokan terbatas pada proyek yang sama.
+
+### A.5 Dashboard Project Manager
+- `DashboardController.IsProjectManagerAsync` (flag tenant, klaim role JWT, role DB `r-pm`, `JobTitle`, `Projects.ProjectManagerId`).
+- `GetProductivityChart`: `canViewTeam = isAdmin || isProjectManager`; `byTeam` memuat seluruh anggota yang memiliki tugas meski hanya sebagian yang memiliki sesi kerja.
+
+### A.6 Profil, Riwayat Karir & Skill
+- `PUT /api/profile/details`: `UserCareerItemRequest.Position` opsional; `Careers`/`Skills` nullable (nilai `null` mempertahankan data lama).
+- `ProfileController.EnsureProfileSchemaAsync`: DDL dipecah per statement (`ADD COLUMN IF NOT EXISTS`), sinkronisasi sequence PostgreSQL (`setval`) untuk `user_careers` & `user_skills`, serta retry `SaveChangesAsync` setelah resync sequence.
+
+### A.7 Ekspor/Impor & Lain-lain
+- Ekspor ZIP/SQL mencakup seluruh tabel (tambahan `invoice_payments`, `master_item_categories`) kecuali audit trail.
+- Impor paket ZIP dijalankan sebagai background process (`POST /api/sync/import-package?background=true`) dengan status pada `GET /api/sync/import-status` & `POST /api/sync/import-status/dismiss`; UI menampilkan toast progres persisten (`floating-sync-import-bar`).
+- Endpoint duplikasi tugas: `GET /api/tasks/duplicates`, `POST /api/tasks/duplicates/cleanup`; UI menambahkan tombol *Cek Duplikasi*.
+- Kanban memakai token warna tema (`card-surface-area`, `card-border`, `text-primary`) menggantikan kelas tidak valid.
+- **Pengujian**: 374 unit test backend lulus; `tsc --noEmit` frontend tanpa error.

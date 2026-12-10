@@ -5,14 +5,14 @@
 
 ### INFORMASI DOKUMEN
 - **Nama Aplikasi**: Work Tracker Pro (TrackerKerja Modern)
-- **Versi Dokumen**: 4.5 (Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition)
+- **Versi Dokumen**: 4.6 (Functional Notification Preferences, Pre-Sync Record Count Comparison, Working-Hours Aligned Task Duration, Excel Import Reconciliation, Enterprise Payment Module & 500MB Multi-Instance Sync Edition)
 - **Status**: Disetujui & Terimplementasi Penuh (Production-Ready)
 - **Target Platform**: Web Application (Next.js 16 TurboPack Frontend / ASP.NET Core 8.0 Web API / Docker Multi-Container)
 - **Basis Data**: Entity Framework Core 8.0 dengan PostgreSQL 16 & SQLite Database Engine
 - **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS 21-kolom, Template Standar 9-kolom, & Timesheet Personal)
 - **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (120+ Endpoints)
 - **Repositori Source Code**: [https://github.com/zhavick/TaskWorkerPro.git](https://github.com/zhavick/TaskWorkerPro.git) (Branch `modern`)
-- **Tanggal Rilis & Pembaruan**: 26 November 2026
+- **Tanggal Rilis & Pembaruan**: 10 Desember 2026
 
 ---
 
@@ -56,6 +56,7 @@
    - [5.28 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash Ledger)](#528-modul-pembayaran-invoice--kas-masuk-invoice-payments--incoming-cash-ledger)
 6. [Spesifikasi Non-Fungsional, Keamanan & Privasi Data](#6-spesifikasi-non-fungsional-keamanan--privasi-data)
 7. [Panduan Docker Containerization, Git Repository & Deployment](#7-panduan-docker-containerization-git-repository--deployment)
+8. [Lampiran A: Pembaruan Fungsional v4.6](#lampiran-a-pembaruan-fungsional-v46)
 
 ---
 
@@ -1175,3 +1176,55 @@ dotnet run --urls=http://localhost:5000
 - **Spreadsheet Pelacakan QA**: [Tracking_Test_Case_E2E_TrackerKerja.xlsx](QA/Tracking_Test_Case_E2E_TrackerKerja.xlsx)
 - **Postman Collection**: [TrackerKerja_Postman_Collection.json](TrackerKerja_Postman_Collection.json)
 - **Postman Environment**: [TrackerKerja_Postman_Environment.json](TrackerKerja_Postman_Environment.json)
+
+
+---
+
+## Lampiran A: Pembaruan Fungsional v4.6
+
+> Tanggal pembaruan: 10 Desember 2026. Lampiran ini merangkum perubahan fungsional sejak rilis v4.5.
+
+### A.1 Preferensi Notifikasi Pengguna (`/profile/notification`)
+- **Tujuan**: pengguna dapat mengaktifkan / menonaktifkan jenis notifikasi dan preferensi tersimpan permanen per akun.
+- **Aturan bisnis**: default seluruh preferensi **aktif**. Notifikasi yang dinonaktifkan **tidak dibuat dan tidak dikirim real-time**.
+
+| Toggle | Kategori Notifikasi | Efek Saat Dinonaktifkan |
+| :--- | :--- | :--- |
+| Penugasan & Perubahan Tugas | `Task`, `Project` | Notifikasi tugas/proyek tidak dikirim ke pengguna. |
+| Pengingat Batas Waktu (Due Date) | `Deadline` | Pengingat 24 jam sebelum tenggat tidak dikirim. |
+| Pengumuman Resmi Manajemen | `Announcement` | Popup pengumuman saat login tidak tampil dan notifikasi pengumuman tidak dikirim. |
+| Peringatan Keamanan & Sesi | `Security` | Notifikasi login baru / percobaan login gagal tidak dikirim. |
+
+- **Pengingat tenggat otomatis**: tugas yang belum selesai dengan `DueDate` dalam 24 jam ke depan diingatkan satu kali per 48 jam.
+- **Peringatan keamanan**: dikirim ke pemilik akun pada login berhasil dan pada setiap percobaan login gagal.
+- **Catatan**: saluran email belum tersedia; preferensi hanya mengatur notifikasi di dalam aplikasi (lonceng, toast real-time, popup).
+
+### A.2 Perbandingan Jumlah Data Sebelum Sinkronisasi
+- Sebelum **Push** (child → host) atau **Pull** (host → child), sistem membandingkan total data pada 12 entitas (perusahaan, pengguna, proyek, tugas, catatan, lampiran, sesi/timesheet, presensi, badge, invoice, dokumen, pesan).
+- Dialog menampilkan kolom *Lokal (Child)*, *Host Induk*, dan *Selisih*.
+- **Peringatan risiko tertimpa**: bila tujuan sinkronisasi memiliki data lebih banyak daripada sumber (host untuk Push, lokal untuk Pull), entitas terkait disebutkan dan tombol berubah menjadi *"Tetap Lanjutkan"*.
+- Bila opsi *Kosongkan data sebelum sinkronisasi* aktif pada Pull, ditampilkan peringatan bahwa seluruh data lokal akan dihapus.
+- Bila perbandingan gagal (host tidak terjangkau), sinkronisasi **dibatalkan** demi keamanan data.
+- **Batasan**: perbandingan hanya pada jumlah baris, bukan kesamaan isi data.
+
+### A.3 Durasi Pekerjaan Sesuai Jam Kerja & Jadwal Presensi
+- Pengaturan baru pada `/configuration`: **"Sesuaikan dengan waktu kerja"** (checkbox).
+  - **Dicentang**: durasi pekerjaan yang diinput pada Task ditempatkan di dalam jam kerja pengguna (mis. 08:00–17:00).
+  - **Tidak dicentang**: durasi dimulai dari waktu saat ini.
+- Pada `/attendance`: jadwal default **clock-in 08:00** dan **clock-out 17:00**; pengguna dapat mengubah jadwal dan mengaktifkan **randomisasi** jam presensi dalam rentang menit tertentu. Presensi otomatis dari tugas memakai jadwal ini.
+
+### A.4 Impor Excel dengan Rekonsiliasi Jumlah Data
+- **Preview**: kartu & filter *Duplikat File*, badge `Duplikat #Baris`, banner rekonsiliasi (baru vs diperbarui vs sudah ada vs duplikat dalam file vs error vs baris kosong vs sheet diabaikan).
+- **Hasil**: ringkasan *Baris Diproses, Tugas Baru Masuk, Diperbarui, Duplikat di File, Dilewati/Error, Proyek/User Baru* dan daftar **Rincian Selisih** (nomor baris Excel, sheet, judul, kategori, alasan).
+- **Perbaikan**: tugas berjudul sama pada **proyek berbeda** tidak lagi saling menimpa.
+
+### A.5 Perbaikan & Penyempurnaan Lain
+- **Cek Duplikasi Tugas** (`/tasks`): tombol yang menampilkan popup daftar nama tugas yang terduplikasi.
+- **Kanban**: warna kartu tugas mengikuti palet tema aktif (terbaca baik pada mode terang & gelap).
+- **Dashboard (Project Manager)**: chart *Pencapaian Pengerjaan Tim (Timesheet)* menampilkan seluruh anggota tim, bukan hanya PM.
+- **Profil**: riwayat karir & skill (`/profile/career`); *Posisi/Status Kerja* kini opsional dan penyimpanan diperbaiki; foto profil tidak bertabrakan dengan cover panoramik; galeri cover bertema awan, gunung, perkebunan, pantai, kota modern, dan gurun.
+- **Impor paket ZIP** berjalan di latar belakang dengan toast progres persisten di bawah layar (pengguna dapat tetap bekerja; jangan reload paksa halaman).
+- **Ekspor ZIP / SQL** memuat seluruh tabel data (termasuk `invoice_payments` dan `master_item_categories`) **kecuali audit trail**.
+- **Reward Store**: Administrator dapat menghapus katalog hadiah.
+- **Ekspor Excel** pada halaman Tugas, Timesheet, dan Laporan diperbaiki.
+- Tab *Jejak Audit* dihapus dari halaman Konfigurasi (Audit Trail tetap tersedia pada menu `/audit-trail`).

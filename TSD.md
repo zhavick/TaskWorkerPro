@@ -2,11 +2,11 @@
 # WORK TRACKER PRO (TRACKERKERJA MODERN)
 
 > **Dokumen Spesifikasi Teknis: Arsitektur Pengambilan Data, Controller, API Endpoint, Layanan Backend, Desain Basis Data Relasional, dan Otomasi Deployment**  
-> **Versi Sistem:** v4.5 Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition  
+> **Versi Sistem:** v4.6 Functional Notification Preferences, Pre-Sync Record Count Comparison, Working-Hours Aligned Task Duration, Excel Import Reconciliation, Enterprise Payment Module & 500MB Multi-Instance Sync Edition  
 > **Target Framework:** Next.js 16 (React 19, TypeScript), .NET 8.0 (C# 12 Web API), Entity Framework Core 8  
 > **Mesin Basis Data:** PostgreSQL 16 & SQLite 3 (Write-Ahead Logging / WAL Mode)  
 > **Status Dokumen:** Approved & Published  
-> **Tanggal Rilis:** 26 November 2026  
+> **Tanggal Rilis:** 10 Desember 2026  
 
 ---
 
@@ -56,6 +56,8 @@
    - 4.2 Proteksi SQL Injection & Parameterized LINQ
    - 4.3 Isolasi Multi-Tenancy Berbasis `CompanyId` & Registrasi Kode Perusahaan
    - 4.4 Keamanan File Upload & MIME Whitelisting
+5. [LAMPIRAN A: PEMBARUAN TEKNIS v4.6](#lampiran-a-pembaruan-teknis-v46-10-desember-2026)
+   - A.1 Preferensi Notifikasi · A.2 Perbandingan Data Pra-Sinkronisasi · A.3 Durasi Tugas & Jadwal Presensi · A.4 Impor Excel & Rekonsiliasi · A.5 Dashboard PM · A.6 Profil & Karir · A.7 Ekspor/Impor & Lain-lain
 
 ---
 
@@ -66,11 +68,11 @@
 | Properti Dokumen | Rincian Teknis |
 | :--- | :--- |
 | **Nama Dokumen** | Technical Specification Document (TSD) Work Tracker Pro (TrackerKerja Modern) |
-| **Kode Dokumen** | TSD-WTP-4.4-202611 |
+| **Kode Dokumen** | TSD-WTP-4.6-202612 |
 | **Versi Aplikasi** | v4.4 Task Redundancy Cleanup, Dynamic Gamification Points & Exchange Rates, Invoice Instant Client Registration & PDF Export Edition |
 | **Arsitek Sistem** | Senior Systems & Software Engineering Team |
 | **Klasifikasi Akses** | Internal Development Team, Technical Leads, DevOps, & DB Administrator |
-| **Tanggal Pembaruan** | 23 November 2026 |
+| **Tanggal Pembaruan** | 10 Desember 2026 (v4.6, lihat Lampiran A) |
 
 ---
 
@@ -2640,3 +2642,58 @@ Modul pengumuman dirancang dengan pemisahan peran yang tegas (*Admin CRUD vs Use
 ## 5. KESIMPULAN
 
 Dokumen TSD ini menjadi acuan teknis definitif bagi arsitektur sistem, pengembangan antarmuka, pembuatan integrasi API eksternal, serta pemeliharaan skema basis data **Work Tracker Pro (TrackerKerja) v3.7**. Seluruh tim teknis wajib mematuhi standar penamaan prosedur, struktur relasional tabel, dan konvensi otorisasi yang telah dijabarkan di atas.
+
+
+---
+
+## Lampiran A: Pembaruan Teknis v4.6 (10 Desember 2026)
+
+### A.1 Preferensi Notifikasi (Notification Preferences)
+- **Entitas**: `UserNotificationPreference` (`Id`, `UserId`, `Key`, `IsEnabled`, `UpdatedAt`) → tabel `user_notification_preferences`, indeks unik `(user_id, key)`, FK `user_id → asp_net_users(id)` `ON DELETE CASCADE`. Tabel dibuat lazy (`CREATE TABLE IF NOT EXISTS`, PostgreSQL & SQLite) oleh `NotificationPreferenceHelper.EnsureSchemaAsync`.
+- **Kunci preferensi**: `task-assignment`, `deadline-reminder`, `announcement-modal`, `security-alerts`. Tidak ada baris = aktif (default).
+- **Endpoint** (`ProfileController`, `[Authorize]`):
+
+| Method | Route | Deskripsi |
+| :--- | :--- | :--- |
+| `GET` | `/api/profile/notification-preferences` | Mengembalikan `{ success, data: { key: bool } }` untuk 4 kunci. |
+| `PUT` | `/api/profile/notification-preferences` | Body `{ "preferences": { "task-assignment": false } }`; kunci tidak dikenal → `400`; upsert per kunci. |
+
+- **Pemetaan kategori → kunci** (`NotificationPreferenceHelper.KeyForCategory`): `Task`/`Project` → `task-assignment`; `Deadline`/`Reminder` → `deadline-reminder`; `Announcement` → `announcement-modal`; `Security` → `security-alerts`; kategori lain tidak dapat dinonaktifkan.
+- **Enforcement**:
+  - `NotificationService.SendNotificationAsync`: bila preferensi nonaktif, tidak menyimpan dan tidak mengirim SignalR; mengembalikan `NotificationDto` dengan `Id = 0`.
+  - `NotificationService.BroadcastCompanyAsync`: penerima yang menonaktifkan kategori terkait dikeluarkan; push SignalR dikirim hanya ke pengguna yang aktif (`Clients.Users(...)`).
+  - `AnnouncementsController.GetActiveAnnouncements` (`GET /api/announcements/active`): mengembalikan daftar kosong bila `announcement-modal` nonaktif.
+  - `AuthController.Login`: mengirim notifikasi kategori `Security` (login berhasil & percobaan gagal) melalui `INotificationService` opsional; kegagalan pengiriman tidak menggagalkan login.
+  - `DeadlineReminderService : BackgroundService` (terdaftar di `Program.cs`): interval 30 menit, memindai tugas `DueDate` ∈ (sekarang, +24 jam], status ≠ Done, memiliki PIC & `CompanyId`; deduplikasi berdasarkan `ActionUrl = /tasks?deadline={id}` dalam 48 jam.
+- **Catatan sinkronisasi**: tabel `user_notification_preferences` belum termasuk dalam ekspor/sinkronisasi (preferensi tidak ikut terbawa saat restore).
+
+### A.2 Perbandingan Jumlah Data Pra-Sinkronisasi
+- **Endpoint**: `POST /api/sync/compare` (`[Authorize]`, hanya Administrator). Body `SyncCompareRequest { HostUrl, ApiKey, AllowUntrustedSsl }`.
+- **Implementasi**: `ISyncService.CompareWithHostAsync` → `PingRemoteHostAsync` (host, `GET /api/sync/ping`) + `GetLocalPingInfoAsync` (lokal) → `SyncCompareResult.Create(local, host)`.
+- **Respons** `SyncCompareResult`: `Local`, `Host` (`SyncPingResponse`), `Rows[]` (`SyncCountRowDto`: `Key`, `Label`, `Local`, `Host`, `Difference`, `Status`), `HasDifferences`, `LocalTotal`, `HostTotal`, `PushRisks[]` (host > lokal), `PullRisks[]` (lokal > host), `ComparedAt`.
+- **Frontend**: `configuration/page.tsx` — tombol Push/Pull memanggil `startSyncWithCompare(direction)`, dialog perbandingan tampil, dan `pushMutation`/`pullMutation` hanya dijalankan setelah konfirmasi pengguna. Bila compare gagal, sinkronisasi tidak dijalankan.
+- **Batasan**: perbandingan jumlah baris (bukan isi); konfirmasi bersifat UI (endpoint `push`/`pull` tidak menolak panggilan langsung).
+
+### A.3 Durasi Tugas Sesuai Jam Kerja & Jadwal Presensi
+- Pengaturan sistem: kunci `WorkScheduleHelper.AlignWithWorkingHoursKey` (checkbox *Sesuaikan dengan waktu kerja*), di-seed oleh `SettingsController` bila belum ada.
+- `CreateTaskRequest` memuat `DurationMinutes` & `ManualSessionDurationMinutes` (opsional); `AddTaskDurationRequest` untuk menambah durasi pada tugas yang ada. Penempatan waktu memakai `WorkScheduleHelper.GetUserWorkScheduleAsync`.
+- `AttendancesController`: `GET /api/attendances/work-schedule` (jadwal pengguna; default 08:00–17:00 dengan opsi `RandomizeEnabled` & `RandomizeRangeMinutes`); `GetTodayStatus` membangun clock-in/out otomatis melalui `WorkScheduleHelper.BuildAttendanceTimes`. Pengguna dapat mengubah jadwal di `/attendance`.
+
+### A.4 Impor Excel & Rekonsiliasi (`TaskExcelImportService`)
+- DTO baru/diperluas (`TaskImportDtos.cs`): `ImportDiscrepancyItemDto`; `TaskImportRowDto` (`IsDuplicateInFile`, `DuplicateOfRowIndex`, `SheetName`, `ExcelRowNumber`); `TaskImportPreviewDto` (`DuplicateInFileCount`, `SkippedEmptyRowsCount`, `ProcessedSheets`, `IgnoredSheets`); `TaskImportResultDto` (`TotalCreated`, `TotalDuplicatesInFile`, `TotalSkipped`, `Discrepancies`).
+- Pencocokan tugas existing: kunci `(proyek, judul ternormalisasi, PIC)`; tugas berjudul sama di proyek berbeda tidak lagi saling menimpa; bila PIC tidak ditentukan, pencocokan terbatas pada proyek yang sama.
+
+### A.5 Dashboard Project Manager
+- `DashboardController.IsProjectManagerAsync` (flag tenant, klaim role JWT, role DB `r-pm`, `JobTitle`, `Projects.ProjectManagerId`).
+- `GetProductivityChart`: `canViewTeam = isAdmin || isProjectManager`; `byTeam` memuat seluruh anggota yang memiliki tugas meski hanya sebagian yang memiliki sesi kerja.
+
+### A.6 Profil, Riwayat Karir & Skill
+- `PUT /api/profile/details`: `UserCareerItemRequest.Position` opsional; `Careers`/`Skills` nullable (nilai `null` mempertahankan data lama).
+- `ProfileController.EnsureProfileSchemaAsync`: DDL dipecah per statement (`ADD COLUMN IF NOT EXISTS`), sinkronisasi sequence PostgreSQL (`setval`) untuk `user_careers` & `user_skills`, serta retry `SaveChangesAsync` setelah resync sequence.
+
+### A.7 Ekspor/Impor & Lain-lain
+- Ekspor ZIP/SQL mencakup seluruh tabel (tambahan `invoice_payments`, `master_item_categories`) kecuali audit trail.
+- Impor paket ZIP dijalankan sebagai background process (`POST /api/sync/import-package?background=true`) dengan status pada `GET /api/sync/import-status` & `POST /api/sync/import-status/dismiss`; UI menampilkan toast progres persisten (`floating-sync-import-bar`).
+- Endpoint duplikasi tugas: `GET /api/tasks/duplicates`, `POST /api/tasks/duplicates/cleanup`; UI menambahkan tombol *Cek Duplikasi*.
+- Kanban memakai token warna tema (`card-surface-area`, `card-border`, `text-primary`) menggantikan kelas tidak valid.
+- **Pengujian**: 374 unit test backend lulus; `tsc --noEmit` frontend tanpa error.

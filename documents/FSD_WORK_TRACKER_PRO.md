@@ -5,14 +5,14 @@
 
 ### INFORMASI DOKUMEN
 - **Nama Aplikasi**: Work Tracker Pro (TrackerKerja Modern)
-- **Versi Dokumen**: 4.5 (Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition)
+- **Versi Dokumen**: 4.6 (Functional Notification Preferences, Pre-Sync Record Count Comparison, Working-Hours Aligned Task Duration, Excel Import Reconciliation, Enterprise Payment Module & 500MB Multi-Instance Sync Edition)
 - **Status**: Disetujui & Terimplementasi Penuh (Production-Ready)
 - **Target Platform**: Web Application (Next.js 16 TurboPack Frontend / ASP.NET Core 8.0 Web API / Docker Multi-Container)
 - **Basis Data**: Entity Framework Core 8.0 dengan PostgreSQL 16 & SQLite Database Engine
 - **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS 21-kolom, Template Standar 9-kolom, & Timesheet Personal)
 - **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (120+ Endpoints)
 - **Repositori Source Code**: [https://github.com/zhavick/TaskWorkerPro.git](https://github.com/zhavick/TaskWorkerPro.git) (Branch `modern`)
-- **Tanggal Rilis & Pembaruan**: 26 November 2026
+- **Tanggal Rilis & Pembaruan**: 10 Desember 2026
 
 ---
 
@@ -56,6 +56,7 @@
    - [5.28 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash Ledger)](#528-modul-pembayaran-invoice--kas-masuk-invoice-payments--incoming-cash-ledger)
 6. [Spesifikasi Non-Fungsional, Keamanan & Privasi Data](#6-spesifikasi-non-fungsional-keamanan--privasi-data)
 7. [Panduan Docker Containerization, Git Repository & Deployment](#7-panduan-docker-containerization-git-repository--deployment)
+8. [Lampiran A: Pembaruan Fungsional v4.6](#lampiran-a-pembaruan-fungsional-v46)
 
 ---
 
@@ -610,8 +611,19 @@ erDiagram
 - Format penamaan file fisik unik `{yyyyMMdd_HHmmss}_{GUID8}_{CleanFileName}.ext`.
 
 ### 5.10 Modul Import & Export Excel (Filter Periode, Format Standar, Format ARMS & Diff Engine)
-- **Format Standar (9 Kolom)**: Fitur wizard preview interaktif dan penugasan PIC massal (*Bulk Assign*).
-- **Format ARMS Enterprise (21 Kolom)**: Ekspor dan impor tugas berstandar enterprise dengan pemetaan SDLC Waterfall Milestone.
+- **Format Standar (9 Kolom)**: Fitur wizard preview interaktif, penugasan PIC massal (*Bulk Assign*), dan lembar kerja operasional `"Daftar Tugas"` dengan kolom terpadu `Kendala & Solusi`.
+- **Format ARMS Enterprise (21/23 Kolom)**: Ekspor dan impor tugas berstandar enterprise dengan lembar kerja `"Template"` dan referensi validasi `"Lookup"`, mencakup kode tugas, milestone waterfall SDLC, kendala, solusi, dan catatan.
+- **Hak Akses & Scoping Ekspor Tugas Berbasis Peran (RBAC Multi-Tenant)**:
+  - **Administrator / SuperAdmin**: Memiliki kendali penuh (*Full Access*) ke seluruh data tugas dan proyek lintas perusahaan (*Cross-Company & Cross-Project*).
+    - Default ekspor tidak dibatasi ke perusahaan aktif login admin (`CompanyId = null`), mencegah masalah baris kosong (*empty rows*) saat tugas berada di entitas perusahaan lain.
+    - Dilengkapi dropdown pemilih perusahaan (*Company Selector*) untuk mengekspor data seluruh perusahaan sekaligus ("Semua Perusahaan") atau mengerucutkan pada perusahaan tertentu.
+  - **Project Manager**: Hak akses dibatasi secara ketat (*Strict Scoping*) khusus untuk proyek dan perusahaan miliknya sendiri (`ProjectManagerId == currentUserId` atau proyek di bawah perusahaannya yang ia tangani). Akses ekspor data perusahaan lain akan ditolak sistem dengan respon `403 Forbidden`.
+  - **Staff / Member**: Dibatasi hanya untuk mengekspor tugas yang ditugaskan kepada akunnya sendiri (*My Tasks Only*) dalam ruang lingkup perusahaannya.
+- **Kompatibilitas Format Ekspor untuk Impor Ulang Langsung (Re-Import Ready)**:
+  - Berkas spreadsheet hasil ekspor (baik format Standar 9-kolom maupun format ARMS 23-kolom) dapat langsung diunggah kembali ke sistem melalui fitur *Import Task* tanpa perlu modifikasi manual.
+  - Parser impor (`TaskExcelImportService`) secara cerdas mengekstrak format gabungan `[Kendala: ...] [Solusi: ...]` dari kolom `Kendala & Solusi` pada format Standar serta mendukung alias nama kolom tenggat waktu fleksibel (*Tenggat Waktu, Tenggat, Due Date*).
+- **Preset Waktu Ekspor Menyeluruh (All-Time Default)**:
+  - Modal ekspor menyediakan pilihan preset waktu yang fleksibel (*Semua Waktu, Harian, Mingguan, Bulanan, Rentang Kustom*), dengan nilai default `"Semua Waktu"` agar seluruh data tugas historis tidak terpotong secara tidak sengaja.
 - **Re-upload Task Excel dengan Diff Engine & In-Place Update (Anti-Duplikasi)**:
   - Kemampuan mengunggah kembali berkas spreadsheet yang sama maupun berkas revisi berulang kali tanpa menciptakan duplikasi tugas di basis data.
   - **Pencocokan Identitas Multi-Kunci**: Identifikasi tugas via kode tugas sistem (`TK-xxxx`), tag indeks `code:xxxx`, kode tugas asli spreadsheet, atau kombinasi proyek dan normalisasi judul.
@@ -836,7 +848,11 @@ Modul ini mengimplementasikan sistem gamifikasi komprehensif untuk meningkatkan 
   - Akumulasi poin check-in dihitung berdasarkan pencapaian disiplin check-in pengguna:
     1. **Pencapaian 15 Hari**: Pengguna yang konsisten menjalankan daily check-in selama 15 hari memperoleh **1/2 (50%)** dari total akumulasi poin target check-in bulanan.
     2. **Pencapaian 30 Hari (Penuh)**: Pengguna yang menyelesaikan daily check-in hingga 30 hari penuh memperoleh **1x (100%)** total akumulasi saldo poin secara utuh.
-  - **Akumulasi Poin Badge**: Perolehan poin dari lencana (*Badge*) bersifat aditif langsung dan ditambahkan ke dalam total saldo akumulasi check-in bulanan pengguna.
+  - **Aturan Pembukaan Lencana & Poin Hadiah (Syarat Login & Klaim 22 Hari Bulanan)**:
+    - **Mekanisme Default**: Perolehan lencana (*Badge*) **tidak otomatis langsung menambahkan ke saldo poin**. Poin diperoleh dengan cara login berkala dan klaim poin harian (*Daily Check-In*).
+    - **Target 22 Hari Login Bulanan**: Jika pengguna melakukan login selama minimal **22 hari dalam sebulan** (setara hari kerja efektif standar) dan mengklaim poin, maka seluruh lencana beserta poin dari badge akan terbuka secara otomatis dan dikreditkan ke saldo poin pengguna (`totalCurrentPoints`).
+    - **Kondisi Belum Terpenuhi**: Jika pengguna belum mencapai target 22 hari login dalam bulan berjalan, lencana berstatus terkunci (*locked*) dan poin badge tidak ditambahkan ke saldo aktif pengguna.
+    - **Konfigurasi Administrator**: Aturan ini dapat disesuaikan pada halaman `/configuration` -> Tab *Gamifikasi & Poin Hadiah* melalui toggle *Syarat Login Bulanan*, target hari (`MonthlyBadgeUnlockDaysThreshold`, default: 22 hari), serta opsi rule lama (*BadgeDirectPointsEnabled*).
 - **5.20.2 Daily Check-In Harian & Aturan Streak (Reset 2 Hari)**:
   - Setiap pengguna yang terautentikasi dapat melakukan klaim poin check-in 1 kali per hari kalender melalui endpoint `POST /Gamification/CheckIn`.
   - Poin yang diperoleh per check-in diatur secara dinamis melalui pengaturan master data (`Gamification_DailyCheckInPoints`, default: 10 poin).
@@ -850,7 +866,8 @@ Modul ini mengimplementasikan sistem gamifikasi komprehensif untuk meningkatkan 
   - Evaluasi badge otomatis terjadi setiap kali ada aksi relevan (tugas selesai, jam kerja terkumpul, presensi, catatan, beautify JSON, beautify SQL, login, logout, check-in count, dan streak harian).
 - **5.20.5 Modul Klaim Hadiah & Pembatasan Saldo Poin**:
   - Saldo poin yang dapat ditukarkan dihitung secara ketat hanya dari akumulasi:
-    $$\text{Poin Tersedia} = (\text{Poin Badge} + \text{Poin Akumulasi Check-In}) - \text{Poin Klaim Terpakai}$$
+    $$\text{Poin Tersedia} = (\text{Poin Badge Efektif} + \text{Poin Akumulasi Check-In} + \text{Bonus Milestone}) - \text{Poin Klaim Terpakai}$$
+    di mana Poin Badge Efektif bernilai penuh jika pengguna telah mencapai target 22 hari login bulanan (atau jika opsi rule lama diaktifkan), dan bernilai 0 jika belum mencapai target bulanan.
   - **Nilai Tukar Poin (Konversi Rupiah)**: Secara default **1 Poin = Rp 100** (`Gamification_PointValueRupiah`, dapat dikustomisasi Administrator pada Master Data).
   - Pengguna mengajukan klaim hadiah dengan mengisi rincian kontak/alamat. Stok barang berkurang seketika dan status klaim berstatus `Pending`.
 - **5.20.6 Manajemen Master Data Hadiah & Alur Approval Admin**:
@@ -894,6 +911,10 @@ Modul ini mengimplementasikan sistem gamifikasi komprehensif untuk meningkatkan 
     - *Batas Maksimum Poin per Transaksi* (`MaximumPointsPerTransaction`): Pagu atas penukaran poin dalam satu kali pengajuan.
     - *Pengaturan Perolehan Check-In & Streak*: Nilai poin per check-in harian (`DailyCheckInPoints`, default: 10 poin) dan bonus bulanan streak 30 hari (`MonthlyStreakBonusPoints`, default: 500 poin).
     - *Toggle Status Modul Klaim* (`IsClaimRewardEnabled`): Fitur darurat bagi Administrator untuk mengaktifkan atau menjeda sementara modul penukaran hadiah tanpa mematikan sistem gamifikasi keseluruhan.
+    - *Aturan Pembukaan Lencana & Syarat Login 22 Hari Bulanan*:
+      - *Toggle Syarat Login Bulanan* (`Gamification:RequireMonthlyLoginForBadgeUnlock`, default: `true`): Mewajibkan pengguna check-in secara konsisten per bulan kalender agar lencana dan poin badge dapat dibuka.
+      - *Target Hari Login & Klaim Bulanan* (`Gamification:MonthlyBadgeUnlockDaysThreshold`, default: `22` hari): Jumlah hari kehadiran/check-in bulanan yang harus dipenuhi (dengan preset: 15, 20, 22, 25, 28 hari).
+      - *Opsi Kompatibilitas Rule Lama* (`Gamification:BadgeDirectPointsEnabled`, default: `false`): Pilihan fleksibilitas bagi instansi/tim yang tetap ingin poin badge langsung masuk tanpa syarat hari login bulanan.
 
 ### 5.21 Modul Tata Letak Studio Bentang Penuh (Full-Width Responsive Studio Layout)
 Seluruh formulir kerja inti telah dimodernisasi dari struktur sempit (`max-w-4xl`, `max-w-2xl`) menjadi tata letak studio bentang penuh (`w-full` dengan CSS Grid 12-kolom `lg:grid-cols-12`) yang mengoptimalkan penggunaan monitor resolusi tinggi (1080p, 1440p, 4K) dan tetap responsif pada perangkat seluler:
@@ -1008,8 +1029,14 @@ Modul penagihan profesional terintegrasi untuk kebutuhan administrasi keuangan p
   - Jika nama perusahaan yang akan ditagihkan belum terdaftar dalam master data, operator dapat mengeklik tombol tersebut untuk memunculkan modal pembuatan perusahaan baru secara instan di tempat (*in-place modal*).
   - Data perusahaan baru langsung tersimpan ke basis data dan otomatis terpilih pada invoice yang sedang dibuat tanpa kehilangan data formulir yang sudah diisi.
   - Perusahaan yang baru dibentuk dapat dikelola lebih lanjut layaknya entitas penuh di dalam aplikasi (menambahkan anggota tim, proyek, dan kontak PIC).
-- **5.26.3 Master Katalog Item Tagihan & Jasa (`MasterInvoiceItems`)**:
+- **5.26.3 Master Katalog Item Tagihan & Jasa (`MasterInvoiceItems`) & Kategori Terpusat (`MasterItemCategories`)**:
   - Pengelolaan katalog standar jasa dan produk penagihan: Kode Item, Nama Item/Jasa, Deskripsi, Satuan (Jam, Hari, Bulan, Paket), dan Harga Satuan Standar.
+  - **Kategori Item Jasa sebagai Master Data (`MasterItemCategories`)**:
+    - Kategori item jasa dan produk yang sebelumnya bertipe teks statis kini telah diintegrasikan menjadi entitas Master Data tersendiri.
+    - Dikonfigurasikan langsung melalui menu **Konfigurasi Sistem > Master Data & SDLC > Subtab Kategori Item & Jasa**.
+    - Dilengkapi atribut Nama Kategori, Kode Singkat, Palet Warna Hex, Ikon Grafis, Urutan Tampilan (*OrderIndex*), Cakupan Kepemilikan (Global untuk semua perusahaan atau spesifik perusahaan tertentu), dan Status Aktif.
+    - Pada halaman Katalog Item Jasa (`/invoices/items`), opsi dropdown kategori terhubung secara dinamis dengan data master ini, dan setiap baris item menampilkan badge warna serta ikon sesuai konfigurasi master.
+    - Proteksi integritas relasi: Kategori yang masih terikat dengan item katalog aktif tidak dapat dihapus sembarangan dan sistem memberikan saran penonaktifan (*soft-deactivation*).
   - Operator dapat memilih item dari katalog atau mengetik rincian kustom dengan kalkulasi subtotal, diskon, PPN (Pajak), dan total otomatis.
 - **5.26.4 Dokumen Cetak & Ekspor PDF Standar A4 Profesional**:
   - Halaman khusus `/invoices/[id]/pdf` serta dialog modal pratinjau PDF interaktif.
@@ -1149,3 +1176,55 @@ dotnet run --urls=http://localhost:5000
 - **Spreadsheet Pelacakan QA**: [Tracking_Test_Case_E2E_TrackerKerja.xlsx](QA/Tracking_Test_Case_E2E_TrackerKerja.xlsx)
 - **Postman Collection**: [TrackerKerja_Postman_Collection.json](TrackerKerja_Postman_Collection.json)
 - **Postman Environment**: [TrackerKerja_Postman_Environment.json](TrackerKerja_Postman_Environment.json)
+
+
+---
+
+## Lampiran A: Pembaruan Fungsional v4.6
+
+> Tanggal pembaruan: 10 Desember 2026. Lampiran ini merangkum perubahan fungsional sejak rilis v4.5.
+
+### A.1 Preferensi Notifikasi Pengguna (`/profile/notification`)
+- **Tujuan**: pengguna dapat mengaktifkan / menonaktifkan jenis notifikasi dan preferensi tersimpan permanen per akun.
+- **Aturan bisnis**: default seluruh preferensi **aktif**. Notifikasi yang dinonaktifkan **tidak dibuat dan tidak dikirim real-time**.
+
+| Toggle | Kategori Notifikasi | Efek Saat Dinonaktifkan |
+| :--- | :--- | :--- |
+| Penugasan & Perubahan Tugas | `Task`, `Project` | Notifikasi tugas/proyek tidak dikirim ke pengguna. |
+| Pengingat Batas Waktu (Due Date) | `Deadline` | Pengingat 24 jam sebelum tenggat tidak dikirim. |
+| Pengumuman Resmi Manajemen | `Announcement` | Popup pengumuman saat login tidak tampil dan notifikasi pengumuman tidak dikirim. |
+| Peringatan Keamanan & Sesi | `Security` | Notifikasi login baru / percobaan login gagal tidak dikirim. |
+
+- **Pengingat tenggat otomatis**: tugas yang belum selesai dengan `DueDate` dalam 24 jam ke depan diingatkan satu kali per 48 jam.
+- **Peringatan keamanan**: dikirim ke pemilik akun pada login berhasil dan pada setiap percobaan login gagal.
+- **Catatan**: saluran email belum tersedia; preferensi hanya mengatur notifikasi di dalam aplikasi (lonceng, toast real-time, popup).
+
+### A.2 Perbandingan Jumlah Data Sebelum Sinkronisasi
+- Sebelum **Push** (child → host) atau **Pull** (host → child), sistem membandingkan total data pada 12 entitas (perusahaan, pengguna, proyek, tugas, catatan, lampiran, sesi/timesheet, presensi, badge, invoice, dokumen, pesan).
+- Dialog menampilkan kolom *Lokal (Child)*, *Host Induk*, dan *Selisih*.
+- **Peringatan risiko tertimpa**: bila tujuan sinkronisasi memiliki data lebih banyak daripada sumber (host untuk Push, lokal untuk Pull), entitas terkait disebutkan dan tombol berubah menjadi *"Tetap Lanjutkan"*.
+- Bila opsi *Kosongkan data sebelum sinkronisasi* aktif pada Pull, ditampilkan peringatan bahwa seluruh data lokal akan dihapus.
+- Bila perbandingan gagal (host tidak terjangkau), sinkronisasi **dibatalkan** demi keamanan data.
+- **Batasan**: perbandingan hanya pada jumlah baris, bukan kesamaan isi data.
+
+### A.3 Durasi Pekerjaan Sesuai Jam Kerja & Jadwal Presensi
+- Pengaturan baru pada `/configuration`: **"Sesuaikan dengan waktu kerja"** (checkbox).
+  - **Dicentang**: durasi pekerjaan yang diinput pada Task ditempatkan di dalam jam kerja pengguna (mis. 08:00–17:00).
+  - **Tidak dicentang**: durasi dimulai dari waktu saat ini.
+- Pada `/attendance`: jadwal default **clock-in 08:00** dan **clock-out 17:00**; pengguna dapat mengubah jadwal dan mengaktifkan **randomisasi** jam presensi dalam rentang menit tertentu. Presensi otomatis dari tugas memakai jadwal ini.
+
+### A.4 Impor Excel dengan Rekonsiliasi Jumlah Data
+- **Preview**: kartu & filter *Duplikat File*, badge `Duplikat #Baris`, banner rekonsiliasi (baru vs diperbarui vs sudah ada vs duplikat dalam file vs error vs baris kosong vs sheet diabaikan).
+- **Hasil**: ringkasan *Baris Diproses, Tugas Baru Masuk, Diperbarui, Duplikat di File, Dilewati/Error, Proyek/User Baru* dan daftar **Rincian Selisih** (nomor baris Excel, sheet, judul, kategori, alasan).
+- **Perbaikan**: tugas berjudul sama pada **proyek berbeda** tidak lagi saling menimpa.
+
+### A.5 Perbaikan & Penyempurnaan Lain
+- **Cek Duplikasi Tugas** (`/tasks`): tombol yang menampilkan popup daftar nama tugas yang terduplikasi.
+- **Kanban**: warna kartu tugas mengikuti palet tema aktif (terbaca baik pada mode terang & gelap).
+- **Dashboard (Project Manager)**: chart *Pencapaian Pengerjaan Tim (Timesheet)* menampilkan seluruh anggota tim, bukan hanya PM.
+- **Profil**: riwayat karir & skill (`/profile/career`); *Posisi/Status Kerja* kini opsional dan penyimpanan diperbaiki; foto profil tidak bertabrakan dengan cover panoramik; galeri cover bertema awan, gunung, perkebunan, pantai, kota modern, dan gurun.
+- **Impor paket ZIP** berjalan di latar belakang dengan toast progres persisten di bawah layar (pengguna dapat tetap bekerja; jangan reload paksa halaman).
+- **Ekspor ZIP / SQL** memuat seluruh tabel data (termasuk `invoice_payments` dan `master_item_categories`) **kecuali audit trail**.
+- **Reward Store**: Administrator dapat menghapus katalog hadiah.
+- **Ekspor Excel** pada halaman Tugas, Timesheet, dan Laporan diperbaiki.
+- Tab *Jejak Audit* dihapus dari halaman Konfigurasi (Audit Trail tetap tersedia pada menu `/audit-trail`).

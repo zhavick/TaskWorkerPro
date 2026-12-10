@@ -1,8 +1,8 @@
 # Panduan Resmi Docker Containerization & Deployment
 ## TaskWorker Pro (TrackerKerja Modern)
 
-> **Versi Rilis:** v4.5 (Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition)  
-> **Terakhir Diperbarui:** 26 November 2026  
+> **Versi Rilis:** v4.6 (Functional Notification Preferences, Pre-Sync Record Count Comparison, Working-Hours Aligned Task Duration, Excel Import Reconciliation, Enterprise Payment Module & 500MB Multi-Instance Sync Edition)  
+> **Terakhir Diperbarui:** 10 Desember 2026  
 > **Target Infrastruktur:** Docker Engine 24+, Docker Compose v2, Linux/Windows Host (Bridge Network)
 
 Panduan ini mendokumentasikan tata cara kontainerisasi, konfigurasi Docker Compose, persistent volumes, environment variables, dan pemeliharaan produksi untuk aplikasi **TaskWorker Pro**.
