@@ -95,6 +95,17 @@ public class SyncService : ISyncService
         };
     }
 
+    /// <summary>
+    /// Membandingkan jumlah total data antara server lokal (child) dan host induk
+    /// sebelum sinkronisasi, agar data tidak tertimpa oleh data yang tidak sesuai.
+    /// </summary>
+    public async Task<SyncCompareResult> CompareWithHostAsync(string hostUrl, string apiKey, bool allowUntrustedSsl = false)
+    {
+        var host = await PingRemoteHostAsync(hostUrl, apiKey, allowUntrustedSsl);
+        var local = await GetLocalPingInfoAsync();
+        return SyncCompareResult.Create(local, host);
+    }
+
     public async Task<SyncPingResponse> PingRemoteHostAsync(string hostUrl, string apiKey, bool allowUntrustedSsl = false)
     {
         var cleanUrl = hostUrl.TrimEnd('/');

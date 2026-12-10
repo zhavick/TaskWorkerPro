@@ -6,6 +6,7 @@ public interface ISyncService
 {
     Task<SyncPingResponse> GetLocalPingInfoAsync();
     Task<SyncPingResponse> PingRemoteHostAsync(string hostUrl, string apiKey, bool allowUntrustedSsl = false);
+    Task<SyncCompareResult> CompareWithHostAsync(string hostUrl, string apiKey, bool allowUntrustedSsl = false);
     Task<byte[]> ExportPackageZipAsync(bool includeFiles);
     Task<string> ExportSqlDumpAsync();
     Task<SyncOperationResult> ImportPackageZipAsync(Stream zipStream, string? triggeredByUserId);

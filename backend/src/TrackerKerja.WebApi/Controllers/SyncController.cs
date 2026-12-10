@@ -71,6 +71,31 @@ public class SyncController : ControllerBase
         }
     }
 
+    [HttpPost("compare")]
+    [Authorize]
+    public async Task<IActionResult> Compare([FromBody] SyncCompareRequest request)
+    {
+        if (!IsAdmin())
+        {
+            return Forbid();
+        }
+
+        if (string.IsNullOrWhiteSpace(request.HostUrl))
+        {
+            return BadRequest(new { success = false, message = "URL Host tidak boleh kosong." });
+        }
+
+        try
+        {
+            var result = await _syncService.CompareWithHostAsync(request.HostUrl, request.ApiKey, request.AllowUntrustedSsl);
+            return Ok(result);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { success = false, message = $"Gagal membandingkan data dengan host: {ex.Message}" });
+        }
+    }
+
     [HttpPost("push")]
     [Authorize]
     [DisableRequestSizeLimit]

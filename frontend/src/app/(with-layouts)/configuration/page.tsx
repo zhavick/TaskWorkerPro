@@ -505,6 +505,33 @@ export default function ConfigurationPage() {
     },
   });
 
+  // ==========================================
+  // PRA-SINKRONISASI: BANDINGKAN JUMLAH DATA LOKAL (CHILD) vs HOST
+  // ==========================================
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareDirection, setCompareDirection] = useState<"push" | "pull">("push");
+  const [compareData, setCompareData] = useState<any | null>(null);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareError, setCompareError] = useState<string | null>(null);
+
+  const startSyncWithCompare = async (direction: "push" | "pull") => {
+    setCompareDirection(direction);
+    setCompareData(null);
+    setCompareError(null);
+    setCompareOpen(true);
+    setCompareLoading(true);
+    try {
+      const res = await apiClient.post("/sync/compare", { hostUrl, apiKey: syncApiKey, allowUntrustedSsl });
+      setCompareData(res.data);
+    } catch (err: any) {
+      setCompareError(
+        err.response?.data?.message || err.message || "Gagal membandingkan jumlah data dengan host induk"
+      );
+    } finally {
+      setCompareLoading(false);
+    }
+  };
+
   const handleSyncSuccess = async (data: any) => {
     // 1. Invalidate ALL queries across the entire TanStack React Query cache
     await queryClient.invalidateQueries();
@@ -3238,8 +3265,8 @@ export default function ConfigurationPage() {
 
                 <Button
                   size="sm"
-                  onClick={() => pushMutation.mutate()}
-                  disabled={pushMutation.isPending || !hostUrl.trim()}
+                  onClick={() => startSyncWithCompare("push")}
+                  disabled={pushMutation.isPending || compareLoading || !hostUrl.trim()}
                   className="gap-1.5 bg-indigo-600 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
                 >
                   <ArrowUpRight className="h-3.5 w-3.5" />
@@ -3248,8 +3275,8 @@ export default function ConfigurationPage() {
 
                 <Button
                   size="sm"
-                  onClick={() => pullMutation.mutate()}
-                  disabled={pullMutation.isPending || !hostUrl.trim()}
+                  onClick={() => startSyncWithCompare("pull")}
+                  disabled={pullMutation.isPending || compareLoading || !hostUrl.trim()}
                   className="gap-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 text-xs font-bold text-white shadow-xs hover:from-purple-700 hover:to-indigo-700"
                 >
                   <ArrowDownLeft className={`h-3.5 w-3.5 ${pullMutation.isPending ? "animate-bounce" : ""}`} />
@@ -4903,6 +4930,132 @@ export default function ConfigurationPage() {
                     Konfirmasi Reset Poin
                   </>
                 )}
+              </Button>
+            </div>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Pra-Sinkronisasi: Perbandingan Jumlah Data Lokal vs Host */}
+      <Dialog isOpen={compareOpen} onOpenChange={setCompareOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Database className="h-5 w-5 text-indigo-600" />
+              Perbandingan Jumlah Data Sebelum {compareDirection === "push" ? "Push" : "Pull"}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody className="space-y-4">
+            {compareLoading && (
+              <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                <RefreshCw className="h-4 w-4 animate-spin" />
+                Mengambil jumlah data dari server lokal dan host induk...
+              </div>
+            )}
+
+            {compareError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200">
+                <p className="font-bold">Perbandingan gagal, sinkronisasi dibatalkan demi keamanan data.</p>
+                <p className="mt-1">{compareError}</p>
+              </div>
+            )}
+
+            {compareData && (() => {
+              const risks: string[] = compareDirection === "push" ? compareData.pushRisks ?? [] : compareData.pullRisks ?? [];
+              const destLabel = compareDirection === "push" ? "host induk" : "server lokal (child)";
+              return (
+                <>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {compareDirection === "push"
+                      ? "Push: data server lokal (child) dikirim ke host induk."
+                      : "Pull: data host induk diimpor ke server lokal (child)."}{" "}
+                    Total: lokal <b>{compareData.localTotal}</b> baris, host <b>{compareData.hostTotal}</b> baris.
+                  </p>
+
+                  <div className="max-h-72 overflow-auto rounded-xl border border-gray-200 dark:border-gray-800">
+                    <table className="w-full text-xs">
+                      <thead className="sticky top-0 bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-300">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-semibold">Data</th>
+                          <th className="px-3 py-2 text-right font-semibold">Lokal (Child)</th>
+                          <th className="px-3 py-2 text-right font-semibold">Host Induk</th>
+                          <th className="px-3 py-2 text-right font-semibold">Selisih</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(compareData.rows ?? []).map((r: any) => {
+                          const diff = r.host - r.local;
+                          return (
+                            <tr key={r.key} className="border-t border-gray-100 dark:border-gray-800">
+                              <td className="px-3 py-1.5">{r.label}</td>
+                              <td className="px-3 py-1.5 text-right font-mono">{r.local}</td>
+                              <td className="px-3 py-1.5 text-right font-mono">{r.host}</td>
+                              <td
+                                className={cn(
+                                  "px-3 py-1.5 text-right font-mono font-bold",
+                                  diff === 0 ? "text-emerald-600" : diff > 0 ? "text-amber-600" : "text-rose-600"
+                                )}
+                              >
+                                {diff === 0 ? "Sama" : diff > 0 ? `Host +${diff}` : `Lokal +${-diff}`}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {!compareData.hasDifferences ? (
+                    <div className="rounded-xl bg-emerald-50 p-3 text-xs font-medium text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
+                      Jumlah data lokal dan host sama. Aman untuk dilanjutkan.
+                    </div>
+                  ) : risks.length > 0 ? (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                      <p className="flex items-center gap-1.5 font-bold">
+                        <AlertTriangle className="h-4 w-4" /> Peringatan: {destLabel} memiliki data lebih banyak
+                      </p>
+                      <p className="mt-1 leading-relaxed">
+                        Jumlah data berikut di {destLabel} lebih banyak daripada sumber, sehingga berisiko tertimpa / tidak sesuai:{" "}
+                        <b>{risks.join(", ")}</b>. Pastikan arah sinkronisasi sudah benar sebelum melanjutkan.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-sky-50 p-3 text-xs text-sky-900 dark:bg-sky-950/30 dark:text-sky-200">
+                      Ada selisih jumlah data, namun {destLabel} tidak memiliki data lebih banyak dari sumber. Data baru akan ditambahkan.
+                    </div>
+                  )}
+
+                  {compareDirection === "pull" && cleanBeforeSync && (
+                    <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+                      Opsi "Kosongkan data lokal sebelum sinkronisasi" aktif: seluruh data lokal ({compareData.localTotal} baris) akan dihapus sebelum data host diimpor.
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setCompareOpen(false)}>
+                Batal
+              </Button>
+              <Button
+                size="sm"
+                disabled={compareLoading || !compareData}
+                onClick={() => {
+                  setCompareOpen(false);
+                  if (compareDirection === "push") pushMutation.mutate();
+                  else pullMutation.mutate();
+                }}
+                className={cn(
+                  "text-white",
+                  (compareDirection === "push" ? compareData?.pushRisks : compareData?.pullRisks)?.length > 0
+                    ? "bg-amber-600 hover:bg-amber-700"
+                    : "bg-indigo-600 hover:bg-indigo-700"
+                )}
+              >
+                {(compareDirection === "push" ? compareData?.pushRisks : compareData?.pullRisks)?.length > 0
+                  ? `Tetap Lanjutkan ${compareDirection === "push" ? "Push" : "Pull"}`
+                  : `Lanjutkan ${compareDirection === "push" ? "Push" : "Pull"}`}
               </Button>
             </div>
           </DialogBody>
