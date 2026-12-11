@@ -118,6 +118,10 @@ public class TaskExcelImportService : ITaskExcelImportService
             {
                 Path.Combine(Directory.GetCurrentDirectory(), "uploads", "templates", "task_tracker_company_export_template.xlsx"),
                 Path.Combine(AppContext.BaseDirectory, "uploads", "templates", "task_tracker_company_export_template.xlsx"),
+                Path.Combine(Directory.GetCurrentDirectory(), "..", "uploads", "templates", "task_tracker_company_export_template.xlsx"),
+                Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "uploads", "templates", "task_tracker_company_export_template.xlsx"),
+                Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "..", "uploads", "templates", "task_tracker_company_export_template.xlsx"),
+                Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "uploads", "templates", "task_tracker_company_export_template.xlsx"),
                 Path.Combine(Directory.GetCurrentDirectory(), "Sample Source DB", "task_tracker_company_export_Start_2026-11-13 (2).xlsx"),
                 Path.Combine(AppContext.BaseDirectory, "Sample Source DB", "task_tracker_company_export_Start_2026-11-13 (2).xlsx"),
                 Path.Combine(Directory.GetCurrentDirectory(), "..", "Sample Source DB", "task_tracker_company_export_Start_2026-11-13 (2).xlsx"),
@@ -141,6 +145,7 @@ public class TaskExcelImportService : ITaskExcelImportService
 
             using var armsWb = new XLWorkbook();
             var wsTemplate = armsWb.Worksheets.Add("Template");
+            wsTemplate.SheetView.FreezeRows(1);
             string[] armsHeaders =
             [
                 "project_name", "requirement_code", "title", "status", "priority",
@@ -160,12 +165,11 @@ public class TaskExcelImportService : ITaskExcelImportService
             }
 
             var wsLookup = armsWb.Worksheets.Add("Lookup");
+            wsLookup.Visibility = XLWorksheetVisibility.Hidden;
             wsLookup.Cell(1, 1).Value = "project_name";
             wsLookup.Cell(1, 1).Style.Font.Bold = true;
             wsLookup.Cell(1, 2).Value = "requirement_code";
             wsLookup.Cell(1, 2).Style.Font.Bold = true;
-            wsLookup.Cell(2, 1).Value = "General";
-            wsLookup.Cell(2, 2).Value = "REQ-0001";
 
             wsTemplate.Range("A2:A500").CreateDataValidation().List(wsLookup.Range("A2:A500"));
             wsTemplate.Range("B2:B500").CreateDataValidation().List(wsLookup.Range("B2:B500"));
@@ -173,8 +177,9 @@ public class TaskExcelImportService : ITaskExcelImportService
             wsTemplate.Range("E2:E500").CreateDataValidation().List("\"LOW,MEDIUM,HIGH,CRITICAL\"", true);
             wsTemplate.Range("F2:F500").CreateDataValidation().List("\"NEW_APPLICATION,ENHANCEMENT,BUG,MAINTENANCE,MIGRATION\"", true);
             wsTemplate.Range("H2:H500").CreateDataValidation().List("\"UI_BUG,FUNCTIONAL_BUG,INTEGRATION_BUG,DATA_BUG,PERFORMANCE_BUG,SECURITY_BUG,OTHER\"", true);
-
-            try { wsTemplate.Columns(1, 23).AdjustToContents(); } catch { }
+            var dvDates = wsTemplate.Range("J2:L500").CreateDataValidation();
+            dvDates.Date.Between(new DateTime(2000, 1, 1), new DateTime(2100, 12, 31));
+            dvDates.IgnoreBlanks = true;
             using var stream = new MemoryStream();
             armsWb.SaveAs(stream);
             return stream.ToArray();

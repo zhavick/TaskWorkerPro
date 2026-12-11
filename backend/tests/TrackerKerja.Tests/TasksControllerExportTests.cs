@@ -319,6 +319,8 @@ public class TasksControllerExportTests
 
         var wsLookup = wb.Worksheet("Lookup");
         wsLookup.Should().NotBeNull();
+        wsLookup.Visibility.Should().Be(XLWorksheetVisibility.Hidden);
+        wsTemplate.SheetView.SplitRow.Should().Be(1);
 
         // 3 tasks across companies
         var lastRow = wsTemplate.LastRowUsed()?.RowNumber() ?? 0;
@@ -331,8 +333,10 @@ public class TasksControllerExportTests
         var armsTitles = new[] { wsTemplate.Cell(2, 3).GetString(), wsTemplate.Cell(3, 3).GetString(), wsTemplate.Cell(4, 3).GetString() };
         armsTitles.Should().Contain(new[] { "Tugas Core 1 MaktabIT", "Tugas Internal MaktabIT", "Tugas Portal Elistec" });
 
-        var armsCodes = new[] { wsTemplate.Cell(2, 23).GetString(), wsTemplate.Cell(3, 23).GetString(), wsTemplate.Cell(4, 23).GetString() };
-        armsCodes.Should().Contain(new[] { "TK-0001", "TK-0002", "TK-0003" });
+        // task_code must remain empty unless explicitly tagged via code:... (matching official ARMS export format)
+        wsTemplate.Cell(2, 23).IsEmpty().Should().BeTrue();
+        wsTemplate.Cell(3, 23).IsEmpty().Should().BeTrue();
+        wsTemplate.Cell(4, 23).IsEmpty().Should().BeTrue();
     }
 
     [Fact]

@@ -446,25 +446,27 @@ public class ClosedXmlExportService : IExcelExportService
         string Milestone
     );
 
-    private static TaskSpreadsheetRow MapTaskToSpreadsheetRow(WorkTask t, Dictionary<string, string>? projectReqMap = null)
+    private static TaskSpreadsheetRow MapTaskToSpreadsheetRow(WorkTask t)
     {
         var projectName = t.Project?.Name ?? "General";
+
+        // requirement_code: hanya diisi bila ada kode eksplisit di Tags (tidak mengarang REQ-xxxx atau memasangkan kolom Lookup yang independen)
         string reqCode = "";
-        if (projectReqMap != null && projectReqMap.TryGetValue(projectName, out var code) && !string.IsNullOrWhiteSpace(code))
+        if (!string.IsNullOrWhiteSpace(t.Tags))
         {
-            reqCode = code;
-        }
-        else if (!string.IsNullOrWhiteSpace(t.Tags) && Regex.IsMatch(t.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase))
-        {
-            reqCode = Regex.Match(t.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase).Value;
-        }
-        else if (t.ProjectId.HasValue)
-        {
-            reqCode = $"REQ-{t.ProjectId.Value:D4}";
-        }
-        else
-        {
-            reqCode = "REQ-0001";
+            var explicitReq = Regex.Match(t.Tags, @"req:([^\s,;]+)", RegexOptions.IgnoreCase);
+            if (explicitReq.Success)
+            {
+                reqCode = explicitReq.Groups[1].Value.Trim();
+            }
+            else
+            {
+                var codeMatch = Regex.Match(t.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase);
+                if (codeMatch.Success)
+                {
+                    reqCode = codeMatch.Value.Trim();
+                }
+            }
         }
 
         // Status: TODO, IN_PROGRESS, IN_REVIEW, DONE
@@ -508,10 +510,10 @@ public class ClosedXmlExportService : IExcelExportService
             jenisTask = "MIGRATION";
         }
 
-        // Module Name
+        // Module Name: gunakan Milestone atau Category; kosong ("") bila keduanya tidak diisi (sesuai format ARMS)
         string moduleName = !string.IsNullOrWhiteSpace(t.Milestone)
-            ? t.Milestone
-            : (!string.IsNullOrWhiteSpace(t.Category?.Name) ? t.Category.Name : projectName);
+            ? t.Milestone.Trim()
+            : (!string.IsNullOrWhiteSpace(t.Category?.Name) ? t.Category.Name.Trim() : "");
 
         // Bug Type
         string bugType = "";
@@ -547,21 +549,26 @@ public class ClosedXmlExportService : IExcelExportService
 
         if (!string.IsNullOrEmpty(assignedEmail))
         {
-            if (jobTitle.Contains("business analyst") || jobTitle.Contains("ba")) baEmails = assignedEmail;
-            else if (jobTitle.Contains("system analyst") || jobTitle.Contains("sa")) saEmails = assignedEmail;
-            else if (jobTitle.Contains("technical writer") || jobTitle.Contains("documentation") || jobTitle.Contains("tw")) twEmails = assignedEmail;
-            else if (jobTitle.Contains("quality") || jobTitle.Contains("qa")) qaEmails = assignedEmail;
+            if (titleLower.Contains("(ba)")) baEmails = assignedEmail;
+            else if (titleLower.Contains("(sa)")) saEmails = assignedEmail;
+            else if (titleLower.Contains("(tw)")) twEmails = assignedEmail;
+            else if (titleLower.Contains("(qa)")) qaEmails = assignedEmail;
+            else if (titleLower.Contains("(tester)")) testerEmails = assignedEmail;
+            else if (titleLower.Contains("(infra)")) infraEmails = assignedEmail;
+            else if (titleLower.Contains("(md)") || titleLower.Contains("(dba)")) mdEmails = assignedEmail;
+            else if (titleLower.Contains("(dev)")) devEmails = assignedEmail;
+            else if (jobTitle.Contains("business analyst") || Regex.IsMatch(jobTitle, @"\bba\b")) baEmails = assignedEmail;
+            else if (jobTitle.Contains("system analyst") || Regex.IsMatch(jobTitle, @"\bsa\b")) saEmails = assignedEmail;
+            else if (jobTitle.Contains("technical writer") || jobTitle.Contains("documentation") || Regex.IsMatch(jobTitle, @"\btw\b")) twEmails = assignedEmail;
+            else if (jobTitle.Contains("quality") || Regex.IsMatch(jobTitle, @"\bqa\b")) qaEmails = assignedEmail;
             else if (jobTitle.Contains("tester") || jobTitle.Contains("testing")) testerEmails = assignedEmail;
             else if (jobTitle.Contains("infra") || jobTitle.Contains("devops") || jobTitle.Contains("cloud") || jobTitle.Contains("network")) infraEmails = assignedEmail;
-            else if (jobTitle.Contains("database") || jobTitle.Contains("master data") || jobTitle.Contains("dba")) mdEmails = assignedEmail;
+            else if (jobTitle.Contains("database") || jobTitle.Contains("master data") || Regex.IsMatch(jobTitle, @"\bdba\b")) mdEmails = assignedEmail;
             else devEmails = assignedEmail;
         }
 
-        if (titleLower.Contains("(ba)") && string.IsNullOrEmpty(baEmails) && !string.IsNullOrEmpty(assignedEmail)) baEmails = assignedEmail;
-        if (titleLower.Contains("(tw)") && string.IsNullOrEmpty(twEmails) && !string.IsNullOrEmpty(assignedEmail)) twEmails = assignedEmail;
-        if (titleLower.Contains("(qa)") && string.IsNullOrEmpty(qaEmails) && !string.IsNullOrEmpty(assignedEmail)) qaEmails = assignedEmail;
-
-        string taskCode = $"TK-{t.Id:D4}";
+        // task_code: hanya diisi bila ada kode eksplisit di Tags (kosongkan sel bila belum ada, sesuai format ARMS)
+        string taskCode = "";
         if (!string.IsNullOrWhiteSpace(t.Tags))
         {
             var match = Regex.Match(t.Tags, @"code:([^\s,;]+)", RegexOptions.IgnoreCase);
@@ -660,6 +667,10 @@ public class ClosedXmlExportService : IExcelExportService
         {
             Path.Combine(Directory.GetCurrentDirectory(), "uploads", "templates", "task_tracker_company_export_template.xlsx"),
             Path.Combine(AppContext.BaseDirectory, "uploads", "templates", "task_tracker_company_export_template.xlsx"),
+            Path.Combine(Directory.GetCurrentDirectory(), "..", "uploads", "templates", "task_tracker_company_export_template.xlsx"),
+            Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "uploads", "templates", "task_tracker_company_export_template.xlsx"),
+            Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "..", "uploads", "templates", "task_tracker_company_export_template.xlsx"),
+            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "uploads", "templates", "task_tracker_company_export_template.xlsx"),
             Path.Combine(Directory.GetCurrentDirectory(), "Sample Source DB", "task_tracker_company_export_Start_2026-11-13 (2).xlsx"),
             Path.Combine(AppContext.BaseDirectory, "Sample Source DB", "task_tracker_company_export_Start_2026-11-13 (2).xlsx"),
             Path.Combine(Directory.GetCurrentDirectory(), "..", "Sample Source DB", "task_tracker_company_export_Start_2026-11-13 (2).xlsx"),
@@ -696,8 +707,10 @@ public class ClosedXmlExportService : IExcelExportService
     {
         var wb = new XLWorkbook();
 
-        // 1. Template Sheet (23 Columns)
+        // 1. Template Sheet (23 Columns, Freeze Row 1 at A2)
         var wsTemplate = wb.Worksheets.Add("Template");
+        wsTemplate.SheetView.FreezeRows(1);
+
         string[] headers =
         {
             "project_name", "requirement_code", "title", "status", "priority",
@@ -716,25 +729,65 @@ public class ClosedXmlExportService : IExcelExportService
             cell.Style.Font.FontSize = 11;
         }
 
-        // 2. Lookup Sheet
+        // 2. Lookup Sheet (Hidden, sesuai format resmi ARMS)
         var wsLookup = wb.Worksheets.Add("Lookup");
+        wsLookup.Visibility = XLWorksheetVisibility.Hidden;
         wsLookup.Cell(1, 1).Value = "project_name";
         wsLookup.Cell(1, 1).Style.Font.Bold = true;
+        wsLookup.Cell(1, 1).Style.Font.FontName = "Calibri";
+        wsLookup.Cell(1, 1).Style.Font.FontSize = 11;
         wsLookup.Cell(1, 2).Value = "requirement_code";
         wsLookup.Cell(1, 2).Style.Font.Bold = true;
+        wsLookup.Cell(1, 2).Style.Font.FontName = "Calibri";
+        wsLookup.Cell(1, 2).Style.Font.FontSize = 11;
 
-        wsLookup.Cell(2, 1).Value = "General";
-        wsLookup.Cell(2, 2).Value = "REQ-0001";
-
-        // Setup Data Validations on wsTemplate
-        wsTemplate.Range("A2:A500").CreateDataValidation().List(wsLookup.Range("A2:A500"));
-        wsTemplate.Range("B2:B500").CreateDataValidation().List(wsLookup.Range("B2:B500"));
-        wsTemplate.Range("D2:D500").CreateDataValidation().List("\"TODO,IN_PROGRESS,IN_REVIEW,DONE\"", true);
-        wsTemplate.Range("E2:E500").CreateDataValidation().List("\"LOW,MEDIUM,HIGH,CRITICAL\"", true);
-        wsTemplate.Range("F2:F500").CreateDataValidation().List("\"NEW_APPLICATION,ENHANCEMENT,BUG,MAINTENANCE,MIGRATION\"", true);
-        wsTemplate.Range("H2:H500").CreateDataValidation().List("\"UI_BUG,FUNCTIONAL_BUG,INTEGRATION_BUG,DATA_BUG,PERFORMANCE_BUG,SECURITY_BUG,OTHER\"", true);
+        ApplyArmsDataValidations(wsTemplate, wsLookup, 500, 2, 2);
 
         return wb;
+    }
+
+    private static void ApplyArmsDataValidations(
+        IXLWorksheet wsTemplate,
+        IXLWorksheet wsLookup,
+        int maxDataRow,
+        int lastLookupProjectRow,
+        int lastLookupReqRow)
+    {
+        wsTemplate.DataValidations.Delete(_ => true);
+
+        if (lastLookupProjectRow >= 2)
+        {
+            var dvProj = wsTemplate.Range($"A2:A{maxDataRow}").CreateDataValidation();
+            dvProj.List(wsLookup.Range($"A2:A{lastLookupProjectRow}"), true);
+            dvProj.IgnoreBlanks = true;
+        }
+
+        if (lastLookupReqRow >= 2)
+        {
+            var dvReq = wsTemplate.Range($"B2:B{maxDataRow}").CreateDataValidation();
+            dvReq.List(wsLookup.Range($"B2:B{lastLookupReqRow}"), true);
+            dvReq.IgnoreBlanks = true;
+        }
+
+        var dvStatus = wsTemplate.Range($"D2:D{maxDataRow}").CreateDataValidation();
+        dvStatus.List("\"TODO,IN_PROGRESS,IN_REVIEW,DONE\"", true);
+        dvStatus.IgnoreBlanks = true;
+
+        var dvPriority = wsTemplate.Range($"E2:E{maxDataRow}").CreateDataValidation();
+        dvPriority.List("\"LOW,MEDIUM,HIGH,CRITICAL\"", true);
+        dvPriority.IgnoreBlanks = true;
+
+        var dvJenis = wsTemplate.Range($"F2:F{maxDataRow}").CreateDataValidation();
+        dvJenis.List("\"NEW_APPLICATION,ENHANCEMENT,BUG,MAINTENANCE,MIGRATION\"", true);
+        dvJenis.IgnoreBlanks = true;
+
+        var dvBug = wsTemplate.Range($"H2:H{maxDataRow}").CreateDataValidation();
+        dvBug.List("\"UI_BUG,FUNCTIONAL_BUG,INTEGRATION_BUG,DATA_BUG,PERFORMANCE_BUG,SECURITY_BUG,OTHER\"", true);
+        dvBug.IgnoreBlanks = true;
+
+        var dvDates = wsTemplate.Range($"J2:L{maxDataRow}").CreateDataValidation();
+        dvDates.Date.Between(new DateTime(2000, 1, 1), new DateTime(2100, 12, 31));
+        dvDates.IgnoreBlanks = true;
     }
 
     private async Task PopulateArmsWorkbookAsync(
@@ -751,6 +804,10 @@ public class ClosedXmlExportService : IExcelExportService
         var wsLookup = workbook.Worksheets.FirstOrDefault(w => w.Name == "Lookup")
                        ?? workbook.Worksheets.Add("Lookup");
 
+        // Pastikan header freeze di A2 dan sheet Lookup tersembunyi (sesuai file ARMS resmi)
+        wsTemplate.SheetView.FreezeRows(1);
+        wsLookup.Visibility = XLWorksheetVisibility.Hidden;
+
         // Clear existing data rows (2..N) on Template
         var lastRow = wsTemplate.LastRowUsed()?.RowNumber() ?? 1;
         if (lastRow >= 2)
@@ -758,46 +815,45 @@ public class ClosedXmlExportService : IExcelExportService
             wsTemplate.Rows(2, Math.Max(lastRow, 500)).Clear(XLClearOptions.Contents);
         }
 
-        // Build existing project -> requirement code map from Lookup
-        var projectReqMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Baca daftar independen di Lookup: Kolom A (project_name) dan Kolom B (requirement_code)
+        var existingLookupProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var existingLookupReqs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int lastLookupProjectRow = 1;
+        int lastLookupReqRow = 1;
+
         var lookupLastRow = wsLookup.LastRowUsed()?.RowNumber() ?? 1;
         for (int r = 2; r <= lookupLastRow; r++)
         {
             var pName = wsLookup.Cell(r, 1).GetString().Trim();
-            var rCode = wsLookup.Cell(r, 2).GetString().Trim();
-            if (!string.IsNullOrEmpty(pName) && !projectReqMap.ContainsKey(pName))
+            if (!string.IsNullOrEmpty(pName))
             {
-                projectReqMap[pName] = rCode;
+                existingLookupProjects.Add(pName);
+                lastLookupProjectRow = r;
+            }
+
+            var rCode = wsLookup.Cell(r, 2).GetString().Trim();
+            if (!string.IsNullOrEmpty(rCode))
+            {
+                existingLookupReqs.Add(rCode);
+                lastLookupReqRow = r;
             }
         }
 
-        // Fetch company projects from DB to guarantee Lookup has all current projects
+        // Pastikan seluruh proyek perusahaan dari DB terdaftar di Lookup Kolom A (tanpa mengarang kode di Kolom B)
         var dbProjectsQuery = _context.Projects.IgnoreQueryFilters().AsNoTracking().AsQueryable();
         if (companyId.HasValue)
         {
             dbProjectsQuery = dbProjectsQuery.Where(p => p.CompanyId == companyId.Value || p.CompanyId == null);
         }
-        var dbProjects = await dbProjectsQuery.ToListAsync(cancellationToken);
+        var dbProjects = await dbProjectsQuery.OrderBy(p => p.Name).ToListAsync(cancellationToken);
 
-        int nextLookupRow = lookupLastRow + 1;
         foreach (var p in dbProjects)
         {
-            if (!projectReqMap.ContainsKey(p.Name))
+            var pName = p.Name?.Trim();
+            if (!string.IsNullOrEmpty(pName) && existingLookupProjects.Add(pName))
             {
-                string reqCode = "";
-                if (!string.IsNullOrWhiteSpace(p.Tags) && Regex.IsMatch(p.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase))
-                {
-                    reqCode = Regex.Match(p.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase).Value;
-                }
-                else
-                {
-                    reqCode = $"REQ-{p.Id:D4}";
-                }
-
-                wsLookup.Cell(nextLookupRow, 1).SetValue(p.Name);
-                wsLookup.Cell(nextLookupRow, 2).SetValue(reqCode);
-                projectReqMap[p.Name] = reqCode;
-                nextLookupRow++;
+                lastLookupProjectRow++;
+                wsLookup.Cell(lastLookupProjectRow, 1).SetValue(pName);
             }
         }
 
@@ -805,7 +861,18 @@ public class ClosedXmlExportService : IExcelExportService
         int targetRow = 2;
         foreach (var t in tasks)
         {
-            var data = MapTaskToSpreadsheetRow(t, projectReqMap);
+            var data = MapTaskToSpreadsheetRow(t);
+
+            if (!string.IsNullOrEmpty(data.ProjectName) && existingLookupProjects.Add(data.ProjectName))
+            {
+                lastLookupProjectRow++;
+                wsLookup.Cell(lastLookupProjectRow, 1).SetValue(data.ProjectName);
+            }
+            if (!string.IsNullOrEmpty(data.RequirementCode) && existingLookupReqs.Add(data.RequirementCode))
+            {
+                lastLookupReqRow++;
+                wsLookup.Cell(lastLookupReqRow, 2).SetValue(data.RequirementCode);
+            }
 
             wsTemplate.Cell(targetRow, 1).SetValue(data.ProjectName);
             wsTemplate.Cell(targetRow, 2).SetValue(data.RequirementCode);
@@ -829,7 +896,14 @@ public class ClosedXmlExportService : IExcelExportService
             wsTemplate.Cell(targetRow, 20).SetValue(data.SaEmails);
             wsTemplate.Cell(targetRow, 21).SetValue(data.Kendala);
             wsTemplate.Cell(targetRow, 22).SetValue(data.Solusi);
-            wsTemplate.Cell(targetRow, 23).SetValue(data.TaskCode);
+            if (!string.IsNullOrEmpty(data.TaskCode))
+            {
+                wsTemplate.Cell(targetRow, 23).SetValue(data.TaskCode);
+            }
+            else
+            {
+                wsTemplate.Cell(targetRow, 23).Clear(XLClearOptions.Contents);
+            }
 
             wsTemplate.Row(targetRow).Style.Font.FontName = "Calibri";
             wsTemplate.Row(targetRow).Style.Font.FontSize = 11;
@@ -837,6 +911,8 @@ public class ClosedXmlExportService : IExcelExportService
             targetRow++;
         }
 
-        SafeAdjustColumns(wsTemplate, 23);
+        // Sinkronkan Data Validation dropdown agar mencakup seluruh daftar Lookup & baris tugas
+        var validationMaxRow = Math.Max(500, targetRow + 50);
+        ApplyArmsDataValidations(wsTemplate, wsLookup, validationMaxRow, lastLookupProjectRow, lastLookupReqRow);
     }
 }

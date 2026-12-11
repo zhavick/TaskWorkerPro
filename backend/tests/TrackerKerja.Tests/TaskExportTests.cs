@@ -174,4 +174,128 @@ public class TaskExportTests
         Assert.Equal("API Checkout Payment", ws.Cell(4, 3).GetString());
         Assert.True(string.IsNullOrEmpty(ws.Cell(5, 3).GetString()));
     }
+
+    [Fact]
+    public async Task GenerateTasksExcelAsync_ArmsFormat_MatchesReferenceTemplateStructureAndMapping()
+    {
+        using var context = CreateInMemoryContext();
+
+        // Add users with DBA and Network roles to verify word-boundary role mapping
+        context.Users.AddRange(
+            new AppUser { Id = "user-ba", FullName = "Syafix", Email = "syafix@elistec.com", JobTitle = "Business Analyst", CompanyId = 1 },
+            new AppUser { Id = "user-dba", FullName = "Rina", Email = "rina@elistec.com", JobTitle = "Database Administrator", CompanyId = 1 },
+            new AppUser { Id = "user-net", FullName = "Tono", Email = "tono@elistec.com", JobTitle = "Network Engineer", CompanyId = 1 }
+        );
+        context.Projects.Add(new Project { Id = 11, Name = "Managed Services", CompanyId = 1 });
+        context.Tasks.AddRange(
+            new WorkTask
+            {
+                Id = 201,
+                Title = "Monthly Meeting Progress (BA)",
+                ProjectId = 11,
+                AssignedToUserId = "user-ba",
+                Priority = TaskPriority.Critical,
+                Status = Domain.Enums.TaskStatus.Done,
+                Progress = 100,
+                Milestone = null,
+                CategoryId = null,
+                Obstacle = "Pembahasan monthly progress",
+                Solution = null,
+                CompanyId = 1,
+                StartDate = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero),
+                DueDate = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero),
+                CreatedAt = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero),
+                UpdatedAt = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero)
+            },
+            new WorkTask
+            {
+                Id = 202,
+                Title = "Optimasi Index Database",
+                ProjectId = 11,
+                AssignedToUserId = "user-dba",
+                Priority = TaskPriority.High,
+                Status = Domain.Enums.TaskStatus.InProgress,
+                Progress = 50,
+                Tags = "REQ-9901,code:ARMS-202",
+                CompanyId = 1,
+                StartDate = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero),
+                DueDate = new DateTimeOffset(2026, 12, 14, 0, 0, 0, TimeSpan.Zero),
+                CreatedAt = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero),
+                UpdatedAt = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero)
+            },
+            new WorkTask
+            {
+                Id = 203,
+                Title = "Setup Firewall Staging",
+                ProjectId = 11,
+                AssignedToUserId = "user-net",
+                Priority = TaskPriority.Medium,
+                Status = Domain.Enums.TaskStatus.Todo,
+                Progress = 0,
+                CompanyId = 1,
+                StartDate = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero),
+                DueDate = new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero),
+                CreatedAt = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero),
+                UpdatedAt = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero)
+            }
+        );
+        await context.SaveChangesAsync();
+
+        var service = new ClosedXmlExportService(context);
+        var bytes = await service.GenerateTasksExcelAsync(
+            new TaskExportFilterDto { Format = "arms", Scope = "all", ProjectId = 11 },
+            1, "user-admin", isAdmin: true);
+
+        using var ms = new MemoryStream(bytes);
+        using var wb = new XLWorkbook(ms);
+
+        Assert.Equal(2, wb.Worksheets.Count);
+        var wsTemplate = wb.Worksheet("Template");
+        var wsLookup = wb.Worksheet("Lookup");
+
+        // Sheet visibility & freeze pane match reference file
+        Assert.Equal(XLWorksheetVisibility.Visible, wsTemplate.Visibility);
+        Assert.Equal(XLWorksheetVisibility.Hidden, wsLookup.Visibility);
+        Assert.Equal(1, wsTemplate.SheetView.SplitRow);
+
+        // Exact 23 headers
+        string[] expectedHeaders =
+        {
+            "project_name", "requirement_code", "title", "status", "priority",
+            "jenis_task", "module_name", "bug_type", "progress", "start_date",
+            "due_date", "completed_date", "developer_emails", "ba_emails",
+            "infra_emails", "master_data_emails", "tester_emails", "technical_writer_emails",
+            "quality_assurance_emails", "system_analyst_emails", "kendala", "solusi", "task_code"
+        };
+        for (int c = 1; c <= 23; c++)
+        {
+            Assert.Equal(expectedHeaders[c - 1], wsTemplate.Cell(1, c).GetString());
+            Assert.True(wsTemplate.Cell(1, c).Style.Font.Bold);
+        }
+
+        // Row 2: Monthly Meeting Progress (BA) — no fabricated requirement_code, module_name, or task_code
+        Assert.Equal("Managed Services", wsTemplate.Cell(2, 1).GetString());
+        Assert.Equal("", wsTemplate.Cell(2, 2).GetString());
+        Assert.Equal("DONE", wsTemplate.Cell(2, 4).GetString());
+        Assert.Equal("CRITICAL", wsTemplate.Cell(2, 5).GetString());
+        Assert.Equal("", wsTemplate.Cell(2, 7).GetString());
+        Assert.Equal(100, wsTemplate.Cell(2, 9).GetValue<int>());
+        Assert.Equal("2026-12-10", wsTemplate.Cell(2, 10).GetString());
+        Assert.Equal("2026-12-10", wsTemplate.Cell(2, 11).GetString());
+        Assert.Equal("2026-12-10", wsTemplate.Cell(2, 12).GetString());
+        Assert.Equal("", wsTemplate.Cell(2, 13).GetString());
+        Assert.Equal("syafix@elistec.com", wsTemplate.Cell(2, 14).GetString());
+        Assert.True(wsTemplate.Cell(2, 23).IsEmpty());
+
+        // Row 3: DBA task — explicit requirement_code & task_code, routed to master_data_emails (NOT ba_emails)
+        Assert.Equal("REQ-9901", wsTemplate.Cell(3, 2).GetString());
+        Assert.Equal("", wsTemplate.Cell(3, 14).GetString());
+        Assert.Equal("rina@elistec.com", wsTemplate.Cell(3, 16).GetString());
+        Assert.Equal("ARMS-202", wsTemplate.Cell(3, 23).GetString());
+
+        // Row 4: Network task — routed to infra_emails (NOT technical_writer_emails)
+        Assert.Equal("tono@elistec.com", wsTemplate.Cell(4, 15).GetString());
+        Assert.Equal("", wsTemplate.Cell(4, 18).GetString());
+        Assert.True(wsTemplate.Cell(4, 23).IsEmpty());
+    }
 }
