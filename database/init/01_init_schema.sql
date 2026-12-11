@@ -735,3 +735,81 @@ CREATE TABLE IF NOT EXISTS user_messages (
 CREATE INDEX IF NOT EXISTS ix_user_messages_sender_id ON user_messages(sender_id);
 CREATE INDEX IF NOT EXISTS ix_user_messages_receiver_id ON user_messages(receiver_id);
 CREATE INDEX IF NOT EXISTS ix_user_messages_created_at ON user_messages(created_at);
+
+
+-- =============================================================================
+-- E. Ekstensi Skema v4.6 (Storage Quota, Master Holidays, Master Invoice Items,
+--    Profile Career/Skills & Notification Preferences)
+-- =============================================================================
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS max_storage_size_bytes BIGINT NOT NULL DEFAULT 1073741824;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS max_upload_file_size_bytes BIGINT NOT NULL DEFAULT 26214400;
+
+ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS gender VARCHAR(30);
+ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS religion VARCHAR(50);
+ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS hobby VARCHAR(500);
+ALTER TABLE asp_net_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS holidays (
+    id SERIAL PRIMARY KEY,
+    date DATE NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    description TEXT,
+    is_national BOOLEAN NOT NULL DEFAULT TRUE,
+    company_id INTEGER REFERENCES companies(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_holidays_date ON holidays(date);
+CREATE INDEX IF NOT EXISTS ix_holidays_company_id ON holidays(company_id);
+
+CREATE TABLE IF NOT EXISTS master_invoice_items (
+    id SERIAL PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    description TEXT,
+    category VARCHAR(100) NOT NULL DEFAULT 'Jasa',
+    unit VARCHAR(50) NOT NULL DEFAULT 'Jam',
+    unit_price NUMERIC(18,2) NOT NULL DEFAULT 0.00,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_master_invoice_items_company_id ON master_invoice_items(company_id);
+CREATE INDEX IF NOT EXISTS ix_master_invoice_items_code ON master_invoice_items(code);
+
+CREATE TABLE IF NOT EXISTS user_careers (
+    id SERIAL PRIMARY KEY,
+    user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    company_name VARCHAR(200) NOT NULL,
+    start_year INTEGER NOT NULL,
+    start_month INTEGER NOT NULL,
+    end_year INTEGER,
+    end_month INTEGER,
+    is_current BOOLEAN NOT NULL DEFAULT FALSE,
+    job_title VARCHAR(150) NOT NULL,
+    position VARCHAR(150) NOT NULL DEFAULT '',
+    description TEXT,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_careers_user_id ON user_careers(user_id);
+
+CREATE TABLE IF NOT EXISTS user_skills (
+    id SERIAL PRIMARY KEY,
+    user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    percentage INTEGER NOT NULL DEFAULT 0,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_skills_user_id ON user_skills(user_id);
+
+CREATE TABLE IF NOT EXISTS user_notification_preferences (
+    id SERIAL PRIMARY KEY,
+    user_id VARCHAR(450) NOT NULL REFERENCES asp_net_users(id) ON DELETE CASCADE,
+    key VARCHAR(100) NOT NULL,
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_user_notification_preferences_user_key ON user_notification_preferences(user_id, key);
