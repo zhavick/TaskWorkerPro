@@ -152,7 +152,31 @@ public class NotesController : ControllerBase
         };
 
         _context.Notes.Add(note);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            if (_context.Database.IsRelational() &&
+                (_context.Database.ProviderName ?? string.Empty).Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    await _context.Database.ExecuteSqlRawAsync(
+                        "SELECT setval(pg_get_serial_sequence('notes', 'id'), COALESCE((SELECT MAX(id) FROM notes), 1), (SELECT COUNT(*) > 0 FROM notes));");
+                    await _context.SaveChangesAsync();
+                }
+                catch
+                {
+                    throw;
+                }
+            }
+            else
+            {
+                throw;
+            }
+        }
 
         return Ok(new { success = true, message = "Catatan berhasil dibuat.", data = note });
     }
