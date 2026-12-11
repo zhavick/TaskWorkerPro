@@ -8,6 +8,15 @@ using TrackerKerja.Infrastructure.Hubs;
 using TrackerKerja.Infrastructure.Persistence;
 using TrackerKerja.Infrastructure.Services;
 using TrackerKerja.WebApi.Middlewares;
+using TrackerKerja.WebApi.Services;
+
+var cliOptions = CliImportRunner.ParseArgs(args);
+if (cliOptions.IsCliCommand && (cliOptions.ShowHelp || !string.IsNullOrWhiteSpace(cliOptions.ParseError)))
+{
+    var exitCode = await CliImportRunner.ExecuteAsync(cliOptions, null!);
+    Environment.ExitCode = exitCode;
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -241,6 +250,15 @@ using (var scope = app.Services.CreateScope())
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
         logger.LogWarning(ex, "DbInitializer gagal menjalankan seed pada startup.");
     }
+}
+
+// 9. Mode CLI Import (jalankan langsung di terminal tanpa menyalakan web server)
+if (cliOptions.IsCliCommand)
+{
+    using var cliScope = app.Services.CreateScope();
+    var syncService = cliScope.ServiceProvider.GetRequiredService<ISyncService>();
+    Environment.ExitCode = await CliImportRunner.ExecuteAsync(cliOptions, syncService);
+    return;
 }
 
 app.Run();
