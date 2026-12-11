@@ -366,7 +366,8 @@ public class InvoicesController : ControllerBase
         await EnsureInvoiceTablesAsync();
 
         var userCompanyId = await GetUserCompanyIdAsync();
-        var effectiveCompanyId = !_tenantService.IsSuperAdmin ? userCompanyId : (companyId ?? userCompanyId);
+        var isGlobalAdmin = _tenantService.IsSuperAdmin || _tenantService.IsAdmin;
+        var effectiveCompanyId = isGlobalAdmin ? companyId : userCompanyId;
 
         var clientQuery = _context.Clients
             .IgnoreQueryFilters()
@@ -1188,7 +1189,8 @@ public class InvoicesController : ControllerBase
         await EnsureInvoiceTablesAsync();
 
         var userCompanyId = await GetUserCompanyIdAsync();
-        var effectiveCompanyId = !_tenantService.IsSuperAdmin ? userCompanyId : (companyId ?? userCompanyId);
+        var isGlobalAdmin = _tenantService.IsSuperAdmin || _tenantService.IsAdmin;
+        var effectiveCompanyId = isGlobalAdmin ? companyId : userCompanyId;
 
         var query = _context.MasterInvoiceItems
             .IgnoreQueryFilters()
@@ -1257,7 +1259,8 @@ public class InvoicesController : ControllerBase
         }
 
         var userCompanyId = await GetUserCompanyIdAsync();
-        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && item.CompanyId != userCompanyId.Value)
+        var isGlobalAdmin = _tenantService.IsSuperAdmin || _tenantService.IsAdmin;
+        if (!isGlobalAdmin && userCompanyId.HasValue && item.CompanyId != userCompanyId.Value)
         {
             return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses item perusahaan lain." });
         }
@@ -1292,7 +1295,16 @@ public class InvoicesController : ControllerBase
         }
 
         var userCompanyId = await GetUserCompanyIdAsync();
-        var targetCompanyId = !_tenantService.IsSuperAdmin ? userCompanyId : (request.CompanyId ?? userCompanyId);
+        var isGlobalAdmin = _tenantService.IsSuperAdmin || _tenantService.IsAdmin;
+        var targetCompanyId = !isGlobalAdmin ? userCompanyId : (request.CompanyId ?? userCompanyId);
+
+        if (!targetCompanyId.HasValue)
+        {
+            targetCompanyId = await _context.Companies.IgnoreQueryFilters().AsNoTracking()
+                .OrderBy(c => c.Id)
+                .Select(c => (int?)c.Id)
+                .FirstOrDefaultAsync();
+        }
 
         if (!targetCompanyId.HasValue)
         {
@@ -1329,9 +1341,26 @@ public class InvoicesController : ControllerBase
         };
 
         _context.MasterInvoiceItems.Add(item);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            if (_context.Database.IsRelational() &&
+                (_context.Database.ProviderName ?? string.Empty).Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+            {
+                await _context.Database.ExecuteSqlRawAsync(
+                    "SELECT setval(pg_get_serial_sequence('master_invoice_items', 'id'), COALESCE((SELECT MAX(id) FROM master_invoice_items), 1), (SELECT COUNT(*) > 0 FROM master_invoice_items));");
+                await _context.SaveChangesAsync();
+            }
+            else
+            {
+                throw;
+            }
+        }
 
-        var company = await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == item.CompanyId);
+        var company = await _context.Companies.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(c => c.Id == item.CompanyId);
 
         var dto = new MasterInvoiceItemDto(
             item.Id,
@@ -1364,7 +1393,8 @@ public class InvoicesController : ControllerBase
         }
 
         var userCompanyId = await GetUserCompanyIdAsync();
-        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && item.CompanyId != userCompanyId.Value)
+        var isGlobalAdmin = _tenantService.IsSuperAdmin || _tenantService.IsAdmin;
+        if (!isGlobalAdmin && userCompanyId.HasValue && item.CompanyId != userCompanyId.Value)
         {
             return StatusCode(403, new { success = false, message = "Anda tidak berhak mengubah item perusahaan lain." });
         }
@@ -1428,7 +1458,8 @@ public class InvoicesController : ControllerBase
         }
 
         var userCompanyId = await GetUserCompanyIdAsync();
-        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && item.CompanyId != userCompanyId.Value)
+        var isGlobalAdmin = _tenantService.IsSuperAdmin || _tenantService.IsAdmin;
+        if (!isGlobalAdmin && userCompanyId.HasValue && item.CompanyId != userCompanyId.Value)
         {
             return StatusCode(403, new { success = false, message = "Anda tidak berhak menghapus item perusahaan lain." });
         }
@@ -1446,7 +1477,8 @@ public class InvoicesController : ControllerBase
         await EnsureInvoiceTablesAsync();
 
         var userCompanyId = await GetUserCompanyIdAsync();
-        var effectiveCompanyId = !_tenantService.IsSuperAdmin ? userCompanyId : (companyId ?? userCompanyId);
+        var isGlobalAdmin = _tenantService.IsSuperAdmin || _tenantService.IsAdmin;
+        var effectiveCompanyId = isGlobalAdmin ? companyId : userCompanyId;
 
         var query = _context.MasterInvoiceItems
             .IgnoreQueryFilters()
