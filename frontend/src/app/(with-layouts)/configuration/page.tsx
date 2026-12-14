@@ -661,6 +661,93 @@ export default function ConfigurationPage() {
     },
   });
 
+  const triggerBlobDownload = (blob: Blob, fileName: string) => {
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", fileName);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => window.URL.revokeObjectURL(url), 2000);
+  };
+
+  const executeSplitAwareExport = async (type: "zip" | "sql", withFiles: boolean) => {
+    const prepareUrl =
+      type === "zip"
+        ? `/sync/export-prepare?type=zip&includeFiles=${withFiles}`
+        : `/sync/export-prepare?type=sql`;
+
+    const prepRes = await apiClient.post(prepareUrl, null, { timeout: 600_000 });
+    const plan = prepRes.data as {
+      exportId: string;
+      baseFileName: string;
+      totalSizeBytes: number;
+      isSplit: boolean;
+      partCount: number;
+      reassembleHint?: string | null;
+      parts: Array<{ partNumber: number; fileName: string; sizeBytes: number; downloadUrl: string }>;
+    };
+
+    const details: string[] = [];
+    if (plan.isSplit) {
+      toast.info(
+        `Ukuran export ${(plan.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB (> 200 MB). Mengunduh otomatis dalam ${plan.partCount} part (@ 100 MB)...`
+      );
+      details.push(
+        `Ukuran total ${(plan.totalSizeBytes / (1024 * 1024)).toFixed(2)} MB melebihi 200 MB — otomatis dibagi menjadi ${plan.partCount} part (@ 100 MB).`
+      );
+    }
+
+    for (let idx = 0; idx < plan.parts.length; idx++) {
+      const part = plan.parts[idx];
+      if (plan.isSplit) {
+        toast.loading(
+          `Mengunduh Part ${part.partNumber}/${plan.partCount}: ${part.fileName} (${(part.sizeBytes / (1024 * 1024)).toFixed(1)} MB)...`,
+          { id: "syncSplitExportDownload" }
+        );
+      }
+
+      const partRes = await apiClient.get(part.downloadUrl, {
+        responseType: "blob",
+        timeout: 600_000,
+      });
+
+      const mime = plan.isSplit
+        ? "application/octet-stream"
+        : type === "zip"
+        ? "application/zip"
+        : "application/sql";
+      const blob = new Blob([partRes.data], { type: mime });
+      triggerBlobDownload(blob, part.fileName);
+
+      details.push(
+        plan.isSplit
+          ? `Part ${part.partNumber}/${plan.partCount}: ${part.fileName} (${(part.sizeBytes / (1024 * 1024)).toFixed(2)} MB)`
+          : `Berkas: ${part.fileName} (${(part.sizeBytes / (1024 * 1024)).toFixed(2)} MB)`
+      );
+
+      // Jeda singkat antar-part agar browser tidak memblokir multiple download
+      if (plan.isSplit && idx < plan.parts.length - 1) {
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    }
+
+    if (plan.isSplit) {
+      toast.dismiss("syncSplitExportDownload");
+      if (plan.reassembleHint) {
+        details.push(plan.reassembleHint);
+      }
+    }
+
+    return {
+      size: plan.totalSizeBytes,
+      isSplit: plan.isSplit,
+      partCount: plan.partCount,
+      details,
+    };
+  };
+
   const exportZipMutation = useMutation({
     mutationFn: async () => {
       setSyncModalType("export-zip");
@@ -670,20 +757,9 @@ export default function ConfigurationPage() {
       setSyncModalOpen(true);
 
       try {
-        const response = await apiClient.get(`/sync/export-package?includeFiles=${includeFiles}`, {
-          responseType: "blob",
-        });
-        const blob = new Blob([response.data], { type: "application/zip" });
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.setAttribute("download", `trackerkerja_sync_package_${Date.now()}.zip`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
-        return { size: blob.size };
+        return await executeSplitAwareExport("zip", includeFiles);
       } catch (err: any) {
+        toast.dismiss("syncSplitExportDownload");
         if (err.response?.data instanceof Blob) {
           try {
             const text = await err.response.data.text();
@@ -700,11 +776,15 @@ export default function ConfigurationPage() {
     },
     onSuccess: (res: any) => {
       setSyncModalStatus("success");
+      const msg = res?.isSplit
+        ? `Paket .ZIP (> 200 MB) berhasil dipecah dan diunduh dalam ${res.partCount} part (@ 100 MB)!`
+        : "Paket .ZIP mandiri berhasil dikemas dan diunduh!";
       setSyncResultData({
         fileSizeBytes: res?.size,
-        message: "Paket .ZIP mandiri berhasil dikemas dan diunduh!",
+        details: res?.details,
+        message: msg,
       });
-      toast.success("Paket .ZIP berhasil diunduh!");
+      toast.success(msg);
       refetchHistory();
       refetchPing();
     },
@@ -725,20 +805,9 @@ export default function ConfigurationPage() {
       setSyncModalOpen(true);
 
       try {
-        const response = await apiClient.get("/sync/export-sql", {
-          responseType: "blob",
-        });
-        const blob = new Blob([response.data], { type: "application/sql" });
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.setAttribute("download", `trackerkerja_sync_dump_${Date.now()}.sql`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
-        return { size: blob.size };
+        return await executeSplitAwareExport("sql", false);
       } catch (err: any) {
+        toast.dismiss("syncSplitExportDownload");
         if (err.response?.data instanceof Blob) {
           try {
             const text = await err.response.data.text();
@@ -755,11 +824,15 @@ export default function ConfigurationPage() {
     },
     onSuccess: (res: any) => {
       setSyncModalStatus("success");
+      const msg = res?.isSplit
+        ? `Skrip DML .SQL (> 200 MB) berhasil dipecah dan diunduh dalam ${res.partCount} part (@ 100 MB)!`
+        : "Skrip DML .SQL dump berhasil dihasilkan dan diunduh!";
       setSyncResultData({
         fileSizeBytes: res?.size,
-        message: "Skrip DML .SQL dump berhasil dihasilkan dan diunduh!",
+        details: res?.details,
+        message: msg,
       });
-      toast.success("Skrip DML .SQL berhasil diunduh!");
+      toast.success(msg);
       refetchHistory();
       refetchPing();
     },
