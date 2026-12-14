@@ -1,21 +1,107 @@
 # 🚀 Work Tracker Pro (TrackerKerja Modern)
 
-> **Enterprise Work Task Management, Multi-Timer Timesheet Tracking, Attendance Management, Master Client & Invoice Billing, Technical Documentation, Calendar Scheduling, & Team Performance Analytics Platform (v4.4 Task Redundancy Cleanup, Dynamic Gamification Points & Exchange Rates, Invoice Instant Client Registration & PDF Export Edition)**
+> **Enterprise Work Task Management, Multi-Timer Timesheet Tracking, Attendance Management, Master Client & Invoice Billing, Cross-Company Project Client Sharing, Server-Side CLI Import, Auto-Split 100MB Sync Export, & MaktabIT Multi-Tenancy Platform (v4.7 Cross-Company Project Sharing, Auto-Split Sync Export, Server-Side CLI Import, Master Invoice Items & Task Tracker v2/ARMS Export Edition)**
 
 [![Next.js 16](https://img.shields.io/badge/Next.js-16%20TurboPack-black?logo=next.js&logoColor=white)](https://nextjs.org/)
 [![ASP.NET Core 8.0](https://img.shields.io/badge/ASP.NET%20Core-8.0%20Web%20API-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![Tests Passing](https://img.shields.io/badge/Tests-299%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
+[![Tests Passing](https://img.shields.io/badge/Tests-330%2B%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2016%20%7C%20SQLite-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![ClosedXML](https://img.shields.io/badge/ClosedXML-0.104.2-emerald?logo=microsoft-excel&logoColor=white)](https://github.com/ClosedXML/ClosedXML)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Container-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![REST API](https://img.shields.io/badge/REST%20API-115%2B%20Endpoints-85EA2D?logo=swagger&logoColor=black)](http://localhost:5010/swagger)
+[![REST API](https://img.shields.io/badge/REST%20API-125%2B%20Endpoints-85EA2D?logo=swagger&logoColor=black)](http://localhost:5010/swagger)
 [![JWT Bearer](https://img.shields.io/badge/Auth-JWT%20Bearer-orange?logo=jsonwebtokens&logoColor=white)](http://localhost:5010/swagger)
 [![Themes & Fonts](https://img.shields.io/badge/Themes%20%26%20Fonts-40%20Themes%20%7C%205%20Fonts-pink)](http://localhost:3005)
 [![GitHub](https://img.shields.io/badge/GitHub-zhavick%2FTaskWorkerPro-181717?logo=github&logoColor=white)](https://github.com/zhavick/TaskWorkerPro.git)
 
 ---
 
-## 🌟 Fitur Unggulan Sistem (v4.4 Modern)
+## 🌟 Fitur Unggulan Sistem (v4.7 Modern)
+
+### 🆕 Pembaruan v4.7 (14 Desember 2026)
+- **Kolaborasi & Sharing Client pada Detail Proyek (`/projects/[id]` & `/projects`)**:
+  - Endpoint baru `GET /api/projects/share-targets` menampilkan seluruh perusahaan client terdaftar beserta daftar user yang memiliki akses login (`Dapat Login` vs `Belum Disetujui`).
+  - Administrator/PM perusahaan pemilik proyek dapat langsung membagikan proyek ke perusahaan client mana pun serta memilih user target untuk notifikasi (`PUT /api/projects/{id}/share`).
+  - User perusahaan client yang login otomatis melihat proyek yang dibagikan pada `/projects` dan membuka detail informasi & progres tugas pada `/projects/[id]` (mode baca / *read-only*), sementara perusahaan luar yang tidak dibagikan tetap ditolak (`403 Forbidden`).
+- **Perbaikan Pusat Notifikasi & Riwayat Aktivitas (`/notifications`)**:
+  - Menghapus auto-re-seeding notifikasi contoh yang sebelumnya memunculkan ulang notifikasi *unread* setelah dihapus.
+  - Memperbaiki broadcast Administrator (`ResolveCompanyIdAsync`), penghapusan & penandaan dibaca lintas tenant, sinkronisasi sequence PostgreSQL `user_notifications`, serta pembaruan cache optimistik di UI.
+- **Auto-Split Download Paket Sinkronisasi > 200 MB (`POST /api/sync/export/prepare` & `GET /api/sync/export/part/{token}/{partNumber}`)**:
+  - Paket ekspor sinkronisasi `.ZIP` / `.SQL` yang melebihi **200 MB** otomatis dipecah menjadi beberapa bagian (*part*) berukuran **100 MB** sehingga unduhan stabil di browser maupun jaringan terbatas.
+- **Server-Side CLI Import Runner (`--import-cli`, `import-cli.ps1`, `import-cli.sh`)**:
+  - Administrator dapat mengimpor paket `.zip` atau `.sql` langsung dari terminal server/Docker tanpa kendala timeout HTTP.
+- **Perbandingan Pre-Sync Modul Invoice (`POST /api/sync/compare`)**:
+  - Dialog perbandingan data Host vs Child kini menampilkan baris hitungan **Invoice**, **Item Invoice**, **Pembayaran Invoice**, dan **Master Item Invoice**.
+- **Master Data Rincian Item Invoice & Perbaikan Master Hari Libur**:
+  - Manajemen **Master Data Rincian Item Invoice** tersedia di `/configuration` dan `/invoices/items`; Master Data Hari Libur diperbaiki untuk submit modal, lintas perusahaan, sequence PostgreSQL, dan pembaruan grid instan.
+- **Progress Bar Impor Tugas Excel & Penyelarasan Format Ekspor Excel**:
+  - Modal **Impor Tugas dari Excel** dilengkapi progress bar *real-time* (upload/analisis & penyimpanan).
+  - Ekspor Excel format **Standar** selaras 100% dengan template multi-sheet 26 kolom `Task Tracker v2.xlsx` (dengan perbaikan parsing `Content-Disposition`), dan format **ARMS** selaras dengan template resmi `task_tracker_company_export`.
+- **Developer Tools → Simpan ke Catatan (`WorkNote`)**:
+  - Hasil pemformatan **JSON Beautifier** & **SQL Beautifier** dapat langsung disimpan sebagai Catatan Kerja dengan sinkronisasi sequence PostgreSQL.
+- **Integrasi Seed & Deployment Terbaru + Akses Langsung Invoice**:
+  - Data ekspor terbaru terintegrasi ke `database/init/sync_data.sql` & `sync_data.json` (161 berkas upload bawaan & sinkronisasi sequence di `01_init_schema.sql`), serta halaman `/invoices` mendukung akses langsung.
+
+### 🔄 Pembaruan v4.6 (10 Desember 2026)
+- **Preferensi Notifikasi Fungsional (`/profile/notification`)**: toggle *Penugasan & Perubahan Tugas*, *Pengingat Batas Waktu*, *Pengumuman Resmi Manajemen*, dan *Peringatan Keamanan & Sesi* kini tersimpan per pengguna (`user_notification_preferences`) dan benar-benar diberlakukan oleh `NotificationService`, popup pengumuman, serta `DeadlineReminderService` (pengingat 24 jam sebelum tenggat). Notifikasi keamanan dikirim saat login berhasil/gagal.
+- **Perbandingan Jumlah Data Sebelum Sinkronisasi (`/configuration` → Sinkronisasi)**: sebelum *Push* / *Pull*, aplikasi membandingkan total data server lokal (child) vs host induk (12 entitas) dan memperingatkan bila tujuan sinkronisasi memiliki data lebih banyak sehingga berisiko tertimpa (`POST /api/sync/compare`).
+- **Durasi Tugas Sesuai Jam Kerja**: pengaturan *"Sesuaikan dengan waktu kerja"* di `/configuration`; durasi tugas ditempatkan dalam jam kerja pengguna (default 08:00–17:00), bila tidak dicentang dimulai dari waktu saat ini. Jadwal & acak jam presensi dapat diubah di `/attendance`.
+- **Impor Excel dengan Rekonsiliasi**: indikator duplikat dalam file, tugas yang diperbarui vs baru, baris kosong/dilewati, sheet yang diabaikan, serta rincian selisih per baris; tugas berjudul sama di proyek berbeda tidak lagi saling menimpa.
+- **Cek Duplikasi Tugas** pada `/tasks` (popup daftar nama tugas yang terduplikasi), **warna kartu Kanban** mengikuti tema aktif, dan **chart Pencapaian Pengerjaan Tim** untuk Project Manager kini menampilkan seluruh anggota tim.
+- **Profil**: riwayat karir & skill (`/profile/career`, posisi kini opsional dan submit diperbaiki), foto profil tidak lagi bertabrakan dengan cover panoramik, galeri cover bertema (awan, gunung, perkebunan, pantai, kota modern, gurun).
+- **Impor ZIP Latar Belakang**: restore berjalan di background dengan toast progres persisten di bawah layar; ekspor ZIP/SQL membawa seluruh data kecuali audit trail; Administrator dapat menghapus katalog hadiah Reward Store; ekspor Tugas/Timesheet/Laporan diperbaiki; tab *Jejak Audit* dihapus dari halaman Konfigurasi.
+
+
+### 💳 1. Modul Pembayaran Invoice & Kas Masuk (`/invoices/payments`)
+- **Pencatatan Pembayaran Tagihan Terintegrasi**: Modul pencatatan pembayaran invoice dan transaksi kas masuk dari klien/pelanggan secara terpusat, dapat diakses langsung melalui menu navigasi *Invoice & Tagihan > Pembayaran Tagihan*.
+- **4 Kartu Metrik KPI Finansial Real-Time**:
+  - *Total Kas Masuk*: Akumulasi seluruh nominal pembayaran yang telah diterima.
+  - *Pembayaran Bulan Ini*: Penerimaan kas pada bulan kalender berjalan.
+  - *Rata-rata Pembayaran*: Nilai rata-rata per transaksi pembayaran.
+  - *Total Transaksi*: Jumlah frekuensi transaksi pembayaran yang tercatat.
+- **Formulir Input Pembayaran Standar Finansial**:
+  - *Tanggal Pembayaran* (Interactive Datepicker).
+  - *Nama Klien* (Dropdown terintegrasi Master Data Client & Perusahaan).
+  - *Metode Pembayaran* (Hardcoded options: `CASH`, `BANK TRANSFER`, `CREDIT`, `OTHERS`).
+  - *Nominal Pembayaran* (Input angka presisi format Rupiah/Desimal).
+  - *Catatan Transaksi* (Textarea fleksibel hingga 1.500 karakter untuk nomor referensi transfer, memo, dll.).
+- **Pencarian, Filter & Ekspor Multi-Format**:
+  - Filter rentang tanggal fleksibel (Tanggal Mulai s.d. Tanggal Selesai).
+  - Filter metode pembayaran, filter perusahaan tenant, dan filter klien.
+  - Pencarian instan pada catatan transaksi dan nama klien.
+  - Ekspor data transaksi ke **Excel (.xlsx)**, **CSV**, dan **Cetak PDF Ringkas**.
+
+### 🎨 2. Kustomisasi Animasi Lottie & Branding Halaman Login (`/configuration`)
+- **Upload Animasi Lottie Kustom**: Administrator dapat mengubah tampilan visual di halaman login secara mandiri melalui tab *Pengaturan Profil Aplikasi & Entitas Perusahaan*.
+- **Format File Lottie & Penyimpanan Sistem**: Mendukung unggah berkas animasi berformat `.json` Lottie yang tersimpan aman di direktori media server.
+- **Dukungan Fallback Gambar Biasa**: Jika pengguna tidak memiliki animasi Lottie, sistem menyediakan opsi unggah gambar biasa (`.png`, `.jpg`, `.jpeg`, `.svg`, `.webp`) atau kembali menggunakan animasi bawaan sistem.
+
+### 💾 3. Harmonisasi Tombol Simpan Konfigurasi (Single-Action Floating Save Bar)
+- **Sticky Bottom Floating Action Bar**: Seluruh sub-halaman konfigurasi kini menggunakan bilah tombol simpan melayang terpadu di bagian bawah layar.
+- **Penyimpanan Sekali Klik Tanpa Duplikasi**: Menghilangkan kebingungan pengguna (*double save button issue*) dengan menyatukan penyimpanan konfigurasi profil, gamifikasi, format, sinkronisasi, dan kuota dalam satu tindakan atomik.
+
+### 🏢 4. Multi-Tenancy Default MaktabIT Technology & Pembersihan Duplikasi Akun
+- **Penetapan MaktabIT Technology (ID: 4)**: Ditetapkan secara resmi sebagai *default home company* untuk akun Administrator (`admin@trackerkerja.local`) dan tenant utama sistem.
+- **Pembersihan Entitas Redundan**: Penghapusan entitas perusahaan lama (*Wahana Central Holding*) dan pembersihan tuntas akun-akun tiruan (*mock users*) yang terduplikasi lintas perusahaan.
+- **Auto-Seeding MaktabIT**: Menjamin entitas MaktabIT Technology selalu otomatis terpasang dalam *seed data* basis data saat inisialisasi lingkungan baru atau containerization Docker.
+
+### 🔄 5. Multi-Instance Air-Gapped Sync & Delta Streaming hingga 500MB
+- **Replikasi Menyeluruh Modul Finansial & Komunikasi**: Ekstensi sinkronisasi server induk (*master*) dan anak (*child*) mencakup: *Invoices*, *Invoice Items*, *Invoice Payments*, *Master Clients*, *Documents*, dan *Messages*.
+- **Next.js 16 Streaming Proxy 500MB**: Konfigurasi `proxyClientMaxBodySize: "500mb"` dan `proxyTimeout: 300_000` pada Next.js 16 menjamin upload paket sinkronisasi offline berukuran puluhan hingga ratusan megabyte berjalan mulus tanpa kendala `socket hang up / 500 ECONNRESET`.
+- **Npgsql 8+ Strict UTC Converter**: Implementasi EF Core `DateTimeOffsetToUtcConverter` global pada `AppDbContext` untuk menjamin kompatibilitas penuh PostgreSQL tanpa error time zone offset.
+- **Fitur Pengosongan Basis Data (Clean Data)**: Endpoint `POST /api/sync/clear-data` serta opsi checkbox *"Clean & Fresh Import"* pada formulir sinkronisasi untuk menjamin data baru hasil sync masuk ke lingkungan yang bersih tanpa konflik id unik.
+
+### 🔔 6. Konfigurasi Batas Upload Berkas Chat & Indikator Badge Pesan
+- **Pengaturan Batas Ukuran File Pesan**: Penambahan konfigurasi ukuran maksimal upload berkas percakapan (MB) pada tab pengaturan sistem.
+- **Indikator Badge Pesan Belum Dibaca**: Badge visual counter pesan belum dibaca terpasang pada menu bilah samping (*Sidebar*) dan dropdown notifikasi navbar atas.
+
+### 🏆 7. Aturan Pembukaan Lencana Gamifikasi & Syarat Login 22 Hari Bulanan
+- **Mekanisme Poin Badge Berbasis Kehadiran**: Poin dari lencana prestasi (*Master Badges*) tidak otomatis langsung menambahkan ke saldo poin pengguna. Poin diperoleh terutama melalui kedisiplinan login berkala dan klaim poin harian (*Daily Check-In*).
+- **Target 22 Hari Login Bulanan**: Karyawan yang memenuhi kehadiran/login minimal **22 hari dalam sebulan** (hari kerja standar) membuka seluruh lencana yang diraih beserta nilai poinnya secara otomatis ke total saldo pengguna.
+- **Status Terkunci Jika Target Belum Tercapai**: Jika check-in bulanan belum mencapai target (< 22 hari), lencana berstatus terkunci (*locked*) dan poin badge disimpan sementara tanpa menambah saldo aktif.
+- **Konfigurasi Administrator (`/configuration` -> Tab Gamifikasi & Poin Hadiah)**:
+  - *Toggle Syarat Login Bulanan*: Sakelar untuk mengaktifkan atau menonaktifkan syarat kehadiran bulanan.
+  - *Input Target Hari & Presets*: Ambang batas hari (default: 22 hari, dengan preset cepat: 15, 20, 22, 25, 28 hari).
+  - *Toggle Rule Lama*: Opsi kompatibilitas jika instansi ingin poin badge langsung masuk tanpa syarat 22 hari login bulanan.
 
 ### 🧹 1. Deteksi Integritas, Peringatan Dashboard & Pembersihan Duplikasi Tugas Redundan
 - **Deteksi Kesamaan 100% Tanpa Beda Sedikitpun**: Mengidentifikasi tugas-tugas ganda yang memiliki kesamaan identik pada judul tugas, asosiasi proyek, personil penugasan (PIC), dan afiliasi perusahaan.
@@ -218,14 +304,42 @@ npm run dev
 
 ---
 
+## 🔑 Kredensial Akun Bawaan (Default Demo Seeding)
+
+Sistem telah dilengkapi dengan *clean default seeding* untuk pengujian dan evaluasi langsung:
+
+### 🏢 Perusahaan Demo: **PT. Demo Aplikasi Sejahtera** (Kode: `DEMOAPP`)
+Seluruh akun pengguna demo berikut menggunakan kata sandi bawaan yang seragam: **`Password123!`**
+
+| Peran Akun | Alamat Email | Kata Sandi | Nama Lengkap | Jabatan / Role |
+| :--- | :--- | :--- | :--- | :--- |
+| **Frontend Developer** | `user.ui@demo.com` | `Password123!` | Frontend UI Specialist | Frontend Developer (Member) |
+| **Backend Developer** | `user.backend@demo.com` | `Password123!` | Backend API Engineer | Backend Developer (Member) |
+| **Project Manager** | `user.pm@demo.com` | `Password123!` | Project Manager Demo | Project Manager |
+
+### 🛠️ Akun Administrator Bawaan (MaktabIT Technology - Kode: `MAKTABIT`)
+
+| Peran Akun | Alamat Email | Kata Sandi | Nama Lengkap |
+| :--- | :--- | :--- | :--- |
+| **Super Administrator** | `admin@trackerkerja.local` | `AdminSecurePassword2026!` | Super Administrator |
+| **System Administrator** | `admin@trackerkerja.com` | `AdminSecure@2026!!` | Administrator TrackerKerja |
+
+> 📌 **Catatan Seeding**:
+> - **2 Proyek Bawaan**: *Sistem Portal Layanan Pelanggan & Dashboard Terpadu* dan *Gateway Integrasi API Pembayaran & Transaksi Digital*.
+> - **10 Tugas Contoh SDLC**: 5 tugas pada Proyek 1 dan 5 tugas pada Proyek 2, terdistribusi ke Frontend dan Backend.
+> - **Data Bersih**: Tabel pengguna lama, riwayat presensi/timesheet, kalender, invoice, dan item invoice telah dikosongkan.
+> - **Master Data Lengkap**: Seluruh master data perusahaan, hari libur nasional 2026, lencana gamifikasi, prioritas, status, kategori pekerjaan, dan kategori master item jasa/produk tetap utuh.
+
+---
+
 ## 📚 Referensi Dokumentasi Lengkap
 
 ### Format Markdown (.md)
-- 📐 **[`FSD.md`](FSD.md)** (atau [`documents/FSD_WORK_TRACKER_PRO.md`](documents/FSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Fungsional (FSD)**, arsitektur modul, diagram Mermaid, tata letak studio bentang penuh, dan alur bisnis v4.4.
-- 📘 **[`TSD.md`](TSD.md)** (atau [`documents/TSD_WORK_TRACKER_PRO.md`](documents/TSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Teknis (TSD)**, controller & API retrieval procedures, arsitektur basis data relasional, katalog tabel, ERD lengkap, dan sample data v4.4.
+- 📐 **[`FSD.md`](FSD.md)** (atau [`documents/FSD_WORK_TRACKER_PRO.md`](documents/FSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Fungsional (FSD)**, arsitektur modul, diagram Mermaid, tata letak studio bentang penuh, dan alur bisnis v4.5.
+- 📘 **[`TSD.md`](TSD.md)** (atau [`documents/TSD_WORK_TRACKER_PRO.md`](documents/TSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Teknis (TSD)**, controller & API retrieval procedures, arsitektur basis data relasional, katalog tabel, ERD lengkap, dan sample data v4.5.
 - 📖 **[`USER_GUIDE.md`](USER_GUIDE.md)** (atau [`documents/USER_GUIDE.md`](documents/USER_GUIDE.md)): **Buku Panduan Pengguna (User Guide)** terpadu untuk Member, Leader, dan Administrator.
-- 🐳 **[`DOCKER_GUIDE.md`](DOCKER_GUIDE.md)**: Panduan lengkap Docker multi-container, persistent volumes, backup data, dan otomatisasi deployment.
+- 🐳 **[`DOCKER_GUIDE.md`](DOCKER_GUIDE.md)**: Panduan lengkap Docker multi-container, persistent volumes, backup data, dan otomatisasi deployment v4.6.
 - 🧪 **[`QA/README.md`](QA/README.md)**: Panduan pengujian mutu (QA), konvensi penamaan test case, prosedur rilis, dan standar pengujian end-to-end.
 - 📊 **[`QA/Tracking_Test_Case_E2E_TrackerKerja.xlsx`](QA/Tracking_Test_Case_E2E_TrackerKerja.xlsx)**: Workbook spreadsheet pelacakan eksekutif 72 E2E Test Case dengan formula dinamis dan status tracking.
-- 📮 **[`TrackerKerja_Postman_Collection.json`](TrackerKerja_Postman_Collection.json)**: Koleksi Postman 2.1 untuk pengujian otomatis 100+ REST API endpoints.
+- 📮 **[`TrackerKerja_Postman_Collection.json`](TrackerKerja_Postman_Collection.json)**: Koleksi Postman 2.1 untuk pengujian otomatis 120+ REST API endpoints.
 - 🌐 **[`TrackerKerja_Postman_Environment.json`](TrackerKerja_Postman_Environment.json)**: Environment Postman lokal.

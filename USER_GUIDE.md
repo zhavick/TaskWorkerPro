@@ -1,9 +1,9 @@
 # Buku Panduan Pengguna (User Guide)
 # Work Tracker Pro (TrackerKerja Modern)
 
-> **Versi Aplikasi**: 4.6 (Preferensi Notifikasi Fungsional, Perbandingan Data Sebelum Sinkronisasi, Durasi Tugas Sesuai Jam Kerja, Rekonsiliasi Impor Excel, Modul Pembayaran Invoice & 500MB Multi-Instance Sync)  
+> **Versi Aplikasi**: 4.7 (Kolaborasi & Sharing Client Proyek, Auto-Split Paket Sync 100MB, CLI Import Server, Master Item Invoice, Ekspor Excel Task Tracker v2/ARMS & Perbaikan Notifikasi)  
 > **Target Pengguna**: Seluruh Karyawan, System Analyst, Developer, QA, Technical Writer, Project Lead, dan Administrator  
-> **Terakhir Diperbarui**: 10 Desember 2026  
+> **Terakhir Diperbarui**: 14 Desember 2026  
 
 ---
 
@@ -1358,3 +1358,33 @@ Pada **Daftar Tugas** (`/tasks`), klik **Cek Duplikasi** untuk menampilkan popup
 - **Reward Store**: Administrator dapat menghapus katalog hadiah.
 - **Ekspor Excel** pada Tugas, Timesheet, dan Laporan telah diperbaiki.
 - Tab *Jejak Audit* tidak lagi ada pada Konfigurasi (gunakan menu **Audit Trail**).
+
+---
+
+## 30. Pembaruan v4.7: Kolaborasi Client Proyek, Auto-Split Sync, CLI Import & Penyempurnaan
+
+> Terakhir diperbarui: 14 Desember 2026.
+
+### 30.1 Kolaborasi & Sharing Proyek dengan Perusahaan Client (`/projects/[id]`)
+1. Buka halaman **Detail Proyek** (`/projects/[id]`) sebagai Administrator atau Project Manager perusahaan pemilik proyek.
+2. Pada panel **Kolaborasi & Sharing Client**, pilih nama perusahaan pada dropdown **Perusahaan Client**. Sistem kini menampilkan **seluruh perusahaan terdaftar** beserta jumlah user aktif yang dapat login.
+3. Centang opsi **Izinkan perusahaan client mengakses proyek ini** (otomatis tercentang saat memilih perusahaan).
+4. Pada daftar **User Client yang Dituju (Akses Login)**, tinjau user yang berstatus `Dapat Login` (hijau) dan pilih user yang ingin dikirimi notifikasi langsung.
+5. Klik **Simpan Pengaturan Sharing**.
+6. Ketika user perusahaan client tersebut **login**, proyek bersama akan otomatis muncul pada menu **Proyek** (`/projects`) dan dapat dibuka pada `/projects/[id]` untuk melihat ringkasan, progres, serta daftar tugas proyek (mode baca).
+
+### 30.2 Pusat Notifikasi & Riwayat Aktivitas (`/notifications`)
+- Administrator kini dapat menambahkan/mengirim **Broadcast Notifikasi** dan menghapus notifikasi tanpa error lintas perusahaan.
+- Notifikasi yang sudah ditandai **Dibaca** atau **Dihapus** tidak akan kembali menjadi *belum terbaca* setelah halaman dimuat ulang.
+
+### 30.3 Auto-Split Download Paket Sinkronisasi > 200 MB & CLI Import Server
+- **Unduhan Otomatis Terpecah**: Jika paket ekspor `.ZIP` / `.SQL` pada **Konfigurasi → Sinkronisasi** melebihi **200 MB**, sistem otomatis memecahnya menjadi beberapa file **100 MB** (`Part 1`, `Part 2`, dst.) untuk diunduh secara aman per bagian.
+- **Perbandingan Pre-Sync Lengkap**: Sebelum sinkronisasi, dialog perbandingan kini juga menampilkan jumlah **Invoice**, **Item Invoice**, **Pembayaran Invoice**, dan **Master Item Invoice**.
+- **Impor via Terminal Server (CLI)**: Administrator server dapat menjalankan `./import-cli.ps1 <file.zip|.sql>` (Windows) atau `./import-cli.sh <file.zip|.sql>` (Linux/Docker) langsung dari terminal tanpa timeout browser.
+
+### 30.4 Impor/Ekspor Excel, Master Data & Developer Tools
+- **Progress Bar Impor Excel**: Modal *Impor Tugas dari Excel* kini menampilkan progress bar selama proses unggah/analisis maupun penyimpanan data.
+- **Format Ekspor Excel**: Ekspor format **Standar** mengikuti format 26-kolom multi-sheet `Task Tracker v2.xlsx`, dan format **ARMS** mengikuti template resmi `task_tracker_company_export`.
+- **Master Data Rincian Item Invoice & Hari Libur**: Kelola master rincian item invoice melalui **Konfigurasi** atau `/invoices/items`; penambahan **Master Hari Libur** langsung memperbarui tabel grid secara instan.
+- **Simpan Hasil Beautifier ke Catatan**: Pada **Developer Tools** (JSON & SQL Beautifier), klik tombol simpan untuk menyimpan hasil format langsung sebagai **Catatan Kerja**.
+- **Akses Langsung Halaman Invoice**: URL `/invoices` dapat diakses langsung untuk peninjauan tagihan.

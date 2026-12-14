@@ -1,23 +1,47 @@
 # 🚀 Work Tracker Pro (TrackerKerja Modern)
 
-> **Enterprise Work Task Management, Multi-Timer Timesheet Tracking, Attendance Management, Master Client & Invoice Billing, Invoice Payments & Incoming Cash, Lottie Custom Login Branding, Floating Sticky Configuration Save, Multi-Instance 500MB Air-Gapped Sync & MaktabIT Multi-Tenancy Platform (v4.5 Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition)**
+> **Enterprise Work Task Management, Multi-Timer Timesheet Tracking, Attendance Management, Master Client & Invoice Billing, Cross-Company Project Client Sharing, Server-Side CLI Import, Auto-Split 100MB Sync Export, & MaktabIT Multi-Tenancy Platform (v4.7 Cross-Company Project Sharing, Auto-Split Sync Export, Server-Side CLI Import, Master Invoice Items & Task Tracker v2/ARMS Export Edition)**
 
 [![Next.js 16](https://img.shields.io/badge/Next.js-16%20TurboPack-black?logo=next.js&logoColor=white)](https://nextjs.org/)
 [![ASP.NET Core 8.0](https://img.shields.io/badge/ASP.NET%20Core-8.0%20Web%20API-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![Tests Passing](https://img.shields.io/badge/Tests-324%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
+[![Tests Passing](https://img.shields.io/badge/Tests-330%2B%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2016%20%7C%20SQLite-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![ClosedXML](https://img.shields.io/badge/ClosedXML-0.104.2-emerald?logo=microsoft-excel&logoColor=white)](https://github.com/ClosedXML/ClosedXML)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Container-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![REST API](https://img.shields.io/badge/REST%20API-120%2B%20Endpoints-85EA2D?logo=swagger&logoColor=black)](http://localhost:5010/swagger)
+[![REST API](https://img.shields.io/badge/REST%20API-125%2B%20Endpoints-85EA2D?logo=swagger&logoColor=black)](http://localhost:5010/swagger)
 [![JWT Bearer](https://img.shields.io/badge/Auth-JWT%20Bearer-orange?logo=jsonwebtokens&logoColor=white)](http://localhost:5010/swagger)
 [![Themes & Fonts](https://img.shields.io/badge/Themes%20%26%20Fonts-40%20Themes%20%7C%205%20Fonts-pink)](http://localhost:3005)
 [![GitHub](https://img.shields.io/badge/GitHub-zhavick%2FTaskWorkerPro-181717?logo=github&logoColor=white)](https://github.com/zhavick/TaskWorkerPro.git)
 
 ---
 
-## 🌟 Fitur Unggulan Sistem (v4.6 Modern)
+## 🌟 Fitur Unggulan Sistem (v4.7 Modern)
 
-### 🆕 Pembaruan v4.6 (Desember 2026)
+### 🆕 Pembaruan v4.7 (14 Desember 2026)
+- **Kolaborasi & Sharing Client pada Detail Proyek (`/projects/[id]` & `/projects`)**:
+  - Endpoint baru `GET /api/projects/share-targets` menampilkan seluruh perusahaan client terdaftar beserta daftar user yang memiliki akses login (`Dapat Login` vs `Belum Disetujui`).
+  - Administrator/PM perusahaan pemilik proyek dapat langsung membagikan proyek ke perusahaan client mana pun serta memilih user target untuk notifikasi (`PUT /api/projects/{id}/share`).
+  - User perusahaan client yang login otomatis melihat proyek yang dibagikan pada `/projects` dan membuka detail informasi & progres tugas pada `/projects/[id]` (mode baca / *read-only*), sementara perusahaan luar yang tidak dibagikan tetap ditolak (`403 Forbidden`).
+- **Perbaikan Pusat Notifikasi & Riwayat Aktivitas (`/notifications`)**:
+  - Menghapus auto-re-seeding notifikasi contoh yang sebelumnya memunculkan ulang notifikasi *unread* setelah dihapus.
+  - Memperbaiki broadcast Administrator (`ResolveCompanyIdAsync`), penghapusan & penandaan dibaca lintas tenant, sinkronisasi sequence PostgreSQL `user_notifications`, serta pembaruan cache optimistik di UI.
+- **Auto-Split Download Paket Sinkronisasi > 200 MB (`POST /api/sync/export/prepare` & `GET /api/sync/export/part/{token}/{partNumber}`)**:
+  - Paket ekspor sinkronisasi `.ZIP` / `.SQL` yang melebihi **200 MB** otomatis dipecah menjadi beberapa bagian (*part*) berukuran **100 MB** sehingga unduhan stabil di browser maupun jaringan terbatas.
+- **Server-Side CLI Import Runner (`--import-cli`, `import-cli.ps1`, `import-cli.sh`)**:
+  - Administrator dapat mengimpor paket `.zip` atau `.sql` langsung dari terminal server/Docker tanpa kendala timeout HTTP.
+- **Perbandingan Pre-Sync Modul Invoice (`POST /api/sync/compare`)**:
+  - Dialog perbandingan data Host vs Child kini menampilkan baris hitungan **Invoice**, **Item Invoice**, **Pembayaran Invoice**, dan **Master Item Invoice**.
+- **Master Data Rincian Item Invoice & Perbaikan Master Hari Libur**:
+  - Manajemen **Master Data Rincian Item Invoice** tersedia di `/configuration` dan `/invoices/items`; Master Data Hari Libur diperbaiki untuk submit modal, lintas perusahaan, sequence PostgreSQL, dan pembaruan grid instan.
+- **Progress Bar Impor Tugas Excel & Penyelarasan Format Ekspor Excel**:
+  - Modal **Impor Tugas dari Excel** dilengkapi progress bar *real-time* (upload/analisis & penyimpanan).
+  - Ekspor Excel format **Standar** selaras 100% dengan template multi-sheet 26 kolom `Task Tracker v2.xlsx` (dengan perbaikan parsing `Content-Disposition`), dan format **ARMS** selaras dengan template resmi `task_tracker_company_export`.
+- **Developer Tools → Simpan ke Catatan (`WorkNote`)**:
+  - Hasil pemformatan **JSON Beautifier** & **SQL Beautifier** dapat langsung disimpan sebagai Catatan Kerja dengan sinkronisasi sequence PostgreSQL.
+- **Integrasi Seed & Deployment Terbaru + Akses Langsung Invoice**:
+  - Data ekspor terbaru terintegrasi ke `database/init/sync_data.sql` & `sync_data.json` (161 berkas upload bawaan & sinkronisasi sequence di `01_init_schema.sql`), serta halaman `/invoices` mendukung akses langsung.
+
+### 🔄 Pembaruan v4.6 (10 Desember 2026)
 - **Preferensi Notifikasi Fungsional (`/profile/notification`)**: toggle *Penugasan & Perubahan Tugas*, *Pengingat Batas Waktu*, *Pengumuman Resmi Manajemen*, dan *Peringatan Keamanan & Sesi* kini tersimpan per pengguna (`user_notification_preferences`) dan benar-benar diberlakukan oleh `NotificationService`, popup pengumuman, serta `DeadlineReminderService` (pengingat 24 jam sebelum tenggat). Notifikasi keamanan dikirim saat login berhasil/gagal.
 - **Perbandingan Jumlah Data Sebelum Sinkronisasi (`/configuration` → Sinkronisasi)**: sebelum *Push* / *Pull*, aplikasi membandingkan total data server lokal (child) vs host induk (12 entitas) dan memperingatkan bila tujuan sinkronisasi memiliki data lebih banyak sehingga berisiko tertimpa (`POST /api/sync/compare`).
 - **Durasi Tugas Sesuai Jam Kerja**: pengaturan *"Sesuaikan dengan waktu kerja"* di `/configuration`; durasi tugas ditempatkan dalam jam kerja pengguna (default 08:00–17:00), bila tidak dicentang dimulai dari waktu saat ini. Jadwal & acak jam presensi dapat diubah di `/attendance`.

@@ -2,11 +2,11 @@
 # WORK TRACKER PRO (TRACKERKERJA MODERN)
 
 > **Dokumen Spesifikasi Teknis: Arsitektur Pengambilan Data, Controller, API Endpoint, Layanan Backend, Desain Basis Data Relasional, dan Otomasi Deployment**  
-> **Versi Sistem:** v4.6 Functional Notification Preferences, Pre-Sync Record Count Comparison, Working-Hours Aligned Task Duration, Excel Import Reconciliation, Enterprise Payment Module & 500MB Multi-Instance Sync Edition  
+> **Versi Sistem:** v4.7 Cross-Company Project Client Sharing, Auto-Split 100MB Sync Export, Server-Side CLI Import, Master Invoice Items, Task Tracker v2/ARMS Export & Notifications Fix Edition  
 > **Target Framework:** Next.js 16 (React 19, TypeScript), .NET 8.0 (C# 12 Web API), Entity Framework Core 8  
 > **Mesin Basis Data:** PostgreSQL 16 & SQLite 3 (Write-Ahead Logging / WAL Mode)  
 > **Status Dokumen:** Approved & Published  
-> **Tanggal Rilis:** 10 Desember 2026  
+> **Tanggal Rilis:** 14 Desember 2026  
 
 ---
 
@@ -2697,3 +2697,41 @@ Dokumen TSD ini menjadi acuan teknis definitif bagi arsitektur sistem, pengemban
 - Endpoint duplikasi tugas: `GET /api/tasks/duplicates`, `POST /api/tasks/duplicates/cleanup`; UI menambahkan tombol *Cek Duplikasi*.
 - Kanban memakai token warna tema (`card-surface-area`, `card-border`, `text-primary`) menggantikan kelas tidak valid.
 - **Pengujian**: 374 unit test backend lulus; `tsc --noEmit` frontend tanpa error.
+
+---
+
+## Lampiran B: Pembaruan Teknis v4.7 (14 Desember 2026)
+
+### B.1 Kolaborasi & Sharing Proyek Lintas Perusahaan (`ProjectsController`)
+- **DTO Baru (`ProjectDtos.cs`)**:
+  - `ShareTargetUserDto(Id, FullName, Email, JobTitle, IsApproved, IsActive, CanLogin)`
+  - `ShareTargetCompanyDto(Id, Name, Code, ContactEmail, RelationshipRole, Users)`
+  - `ProjectShareRequest` diperluas dengan parameter opsional `List<string>? TargetUserIds = null`.
+- **Endpoint Baru & Diperbarui**:
+  - `GET /api/projects/share-targets?excludeCompanyId={id}` (`[Authorize]`): mengambil seluruh perusahaan terdaftar (`_context.Companies.IgnoreQueryFilters()`) beserta daftar user per perusahaan dengan flag `CanLogin = IsApproved && IsActive && !string.IsNullOrEmpty(PasswordHash)`.
+  - `PUT /api/projects/{id}/share`: menghapus blokir chicken-and-egg `isClientOrConnected` sehingga Admin/PM pemilik proyek dapat membagikan proyek ke perusahaan client terdaftar mana pun; mendukung notifikasi langsung ke `TargetUserIds` (atau seluruh user aktif perusahaan client); menambahkan sinkronisasi sequence PostgreSQL (`SyncProjectSharedCompaniesSequenceAsync`) pada `project_shared_companies` dengan auto-retry saat `DbUpdateException`.
+  - `GET /api/projects`, `GET /api/projects/summary`, `GET /api/projects/{id}`, dan `GET /api/projects/{id}/tasks`: menyeragamkan resolusi `CompanyId` via `ResolveCurrentUserCompanyIdAsync()` serta menggunakan `.IgnoreQueryFilters()` dengan validasi eksplisit `CompanyRelationshipHelper.IsProjectSharedWithCompany(project, userCompanyId.Value)` agar user perusahaan client yang login dapat membaca detail proyek & seluruh tugas terkait secara konsisten (`403 Forbidden` untuk perusahaan non-shared).
+- **Frontend**: `projects/[id]/page.tsx` dan `projects/page.tsx` menggunakan `/projects/share-targets`, memperbaiki pengecekan `isOwnerCompany` agar user client tetap *read-only* ketika `project.isSharedToCurrentUser == true`, serta menampilkan daftar user client yang dapat login dengan checkbox pemilihan target notifikasi.
+
+### B.2 Perbaikan Pusat Notifikasi & Riwayat Aktivitas (`NotificationsController`, `NotificationService`)
+- Menghapus `EnsureSamplingNotificationsAsync` pada `GET /api/notifications` dan `GET /api/notifications/unread-count` yang sebelumnya memunculkan ulang 2 notifikasi *unread* setiap kali daftar kosong.
+- Menambahkan `IsCurrentUserAdmin()` & `ResolveCompanyIdAsync(userId)` untuk menyelesaikan `CompanyId` valid (tanpa fallback hardcoded ID `1`), serta `.IgnoreQueryFilters()` terkontrol pada `GetNotifications`, `GetUnreadCount`, `MarkAsRead`, `MarkAllAsRead`, dan `DeleteNotification`.
+- Menambahkan `SyncSequenceAsync()` (`setval` pada `user_notifications`) dengan auto-retry di `NotificationService.SendNotificationAsync` dan `BroadcastCompanyAsync`.
+- Frontend `notifications/page.tsx`: pembaruan cache optimistik (`setQueryData`) + `invalidateQueries`, `onError` toast, dan perbaikan prop modal `<Dialog isOpen={isBroadcastModalOpen} ...>`.
+
+### B.3 Auto-Split Download Paket Sinkronisasi > 200 MB (`SyncExportSplitStore`, `SyncController`)
+- `SyncExportSplitStore.cs`: menyimpan paket ekspor sementara dengan ambang `SplitThresholdBytes = 200 MB` dan ukuran partisi `PartSizeBytes = 100 MB`.
+- Endpoint: `POST /api/sync/export/prepare` (mengembalikan metadata single-file atau daftar `parts[]` dengan `token`) dan `GET /api/sync/export/part/{token}/{partNumber}` (streaming byte range tiap part 100 MB).
+- `POST /api/sync/compare` (`SyncPingResponse` / `SyncCompareResult`): menambahkan baris hitungan `InvoiceItems`, `InvoicePayments`, dan `MasterInvoiceItems`.
+
+### B.4 Server-Side CLI Import Runner (`CliImportRunner.cs`, `Program.cs`)
+- Menambahkan mode eksekusi CLI `dotnet run -- --import-cli --file <path.zip|.sql> [--clean]` (serta wrapper `import-cli.ps1` & `import-cli.sh`) yang menjalankan pipeline impor `ISyncService` secara langsung di server tanpa HTTP timeout.
+
+### B.5 Penyelarasan Ekspor Excel, Progress Bar Impor Excel & Master Data
+- `ClosedXmlExportService.cs`: `BuildStandardWorkbook` disesuaikan ke struktur multi-sheet 26 kolom `Task Tracker v2.xlsx`; `BuildArmsWorkbook` disesuaikan dengan template resmi `task_tracker_company_export`; frontend `export-excel-dialog.tsx` memperbaiki regex parsing `Content-Disposition` UTF-8.
+- `import-excel-dialog.tsx`: menambahkan progress bar *real-time* untuk tahap upload/analisis dan eksekusi penyimpanan.
+- **Master Data Rincian Item Invoice**: penambahan `MasterInvoiceItemsManager` pada `/configuration` & `/invoices/items` dengan dukungan lintas perusahaan untuk Administrator.
+- **Master Data Hari Libur**: perbaikan submit modal, filter lintas perusahaan, sinkronisasi sequence PostgreSQL `holidays`, dan refresh grid otomatis.
+- **Developer Tools**: JSON & SQL Beautifier dapat menyimpan hasil format sebagai `WorkNote` dengan sinkronisasi sequence PostgreSQL `work_notes`.
+- **Integrasi Seed & Deployment**: `database/init/sync_data.sql`, `database/init/sync_data.json`, `01_init_schema.sql` (sinkronisasi sequence), dan 161 berkas upload bawaan.
+- **Pengujian Tambahan**: `NotificationsAdminFixTests` (5/5 lulus dengan `NotificationPreferenceTests`), `ProjectClientSharingTests` (1/1 lulus), `MasterHolidaysTests`, `TaskExcelImportServiceTests`; `tsc --noEmit` frontend **0 error**.

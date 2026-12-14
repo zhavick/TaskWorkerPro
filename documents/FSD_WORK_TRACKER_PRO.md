@@ -5,14 +5,14 @@
 
 ### INFORMASI DOKUMEN
 - **Nama Aplikasi**: Work Tracker Pro (TrackerKerja Modern)
-- **Versi Dokumen**: 4.6 (Functional Notification Preferences, Pre-Sync Record Count Comparison, Working-Hours Aligned Task Duration, Excel Import Reconciliation, Enterprise Payment Module & 500MB Multi-Instance Sync Edition)
+- **Versi Dokumen**: 4.7 (Cross-Company Project Client Sharing, Auto-Split 100MB Sync Export, Server-Side CLI Import, Master Invoice Items, Task Tracker v2/ARMS Export & Notifications Fix Edition)
 - **Status**: Disetujui & Terimplementasi Penuh (Production-Ready)
 - **Target Platform**: Web Application (Next.js 16 TurboPack Frontend / ASP.NET Core 8.0 Web API / Docker Multi-Container)
 - **Basis Data**: Entity Framework Core 8.0 dengan PostgreSQL 16 & SQLite Database Engine
-- **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS 21-kolom, Template Standar 9-kolom, & Timesheet Personal)
-- **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (120+ Endpoints)
+- **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS Resmi, Template Standar 26-Kolom Multi-Sheet `Task Tracker v2.xlsx`, & Timesheet Personal)
+- **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (125+ Endpoints)
 - **Repositori Source Code**: [https://github.com/zhavick/TaskWorkerPro.git](https://github.com/zhavick/TaskWorkerPro.git) (Branch `modern`)
-- **Tanggal Rilis & Pembaruan**: 10 Desember 2026
+- **Tanggal Rilis & Pembaruan**: 14 Desember 2026
 
 ---
 
@@ -1228,3 +1228,39 @@ dotnet run --urls=http://localhost:5000
 - **Reward Store**: Administrator dapat menghapus katalog hadiah.
 - **Ekspor Excel** pada halaman Tugas, Timesheet, dan Laporan diperbaiki.
 - Tab *Jejak Audit* dihapus dari halaman Konfigurasi (Audit Trail tetap tersedia pada menu `/audit-trail`).
+
+---
+
+## Lampiran B: Pembaruan Fungsional v4.7
+
+> Tanggal pembaruan: 14 Desember 2026. Lampiran ini merangkum perubahan fungsional sejak rilis v4.6.
+
+### B.1 Kolaborasi & Sharing Proyek dengan Perusahaan Client (`/projects/[id]` & `/projects`)
+- **Daftar Perusahaan Client & User Login**: Kartu *Kolaborasi & Sharing Client* pada halaman detail proyek (serta dropdown Perusahaan Client pada modal tambah/edit proyek) kini memuat **seluruh perusahaan terdaftar** beserta daftar user pada perusahaan tersebut dan status kesiapan loginnya (`Dapat Login` vs `Belum Disetujui` / `Nonaktif`).
+- **Sharing & Target Notifikasi User Client**: Administrator atau Project Manager perusahaan pemilik proyek dapat langsung membagikan proyek ke perusahaan client terdaftar mana pun, memilih user client yang dituju untuk menerima notifikasi langsung, dan menyimpan pengaturan sharing tanpa terhalang syarat relasi awal.
+- **Visibilitas Proyek bagi User Client yang Login**: User perusahaan client yang telah login otomatis melihat proyek yang dibagikan pada halaman `/projects` dan dapat membuka informasi lengkap proyek beserta daftar & progres tugas di `/projects/[id]` dalam mode baca (*read-only*). Pengguna dari perusahaan lain yang tidak dibagikan tetap menerima penolakan akses (`403 Forbidden`).
+
+### B.2 Perbaikan Pusat Notifikasi & Riwayat Aktivitas (`/notifications`)
+- **Penghapusan & Status Dibaca Akurat**: Menghapus mekanisme *auto-re-seeding* notifikasi contoh yang sebelumnya membuat notifikasi yang sudah dihapus atau dibaca muncul kembali sebagai *belum dibaca*.
+- **Broadcast & Penghapusan Administrator**: Administrator dapat mengirim notifikasi broadcast (resolusi `CompanyId` otomatis tanpa fallback hardcoded ID `1`), menandai dibaca, dan menghapus notifikasi lintas perusahaan dengan pembaruan tampilan secara instan dan umpan balik error yang jelas.
+
+### B.3 Auto-Split Download Paket Sinkronisasi > 200 MB
+- Ketika paket ekspor sinkronisasi offline (`.ZIP` atau `.SQL`) berukuran **melebihi 200 MB**, sistem secara otomatis memecah file unduhan menjadi beberapa bagian (*part*) berukuran masing-masing **100 MB** (`part01`, `part02`, dst.) dan menampilkan daftar tombol unduh per bagian pada halaman Konfigurasi.
+
+### B.4 Server-Side CLI Import Runner (`.ZIP` / `.SQL`)
+- Administrator server dapat melakukan impor paket `.zip` atau `.sql` secara langsung melalui terminal server menggunakan perintah `--import-cli` atau skrip pendamping `import-cli.ps1` (Windows) dan `import-cli.sh` (Linux/macOS/Docker) tanpa batasan timeout HTTP browser.
+
+### B.5 Perbandingan Pre-Sync Modul Invoice & Master Item Invoice
+- Dialog perbandingan jumlah data Host vs Child sebelum sinkronisasi (`POST /api/sync/compare`) kini wajib menampilkan baris hitungan untuk **Invoice**, **Item Invoice**, **Pembayaran Invoice**, dan **Master Item Invoice**.
+- Modul **Master Data Rincian Item Invoice** tersedia di halaman Konfigurasi (`/configuration`) dan `/invoices/items` agar rincian item penagihan mudah dikelola lintas proyek.
+- Halaman `/invoices` mendukung akses URL langsung untuk kemudahan peninjauan data tagihan.
+
+### B.6 Progress Bar Impor Excel & Penyelarasan Format Ekspor Excel
+- **Progress Bar Impor Excel**: Modal *Impor Tugas dari Excel* menampilkan bilah progres langsung (*real-time*) saat fase unggah/analisis file maupun fase penyimpanan (*commit*) batch tugas.
+- **Format Standar (`Task Tracker v2.xlsx`)**: Output ekspor Excel standar disesuaikan penuh ke struktur multi-sheet 26 kolom beserta perbaikan parsing nama berkas `Content-Disposition` UTF-8.
+- **Format ARMS**: Output ekspor Excel format ARMS diselaraskan dengan struktur resmi `task_tracker_company_export`.
+
+### B.7 Penyempurnaan Developer Tools & Master Data Hari Libur
+- **JSON & SQL Beautifier → Catatan Kerja**: Hasil pemformatan pada Developer Tools dapat langsung disimpan ke modul **Catatan (`WorkNote`)**.
+- **Master Data Hari Libur**: Perbaikan submit modal penambahan hari libur, filter lintas perusahaan, sinkronisasi sequence PostgreSQL, dan pembaruan grid otomatis setelah penyimpanan.
+- **Integrasi Data Seed & Deployment Terbaru**: Paket ekspor terbaru telah terintegrasi ke `database/init/sync_data.sql` & `sync_data.json` berikut 161 berkas upload bawaan dan sinkronisasi sequence di `01_init_schema.sql`.

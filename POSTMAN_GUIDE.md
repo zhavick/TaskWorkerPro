@@ -1,4 +1,4 @@
-# Panduan Pengujian API dengan Postman (TaskWorker Pro v2.0)
+# Panduan Pengujian API dengan Postman (TaskWorker Pro v4.7)
 
 Dokumen ini memuat petunjuk resmi penggunaan **Postman Collection** dan **Postman Environment** untuk pengujian otomatis (automated testing) seluruh endpoint sistem **TaskWorker Pro (TrackerKerja Modern)**.
 
@@ -151,3 +151,18 @@ Jika telah menginstal `newman`:
 npm install -g newman
 newman run TrackerKerja_Postman_Collection.json -e TrackerKerja_Postman_Environment.json --delay-request 100
 ```
+
+---
+
+## 7. Endpoint Tambahan v4.6 – v4.7 untuk Pengujian Manual / Postman
+
+| Method | Endpoint | Deskripsi |
+| :--- | :--- | :--- |
+| `GET` | `/api/projects/share-targets?excludeCompanyId={id}` | Mengambil seluruh perusahaan client terdaftar beserta daftar user & status `canLogin`. |
+| `PUT` | `/api/projects/{id}/share` | Membagikan proyek ke perusahaan client terpilih (`clientCompanyId`, `isSharedWithClient`, `sharedCompanyIds`, `targetUserIds`). |
+| `GET` | `/api/profile/notification-preferences` | Mengambil preferensi notifikasi per pengguna (4 kategori). |
+| `PUT` | `/api/profile/notification-preferences` | Memperbarui toggle preferensi notifikasi pengguna. |
+| `POST` | `/api/sync/compare` | Membandingkan jumlah data Host vs Child (termasuk Invoice, Item Invoice, Pembayaran Invoice, & Master Item Invoice). |
+| `POST` | `/api/sync/export/prepare` | Menyiapkan ekspor `.ZIP`/`.SQL`; otomatis memecah ke part 100 MB bila > 200 MB. |
+| `GET` | `/api/sync/export/part/{token}/{partNumber}` | Mengunduh bagian (part) paket ekspor sinkronisasi. |
+| `GET` | `/api/tasks/duplicates` | Mendeteksi daftar tugas terduplikasi. |

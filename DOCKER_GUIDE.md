@@ -215,3 +215,20 @@ proxy_set_header Connection "upgrade";
 
 ### 7.3 Sinkronisasi Antar Instance
 Endpoint `/api/sync/*` yang bisa diakses tanpa login hanya menerima `SYNC_API_KEY` dari `.env` atau kunci di tabel `SystemSettings`. Kunci lama yang pernah ter-commit (`TK-SYNC-...` dan `TRACKERKERJA_SYNC_SECRET_DEFAULT_2026`) selalu ditolak. Kosongkan `SYNC_API_KEY` untuk menonaktifkan akses sync via API key.
+
+
+### 7.4 Impor Paket Sinkronisasi via CLI Server & Auto-Split Download (> 200 MB)
+- **Impor Paket via Terminal Server / Docker (Tanpa Timeout HTTP)**:
+  - Linux / macOS / Docker Host:
+    ```bash
+    ./import-cli.sh /path/to/trackerkerja_sync_package.zip --docker trackerkerja_backend
+    ```
+  - Windows PowerShell:
+    ```powershell
+    .\import-cli.ps1 -File "C:\path\to\trackerkerja_sync_package.zip"
+    ```
+  - Opsi `--clean` dapat ditambahkan bila ingin mengosongkan data operasional terlebih dahulu sebelum impor.
+- **Auto-Split Download Paket Ekspor > 200 MB**:
+  - Jika hasil ekspor `.ZIP` atau `.SQL` dari menu Konfigurasi melebihi **200 MB**, backend otomatis memecahnya menjadi partisi **100 MB** (`POST /api/sync/export/prepare` & `GET /api/sync/export/part/{token}/{partNumber}`) agar aman melewati reverse proxy dan batas browser.
+- **Catatan Deploy Docker & Seed Terbaru**:
+  - PostgreSQL menjalankan skrip di `./database/init` (`01_init_schema.sql`, `sync_data.sql`, dst.) secara otomatis saat volume `pgdata` masih kosong (deploy baru). Jika Anda men-deploy pada server yang sudah memiliki volume `pgdata` lama, jalankan `./import-cli.sh trackerkerja_sync_package_1796995184847.zip --docker trackerkerja_backend` (atau rekreasi volume `pgdata` pada deploy fresh) agar database dan volume `backend_uploads` ikut diperbarui.
