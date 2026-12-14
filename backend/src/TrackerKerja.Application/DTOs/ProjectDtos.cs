@@ -8,10 +8,30 @@ public record SharedCompanyInfoDto(
     string CompanyCode
 );
 
+public record ShareTargetUserDto(
+    string Id,
+    string FullName,
+    string Email,
+    string JobTitle,
+    bool IsApproved,
+    bool IsActive,
+    bool CanLogin
+);
+
+public record ShareTargetCompanyDto(
+    int Id,
+    string Name,
+    string Code,
+    string? ContactEmail,
+    string RelationshipRole,
+    List<ShareTargetUserDto> Users
+);
+
 public record ProjectShareRequest(
     List<int> SharedCompanyIds,
     int? ClientCompanyId = null,
-    bool IsSharedWithClient = true
+    bool IsSharedWithClient = true,
+    List<string>? TargetUserIds = null
 );
 
 public record ProjectListDto(

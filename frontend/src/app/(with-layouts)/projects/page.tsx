@@ -94,6 +94,19 @@ export default function ProjectsPage() {
     },
   });
 
+  // 2b. Share Target Companies Query (all registered companies for client sharing)
+  const { data: shareTargetCompanies = [] } = useQuery<any[]>({
+    queryKey: ["projectShareTargets", "all"],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get("/projects/share-targets");
+        return Array.isArray(res.data?.data) ? res.data.data : [];
+      } catch {
+        return [];
+      }
+    },
+  });
+
   // 3. Members Query
   const { data: members = [] } = useQuery<any[]>({
     queryKey: ["membersList"],
@@ -162,6 +175,9 @@ export default function ProjectsPage() {
 
   const safeProjects = Array.isArray(projects) ? projects : [];
   const safeCompanies = Array.isArray(companies) ? companies : [];
+  const safeShareTargetCompanies = Array.isArray(shareTargetCompanies) && shareTargetCompanies.length > 0
+    ? shareTargetCompanies
+    : safeCompanies;
   const safeMembers = Array.isArray(members) ? members : [];
 
   // Group projects by Company
@@ -754,8 +770,9 @@ export default function ProjectsPage() {
                   const val = e.target.value;
                   setClientCompanyId(val);
                   if (val) {
-                    const comp = safeCompanies.find((c: any) => String(c.id) === val);
+                    const comp = safeShareTargetCompanies.find((c: any) => String(c.id) === val);
                     if (comp && !clientName.trim()) setClientName(comp.name);
+                    setIsSharedWithClient(true);
                   } else {
                     setIsSharedWithClient(false);
                   }
@@ -763,7 +780,7 @@ export default function ProjectsPage() {
                 className="w-full rounded-xl border border-gray-200 bg-white p-2 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               >
                 <option value="">-- Tidak terhubung ke perusahaan client --</option>
-                {safeCompanies
+                {safeShareTargetCompanies
                   .filter((c: any) => String(c.id) !== String(selectedCompanyId || user?.companyId || ""))
                   .map((c: any) => (
                     <option key={c.id} value={String(c.id)}>
@@ -1028,8 +1045,9 @@ export default function ProjectsPage() {
                   const val = e.target.value;
                   setEditClientCompanyId(val);
                   if (val) {
-                    const comp = safeCompanies.find((c: any) => String(c.id) === val);
+                    const comp = safeShareTargetCompanies.find((c: any) => String(c.id) === val);
                     if (comp && !editClientName.trim()) setEditClientName(comp.name);
+                    setEditIsSharedWithClient(true);
                   } else {
                     setEditIsSharedWithClient(false);
                   }
@@ -1037,7 +1055,7 @@ export default function ProjectsPage() {
                 className="w-full rounded-xl border border-gray-200 bg-white p-2 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               >
                 <option value="">-- Tidak terhubung ke perusahaan client --</option>
-                {safeCompanies
+                {safeShareTargetCompanies
                   .filter((c: any) => String(c.id) !== String(editCompanyId || editingProject?.companyId || ""))
                   .map((c: any) => (
                     <option key={c.id} value={String(c.id)}>

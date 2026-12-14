@@ -29,6 +29,88 @@ public class ProjectsController : ControllerBase
         _notificationService = notificationService;
     }
 
+    private async Task<int?> ResolveCurrentUserCompanyIdAsync()
+    {
+        if (_tenantService.CompanyId.HasValue) return _tenantService.CompanyId.Value;
+        if (!string.IsNullOrEmpty(_tenantService.UserId))
+        {
+            var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _tenantService.UserId);
+            return user?.CompanyId;
+        }
+        return null;
+    }
+
+    [HttpGet("share-targets")]
+    public async Task<IActionResult> GetShareTargets([FromQuery] int? excludeCompanyId = null)
+    {
+        var userCompanyId = await ResolveCurrentUserCompanyIdAsync();
+        CompanyRelationshipSummary? rel = userCompanyId.HasValue
+            ? await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, userCompanyId.Value)
+            : null;
+
+        var companiesQuery = _context.Companies
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .AsQueryable();
+
+        if (excludeCompanyId.HasValue && excludeCompanyId.Value > 0)
+        {
+            companiesQuery = companiesQuery.Where(c => c.Id != excludeCompanyId.Value);
+        }
+
+        var companies = await companiesQuery
+            .OrderBy(c => c.Name)
+            .ToListAsync();
+
+        var companyIds = companies.Select(c => c.Id).ToList();
+        var usersByCompany = await _context.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(u => u.CompanyId.HasValue && companyIds.Contains(u.CompanyId.Value))
+            .OrderByDescending(u => u.IsApproved && u.IsActive)
+            .ThenBy(u => u.FullName)
+            .Select(u => new
+            {
+                u.Id,
+                CompanyId = u.CompanyId!.Value,
+                u.FullName,
+                Email = u.Email ?? u.UserName ?? string.Empty,
+                u.JobTitle,
+                u.IsApproved,
+                u.IsActive,
+                HasPassword = !string.IsNullOrEmpty(u.PasswordHash)
+            })
+            .ToListAsync();
+
+        var groupedUsers = usersByCompany
+            .GroupBy(u => u.CompanyId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(u => new ShareTargetUserDto(
+                    u.Id,
+                    u.FullName,
+                    u.Email,
+                    u.JobTitle,
+                    u.IsApproved,
+                    u.IsActive,
+                    u.IsApproved && u.IsActive && u.HasPassword
+                )).ToList()
+            );
+
+        var result = companies.Select(c => new ShareTargetCompanyDto(
+            c.Id,
+            c.Name,
+            c.Code,
+            c.ContactEmail,
+            userCompanyId.HasValue
+                ? (c.Id == userCompanyId.Value ? "Own" : CompanyRelationshipHelper.GetRelationshipLabel(userCompanyId, c.Id, rel))
+                : "Lintas Perusahaan",
+            groupedUsers.TryGetValue(c.Id, out var users) ? users : new List<ShareTargetUserDto>()
+        )).ToList();
+
+        return Ok(new { success = true, data = result });
+    }
+
     [HttpGet("unassigned-tasks-summary")]
     public async Task<IActionResult> GetUnassignedTasksSummary()
     {
@@ -61,6 +143,7 @@ public class ProjectsController : ControllerBase
         [FromQuery] string? search = null)
     {
         var query = _context.Projects
+            .IgnoreQueryFilters()
             .Include(p => p.Company)
             .Include(p => p.ClientCompany)
             .Include(p => p.SharedCompanies)
@@ -70,12 +153,7 @@ public class ProjectsController : ControllerBase
             .AsNoTracking()
             .AsQueryable();
 
-        var userCompanyId = _tenantService.CompanyId;
-        if (!_tenantService.IsSuperAdmin && !userCompanyId.HasValue && !string.IsNullOrEmpty(_tenantService.UserId))
-        {
-            var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _tenantService.UserId);
-            userCompanyId = user?.CompanyId;
-        }
+        var userCompanyId = await ResolveCurrentUserCompanyIdAsync();
 
         if (_tenantService.IsSuperAdmin)
         {
@@ -176,9 +254,12 @@ public class ProjectsController : ControllerBase
     public async Task<IActionResult> GetSummary([FromQuery] int? companyId = null)
     {
         var query = _context.Projects
+            .IgnoreQueryFilters()
             .Include(p => p.Tasks)
             .AsNoTracking()
             .AsQueryable();
+
+        var userCompanyId = await ResolveCurrentUserCompanyIdAsync();
 
         if (_tenantService.IsSuperAdmin)
         {
@@ -191,9 +272,9 @@ public class ProjectsController : ControllerBase
                     p.SharedCompanies.Any(sc => sc.CompanyId == filterCompId));
             }
         }
-        else if (_tenantService.CompanyId.HasValue)
+        else if (userCompanyId.HasValue)
         {
-            var myCompId = _tenantService.CompanyId.Value;
+            var myCompId = userCompanyId.Value;
             query = query.Where(p =>
                 p.CompanyId == myCompId ||
                 (p.IsSharedWithClient && p.ClientCompanyId == myCompId) ||
@@ -242,6 +323,7 @@ public class ProjectsController : ControllerBase
     public async Task<IActionResult> GetProjectTasks(int id)
     {
         var project = await _context.Projects
+            .IgnoreQueryFilters()
             .Include(p => p.SharedCompanies)
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == id);
@@ -251,13 +333,15 @@ public class ProjectsController : ControllerBase
             return NotFound(new { success = false, message = "Proyek tidak ditemukan." });
         }
 
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && project.CompanyId.HasValue &&
-            !CompanyRelationshipHelper.IsProjectSharedWithCompany(project, _tenantService.CompanyId.Value))
+        var userCompanyId = await ResolveCurrentUserCompanyIdAsync();
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && project.CompanyId.HasValue &&
+            !CompanyRelationshipHelper.IsProjectSharedWithCompany(project, userCompanyId.Value))
         {
             return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses proyek perusahaan lain." });
         }
 
         var tasks = await _context.Tasks
+            .IgnoreQueryFilters()
             .Include(t => t.AssignedToUser)
                 .ThenInclude(u => u.Company)
             .Include(t => t.Category)
@@ -296,6 +380,7 @@ public class ProjectsController : ControllerBase
     public async Task<IActionResult> GetProjectById(int id)
     {
         var project = await _context.Projects
+            .IgnoreQueryFilters()
             .Include(p => p.Company)
             .Include(p => p.ClientCompany)
             .Include(p => p.SharedCompanies)
@@ -314,8 +399,9 @@ public class ProjectsController : ControllerBase
             return NotFound(new { success = false, message = "Proyek tidak ditemukan." });
         }
 
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && project.CompanyId.HasValue &&
-            !CompanyRelationshipHelper.IsProjectSharedWithCompany(project, _tenantService.CompanyId.Value))
+        var userCompanyId = await ResolveCurrentUserCompanyIdAsync();
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && project.CompanyId.HasValue &&
+            !CompanyRelationshipHelper.IsProjectSharedWithCompany(project, userCompanyId.Value))
         {
             return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses proyek perusahaan lain." });
         }
@@ -372,9 +458,9 @@ public class ProjectsController : ControllerBase
             sharedList.Insert(0, new SharedCompanyInfoDto(project.ClientCompanyId.Value, project.ClientCompany.Name, project.ClientCompany.Code));
         }
         var sharedIds = sharedList.Select(s => s.CompanyId).Distinct().ToList();
-        bool isSharedToCurrentUser = _tenantService.CompanyId.HasValue &&
-                                     project.CompanyId != _tenantService.CompanyId.Value &&
-                                     CompanyRelationshipHelper.IsProjectSharedWithCompany(project, _tenantService.CompanyId.Value);
+        bool isSharedToCurrentUser = userCompanyId.HasValue &&
+                                     project.CompanyId != userCompanyId.Value &&
+                                     CompanyRelationshipHelper.IsProjectSharedWithCompany(project, userCompanyId.Value);
 
         var dto = new ProjectDetailDto(
             project.Id,
@@ -588,13 +674,15 @@ public class ProjectsController : ControllerBase
         if (project == null) return NotFound(new { success = false, message = "Proyek tidak ditemukan." });
 
         var isPm = await IsUserProjectManagerAsync(currentUserId);
-        var isAuthorized = _tenantService.IsSuperAdmin || _tenantService.IsAdmin || isPm || (currentUserId != null && project.ProjectManagerId == currentUserId);
+        var isAdmin = await IsUserSystemAdminAsync(currentUserId);
+        var isAuthorized = _tenantService.IsSuperAdmin || isAdmin || isPm || (currentUserId != null && project.ProjectManagerId == currentUserId);
         if (!isAuthorized)
         {
             return StatusCode(403, new { success = false, message = "Hanya Project Manager yang berwenang mengubah data proyek." });
         }
 
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && project.CompanyId.HasValue && project.CompanyId != _tenantService.CompanyId)
+        var userCompanyId = await ResolveCurrentUserCompanyIdAsync();
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && project.CompanyId.HasValue && project.CompanyId != userCompanyId.Value)
         {
             return StatusCode(403, new { success = false, message = "Anda tidak berhak mengubah proyek perusahaan lain." });
         }
@@ -678,6 +766,7 @@ public class ProjectsController : ControllerBase
     {
         var currentUserId = _tenantService.UserId;
         var project = await _context.Projects
+            .IgnoreQueryFilters()
             .Include(p => p.SharedCompanies)
             .FirstOrDefaultAsync(p => p.Id == id);
         if (project == null)
@@ -686,13 +775,15 @@ public class ProjectsController : ControllerBase
         }
 
         var isPm = await IsUserProjectManagerAsync(currentUserId);
-        var isAuthorized = _tenantService.IsSuperAdmin || _tenantService.IsAdmin || isPm || (currentUserId != null && project.ProjectManagerId == currentUserId);
+        var isAdmin = await IsUserSystemAdminAsync(currentUserId);
+        var isAuthorized = _tenantService.IsSuperAdmin || isAdmin || isPm || (currentUserId != null && project.ProjectManagerId == currentUserId);
         if (!isAuthorized)
         {
             return StatusCode(403, new { success = false, message = "Hanya Administrator atau Project Manager perusahaan pemilik proyek yang berwenang mengatur sharing proyek." });
         }
 
-        if (!_tenantService.IsSuperAdmin && _tenantService.CompanyId.HasValue && project.CompanyId.HasValue && project.CompanyId != _tenantService.CompanyId)
+        var userCompanyId = await ResolveCurrentUserCompanyIdAsync();
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && project.CompanyId.HasValue && project.CompanyId != userCompanyId.Value)
         {
             return StatusCode(403, new { success = false, message = "Hanya perusahaan pemilik proyek yang dapat membagikan proyek ini ke perusahaan client." });
         }
@@ -713,10 +804,11 @@ public class ProjectsController : ControllerBase
             }
         }
 
-        // Validasi perusahaan target yang akan di-share
+        // Validasi perusahaan target yang akan di-share (cukup pastikan terdaftar di tabel Companies)
         if (candidateIds.Count > 0)
         {
             var validIds = await _context.Companies
+                .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(c => candidateIds.Contains(c.Id))
                 .Select(c => c.Id)
@@ -727,26 +819,14 @@ public class ProjectsController : ControllerBase
             {
                 return BadRequest(new { success = false, message = "Sebagian perusahaan tujuan sharing tidak ditemukan." });
             }
-
-            if (!_tenantService.IsSuperAdmin && project.CompanyId.HasValue)
-            {
-                var rel = await CompanyRelationshipHelper.GetRelatedCompaniesAsync(_context, project.CompanyId.Value);
-                foreach (var targetId in candidateIds)
-                {
-                    bool isClientOrConnected = rel.ClientCompanyIds.Contains(targetId) ||
-                                               rel.CreatorCompanyIds.Contains(targetId) ||
-                                               rel.SharedProjectCompanyIds.Contains(targetId);
-                    if (!isClientOrConnected)
-                    {
-                        return BadRequest(new { success = false, message = "Proyek hanya dapat di-share dengan perusahaan client atau mitra yang terhubung." });
-                    }
-                }
-            }
         }
 
         if (request.ClientCompanyId.HasValue)
         {
-            var clientComp = await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.ClientCompanyId.Value);
+            var clientComp = await _context.Companies
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == request.ClientCompanyId.Value);
             if (clientComp == null)
             {
                 return BadRequest(new { success = false, message = "Perusahaan client tidak ditemukan." });
@@ -765,12 +845,13 @@ public class ProjectsController : ControllerBase
         project.IsSharedWithClient = request.IsSharedWithClient || candidateIds.Count > 0;
         await _context.SaveChangesAsync();
 
-        await SyncProjectSharedCompaniesAsync(
+        var notifiedCount = await SyncProjectSharedCompaniesAsync(
             project,
             project.ClientCompanyId,
             project.IsSharedWithClient,
             candidateIds.ToList(),
-            currentUserId);
+            currentUserId,
+            request.TargetUserIds);
 
         var updatedShared = await _context.ProjectSharedCompanies
             .Include(sc => sc.Company)
@@ -783,29 +864,49 @@ public class ProjectsController : ControllerBase
             .Select(sc => new SharedCompanyInfoDto(sc.CompanyId, sc.Company!.Name, sc.Company!.Code))
             .ToList();
 
+        var msg = sharedCompanies.Count > 0
+            ? (notifiedCount > 0
+                ? $"Proyek berhasil dibagikan kepada {sharedCompanies.Count} perusahaan ({notifiedCount} user client dapat login & telah diberi notifikasi)."
+                : $"Proyek berhasil dibagikan kepada {sharedCompanies.Count} perusahaan.")
+            : "Pengaturan berbagi proyek berhasil diperbarui (tidak dibagikan ke perusahaan luar).";
+
         return Ok(new
         {
             success = true,
-            message = sharedCompanies.Count > 0
-                ? $"Proyek berhasil dibagikan kepada {sharedCompanies.Count} perusahaan."
-                : "Pengaturan berbagi proyek berhasil diperbarui (tidak dibagikan ke perusahaan luar).",
+            message = msg,
             data = new
             {
                 id = project.Id,
                 clientCompanyId = project.ClientCompanyId,
                 isSharedWithClient = project.IsSharedWithClient,
                 sharedCompanyIds = sharedCompanies.Select(s => s.CompanyId).ToList(),
-                sharedCompanies
+                sharedCompanies,
+                notifiedUserCount = notifiedCount
             }
         });
     }
 
-    private async Task SyncProjectSharedCompaniesAsync(
+    private async Task SyncProjectSharedCompaniesSequenceAsync()
+    {
+        if (!_context.Database.IsNpgsql()) return;
+        try
+        {
+            await _context.Database.ExecuteSqlRawAsync(
+                "SELECT setval(pg_get_serial_sequence('project_shared_companies', 'id'), COALESCE((SELECT MAX(id) FROM project_shared_companies), 0) + 1, false);");
+        }
+        catch
+        {
+            // Ignore sequence sync errors on non-Postgres providers
+        }
+    }
+
+    private async Task<int> SyncProjectSharedCompaniesAsync(
         Project project,
         int? clientCompanyId,
         bool isSharedWithClient,
         List<int>? sharedCompanyIds,
-        string? currentUserId)
+        string? currentUserId,
+        List<string>? targetUserIds = null)
     {
         var desiredIds = new HashSet<int>();
         if (sharedCompanyIds != null)
@@ -847,15 +948,38 @@ public class ProjectsController : ControllerBase
             }
         }
 
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException) when (_context.Database.IsNpgsql())
+        {
+            await SyncProjectSharedCompaniesSequenceAsync();
+            await _context.SaveChangesAsync();
+        }
 
-        if (_notificationService != null && newlyAddedIds.Count > 0)
+        int notifiedCount = 0;
+        var hasExplicitTargets = targetUserIds != null && targetUserIds.Count > 0;
+        var companiesToNotify = hasExplicitTargets ? desiredIds.ToList() : newlyAddedIds;
+
+        if (_notificationService != null && companiesToNotify.Count > 0)
         {
             try
             {
-                var partnerUsers = await _context.Users
+                var partnerUsersQuery = _context.Users
+                    .IgnoreQueryFilters()
                     .AsNoTracking()
-                    .Where(u => u.CompanyId.HasValue && newlyAddedIds.Contains(u.CompanyId.Value) && u.IsApproved && u.IsActive)
+                    .Where(u => u.CompanyId.HasValue &&
+                                companiesToNotify.Contains(u.CompanyId.Value) &&
+                                u.IsApproved && u.IsActive);
+
+                if (hasExplicitTargets)
+                {
+                    var targetSet = targetUserIds!.Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet();
+                    partnerUsersQuery = partnerUsersQuery.Where(u => targetSet.Contains(u.Id));
+                }
+
+                var partnerUsers = await partnerUsersQuery
                     .Select(u => new { u.Id, CompanyId = u.CompanyId!.Value })
                     .ToListAsync();
 
@@ -870,6 +994,7 @@ public class ProjectsController : ControllerBase
                         actionUrl: $"/projects/{project.Id}",
                         createdByUserId: currentUserId
                     );
+                    notifiedCount++;
                 }
             }
             catch
@@ -877,6 +1002,8 @@ public class ProjectsController : ControllerBase
                 // Non-blocking notification
             }
         }
+
+        return notifiedCount;
     }
 
     [HttpDelete("{id}")]

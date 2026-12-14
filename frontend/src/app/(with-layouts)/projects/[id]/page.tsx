@@ -164,6 +164,7 @@ export default function ProjectStudioDetailPage() {
   const [activeTab, setActiveTab] = useState<"tasks" | "audit">("tasks");
   const [clientCompanyId, setClientCompanyId] = useState<string>("");
   const [isSharedWithClient, setIsSharedWithClient] = useState<boolean>(false);
+  const [selectedTargetUserIds, setSelectedTargetUserIds] = useState<string[]>([]);
 
   // Delete project confirmation modal
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -186,21 +187,46 @@ export default function ProjectStudioDetailPage() {
   });
 
   // Project Manager atau Administrator perusahaan PEMILIK proyek yang berwenang mengelola proyek
-  const isOwnerCompany = !project?.companyId || !user?.companyId || project.companyId === user.companyId || isSystemAdmin;
-  const canManage = isOwnerCompany && (isSystemAdmin || isProjectManager || (user?.id && project?.projectManagerId === user.id));
+  const isSuperAdmin = Boolean(
+    user?.roles?.includes("SuperAdmin") || user?.id === "usr-superadmin"
+  );
+  const isOwnerCompany =
+    !project?.isSharedToCurrentUser &&
+    (!project?.companyId || !user?.companyId || project.companyId === user.companyId || isSuperAdmin);
+  const canManage =
+    isOwnerCompany &&
+    (isSystemAdmin || isProjectManager || (user?.id && project?.projectManagerId === user.id));
   const isAdmin = canManage;
 
-  const { data: companies = [] } = useQuery<any[]>({
-    queryKey: ["companiesForProjectDetail"],
+  const { data: companies = [], isLoading: isLoadingCompanies } = useQuery<any[]>({
+    queryKey: ["projectShareTargets", project?.companyId ?? "all"],
     queryFn: async () => {
       try {
-        const res = await apiClient.get("/companies");
+        const qs = project?.companyId ? `?excludeCompanyId=${project.companyId}` : "";
+        const res = await apiClient.get(`/projects/share-targets${qs}`);
         return Array.isArray(res.data?.data) ? res.data.data : [];
       } catch {
         return [];
       }
     },
+    enabled: !!project,
   });
+
+  const selectedClientCompany = useMemo(() => {
+    if (!clientCompanyId) return null;
+    return companies.find((c: any) => String(c.id) === String(clientCompanyId)) || null;
+  }, [companies, clientCompanyId]);
+
+  useEffect(() => {
+    if (!selectedClientCompany) {
+      setSelectedTargetUserIds([]);
+      return;
+    }
+    const loginUsers = Array.isArray(selectedClientCompany.users)
+      ? selectedClientCompany.users.filter((u: any) => u.canLogin).map((u: any) => u.id)
+      : [];
+    setSelectedTargetUserIds(loginUsers);
+  }, [selectedClientCompany]);
 
   // 2b. Fetch Project Audit Logs Timeline
   const { data: projectAuditLogs = [], isLoading: loadingProjectAudit } = useQuery<any[]>({
@@ -286,6 +312,7 @@ export default function ProjectStudioDetailPage() {
         clientCompanyId: targetClientCompId,
         isSharedWithClient: Boolean(targetClientCompId && isSharedWithClient),
         sharedCompanyIds: targetClientCompId && isSharedWithClient ? [targetClientCompId] : [],
+        targetUserIds: targetClientCompId && isSharedWithClient ? selectedTargetUserIds : [],
       });
       return res.data;
     },
@@ -293,6 +320,7 @@ export default function ProjectStudioDetailPage() {
       toast.success(res?.message || "Pengaturan sharing proyek berhasil diperbarui!");
       queryClient.invalidateQueries({ queryKey: ["projectDetail", projectId] });
       queryClient.invalidateQueries({ queryKey: ["projectsList"] });
+      queryClient.invalidateQueries({ queryKey: ["projectShareTargets"] });
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.message || err.message || "Gagal memperbarui sharing proyek.");
@@ -1295,38 +1323,58 @@ export default function ProjectStudioDetailPage() {
               <div className="rounded-xl bg-indigo-50/70 p-3 text-xs text-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200 space-y-1">
                 <p className="font-bold">Proyek Shared Lintas Perusahaan</p>
                 <p className="text-[11px] text-indigo-700 dark:text-indigo-300">
-                  Dibuat oleh <strong>{project.companyName || "Perusahaan Pembuat"}</strong> dan dibagikan ke perusahaan Anda.
+                  Dibuat oleh <strong>{project.companyName || "Perusahaan Pembuat"}</strong> dan dibagikan ke perusahaan Anda ({user?.companyName || "Client"}). Anda dapat melihat informasi proyek dan daftar tugas terkait.
                 </p>
               </div>
             ) : (
               <>
+                {project.isSharedWithClient && project.clientCompanyName && (
+                  <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Aktif dibagikan ke <strong>{project.clientCompanyName}</strong>
+                    </span>
+                  </div>
+                )}
+
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
                     Perusahaan Client
                   </label>
                   <select
                     value={clientCompanyId}
-                    disabled={!isAdmin}
+                    disabled={!isAdmin || isLoadingCompanies}
                     onChange={(e) => {
                       const val = e.target.value;
                       setClientCompanyId(val);
                       if (val) {
                         const comp = companies.find((c: any) => String(c.id) === val);
                         if (comp && !clientName.trim()) setClientName(comp.name);
+                        setIsSharedWithClient(true);
                       } else {
                         setIsSharedWithClient(false);
                       }
                     }}
-                    className="w-full rounded-xl border border-gray-200 bg-transparent p-2.5 text-xs text-gray-900 dark:border-gray-800 dark:text-white disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="w-full rounded-xl border border-gray-200 bg-white p-2.5 text-xs text-gray-900 dark:border-gray-800 dark:bg-gray-900 dark:text-white disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    <option value="">-- Belum dihubungkan ke perusahaan client --</option>
+                    <option value="">
+                      {isLoadingCompanies
+                        ? "Memuat daftar perusahaan..."
+                        : "-- Pilih perusahaan client untuk kolaborasi --"}
+                    </option>
                     {companies
                       .filter((c: any) => String(c.id) !== String(project?.companyId || ""))
-                      .map((c: any) => (
-                        <option key={c.id} value={String(c.id)}>
-                          [{c.code}] {c.name}{c.relationshipRole && c.relationshipRole !== "Own" ? ` (${c.relationshipRole})` : ""}
-                        </option>
-                      ))}
+                      .map((c: any) => {
+                        const activeLoginCount = Array.isArray(c.users)
+                          ? c.users.filter((u: any) => u.canLogin).length
+                          : 0;
+                        return (
+                          <option key={c.id} value={String(c.id)}>
+                            [{c.code}] {c.name}
+                            {activeLoginCount > 0 ? ` (${activeLoginCount} user login)` : ""}
+                          </option>
+                        );
+                      })}
                   </select>
                 </div>
 
@@ -1339,6 +1387,78 @@ export default function ProjectStudioDetailPage() {
                   >
                     <span>Izinkan perusahaan client mengakses proyek ini</span>
                   </Checkbox>
+                )}
+
+                {clientCompanyId && selectedClientCompany && (
+                  <div className="rounded-xl border border-gray-200/80 bg-gray-50/70 p-3 dark:border-gray-800 dark:bg-gray-800/40 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200 flex items-center gap-1">
+                        <Users className="h-3 w-3 text-indigo-500" />
+                        User Client yang Dituju (Akses Login)
+                      </span>
+                      <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                        {selectedTargetUserIds.length} dipilih
+                      </span>
+                    </div>
+
+                    {Array.isArray(selectedClientCompany.users) && selectedClientCompany.users.length > 0 ? (
+                      <div className="max-h-40 overflow-y-auto space-y-1.5 pr-0.5">
+                        {selectedClientCompany.users.map((u: any) => {
+                          const isChecked = selectedTargetUserIds.includes(u.id);
+                          return (
+                            <label
+                              key={u.id}
+                              className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-[11px] transition-colors ${
+                                u.canLogin
+                                  ? "border-gray-200 bg-white hover:border-indigo-300 cursor-pointer dark:border-gray-700 dark:bg-gray-900"
+                                  : "border-amber-200/70 bg-amber-50/40 opacity-75 cursor-not-allowed dark:border-amber-900/40 dark:bg-amber-950/20"
+                              }`}
+                            >
+                              <div className="flex items-start gap-2 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  disabled={!isAdmin || !u.canLogin}
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    if (!u.canLogin) return;
+                                    if (e.target.checked) {
+                                      setSelectedTargetUserIds((prev) =>
+                                        prev.includes(u.id) ? prev : [...prev, u.id]
+                                      );
+                                    } else {
+                                      setSelectedTargetUserIds((prev) => prev.filter((id) => id !== u.id));
+                                    }
+                                  }}
+                                  className="mt-0.5 h-3.5 w-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-gray-900 dark:text-white truncate">
+                                    {u.fullName}
+                                  </p>
+                                  <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">
+                                    {u.email}
+                                  </p>
+                                </div>
+                              </div>
+                              <span
+                                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                                  u.canLogin
+                                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                    : "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                                }`}
+                              >
+                                {u.canLogin ? "Dapat Login" : !u.isApproved ? "Belum Disetujui" : "Nonaktif"}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                        Belum ada user terdaftar di perusahaan client ini. Tambahkan & setujui user pada menu Anggota Tim agar user client dapat login dan melihat proyek.
+                      </p>
+                    )}
+                  </div>
                 )}
 
                 {isAdmin && (
