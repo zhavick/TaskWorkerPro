@@ -606,59 +606,302 @@ public class ClosedXmlExportService : IExcelExportService
         );
     }
 
+    private static string SanitizeExcelSheetName(string rawName, HashSet<string> usedNames)
+    {
+        var cleaned = Regex.Replace(rawName ?? string.Empty, @"[:\\/\?\*\[\]]", " ").Trim();
+        if (string.IsNullOrWhiteSpace(cleaned)) cleaned = "Unassigned";
+        if (cleaned.Length > 31) cleaned = cleaned[..31].Trim();
+
+        var candidate = cleaned;
+        int suffix = 2;
+        while (!usedNames.Add(candidate))
+        {
+            var tag = $" {suffix++}";
+            var maxBase = Math.Max(1, 31 - tag.Length);
+            candidate = (cleaned.Length > maxBase ? cleaned[..maxBase].Trim() : cleaned) + tag;
+        }
+        return candidate;
+    }
+
+    private static string ResolvePersonSheetLabel(WorkTask task)
+    {
+        var fullName = task.AssignedToUser?.FullName?.Trim();
+        if (!string.IsNullOrWhiteSpace(fullName))
+        {
+            var firstToken = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            return string.IsNullOrWhiteSpace(firstToken) ? fullName : firstToken;
+        }
+        var email = task.AssignedToUser?.Email?.Trim();
+        if (!string.IsNullOrWhiteSpace(email))
+        {
+            var at = email.IndexOf('@');
+            return at > 0 ? email[..at] : email;
+        }
+        return "Unassigned";
+    }
+
     private static void BuildStandardWorkbook(XLWorkbook workbook, List<Domain.Entities.WorkTask> tasks, TaskExportFilterDto filter)
     {
-        var ws = workbook.Worksheets.Add("Daftar Tugas");
+        // =========================================================================
+        // 1. Sheet Lookup (Hidden) — sesuai struktur Task Tracker v2.xlsx
+        // =========================================================================
+        var wsLookup = workbook.Worksheets.Add("Lookup");
+        wsLookup.Visibility = XLWorksheetVisibility.Hidden;
+        wsLookup.Cell(1, 1).Value = "project_name";
+        wsLookup.Cell(1, 2).Value = "requirement_code";
+        wsLookup.Cell(1, 3).Value = "activity_type";
+        wsLookup.Range("A1:C1").Style.Font.Bold = true;
+        wsLookup.Range("A1:C1").Style.Font.FontName = "Calibri";
+        wsLookup.Range("A1:C1").Style.Font.FontSize = 11;
 
-        ws.Cell(1, 1).Value = "LAPORAN DAFTAR TUGAS OPERASIONAL";
-        ws.Cell(1, 1).Style.Font.Bold = true;
-        ws.Cell(1, 1).Style.Font.FontSize = 14;
-        ws.Cell(1, 1).Style.Font.FontColor = XLColor.FromHtml("#4F46E5");
+        var uniqueProjects = tasks
+            .Select(t => t.Project?.Name?.Trim())
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(n => n)
+            .ToList();
+        for (int i = 0; i < uniqueProjects.Count; i++)
+        {
+            wsLookup.Cell(i + 2, 1).Value = uniqueProjects[i];
+        }
 
-        string[] headers = { "No", "Proyek", "Judul Tugas", "Prioritas", "Status", "Progres (%)", "PIC", "Tenggat Waktu", "Kendala & Solusi" };
+        string[] activityTypes = { "Development", "Bug Fixing", "Testing & QA", "Documentation", "Analysis", "Deployment", "Maintenance" };
+        for (int i = 0; i < activityTypes.Length; i++)
+        {
+            wsLookup.Cell(i + 2, 3).Value = activityTypes[i];
+        }
+
+        // =========================================================================
+        // 2. Sheet RealTime_Dashboard (Visible) — rekapitulasi real-time per PIC
+        // =========================================================================
+        var wsDash = workbook.Worksheets.Add("RealTime_Dashboard");
+        wsDash.Cell(1, 1).Value = "REAL-TIME TASK ANALYSIS DASHBOARD";
+        wsDash.Cell(1, 1).Style.Font.Bold = true;
+        wsDash.Cell(1, 1).Style.Font.FontName = "Calibri";
+        wsDash.Cell(1, 1).Style.Font.FontSize = 14;
+        wsDash.Cell(1, 1).Style.Font.FontColor = XLColor.FromHtml("#1E3A8A");
+
+        string[] dashHeaders = { "Person", "Total Tasks", "DONE", "IN_PROGRESS", "TODO/Other" };
+        for (int i = 0; i < dashHeaders.Length; i++)
+        {
+            var hc = wsDash.Cell(3, i + 1);
+            hc.Value = dashHeaders[i];
+            hc.Style.Font.Bold = true;
+            hc.Style.Font.FontName = "Calibri";
+            hc.Style.Font.FontSize = 11;
+            hc.Style.Fill.BackgroundColor = XLColor.FromHtml("#D9E1F2");
+            hc.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            hc.Style.Alignment.Horizontal = i == 0 ? XLAlignmentHorizontalValues.Left : XLAlignmentHorizontalValues.Center;
+        }
+
+        // =========================================================================
+        // 3. Sheet per PIC / Person (26 Kolom identik dengan Task Tracker v2.xlsx)
+        // =========================================================================
+        string[] headers =
+        {
+            "No.", "project_name", "requirement_code", "title", "status",
+            "priority", "jenis_task", "module_name", "bug_type", "progress",
+            "start_date", "due_date", "completed_date", "developer_emails", "ba_emails",
+            "infra_emails", "master_data_emails", "tester_emails", "technical_writer_emails",
+            "quality_assurance_emails", "system_analyst_emails", "kendala", "solusi",
+            "evidence", "kode_task", "Milestone"
+        };
+
+        double[] colWidths =
+        {
+            6, 28, 18, 45, 15,
+            13, 20, 22, 18, 12,
+            14, 14, 15, 25, 24,
+            22, 22, 22, 26,
+            26, 24, 30, 30,
+            16, 14, 16
+        };
+
+        var usedSheetNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Lookup", "RealTime_Dashboard"
+        };
+
+        var groupedByPerson = tasks
+            .GroupBy(t => t.AssignedToUserId ?? "__UNASSIGNED__")
+            .OrderBy(g => ResolvePersonSheetLabel(g.First()))
+            .ToList();
+
+        if (groupedByPerson.Count == 0)
+        {
+            // Buat minimal 1 sheet kosong dengan 26 header bila tidak ada tugas
+            var emptySheet = workbook.Worksheets.Add("Tasks");
+            StyleStandardTaskSheetHeader(emptySheet, headers, colWidths);
+            ApplyStandardTaskValidations(emptySheet, 500);
+            SafeAdjustColumns(wsDash, 5);
+            return;
+        }
+
+        var uniqueReqCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int lookupReqRow = 2;
+        int dashRow = 4;
+
+        foreach (var group in groupedByPerson)
+        {
+            var groupTasks = group.OrderBy(t => t.StartDate ?? t.DueDate ?? t.CreatedAt).ToList();
+            var firstTask = groupTasks[0];
+            var personDisplay = !string.IsNullOrWhiteSpace(firstTask.AssignedToUser?.FullName)
+                ? (string.IsNullOrWhiteSpace(firstTask.AssignedToUser?.JobTitle)
+                    ? firstTask.AssignedToUser.FullName
+                    : $"{firstTask.AssignedToUser.FullName} ({firstTask.AssignedToUser.JobTitle})")
+                : "Unassigned";
+
+            var sheetName = SanitizeExcelSheetName(ResolvePersonSheetLabel(firstTask), usedSheetNames);
+            var ws = workbook.Worksheets.Add(sheetName);
+            StyleStandardTaskSheetHeader(ws, headers, colWidths);
+
+            int row = 2;
+            for (int i = 0; i < groupTasks.Count; i++)
+            {
+                var t = groupTasks[i];
+                var data = MapTaskToSpreadsheetRow(t);
+
+                if (!string.IsNullOrEmpty(data.RequirementCode) && uniqueReqCodes.Add(data.RequirementCode))
+                {
+                    wsLookup.Cell(lookupReqRow++, 2).Value = data.RequirementCode;
+                }
+
+                ws.Cell(row, 1).Value = i + 1;
+                ws.Cell(row, 2).Value = data.ProjectName;
+                ws.Cell(row, 3).Value = data.RequirementCode;
+                ws.Cell(row, 4).Value = data.Title;
+                ws.Cell(row, 5).Value = data.Status;
+                ws.Cell(row, 6).Value = data.Priority;
+                ws.Cell(row, 7).Value = data.JenisTask;
+                ws.Cell(row, 8).Value = data.ModuleName;
+                ws.Cell(row, 9).Value = data.BugType;
+
+                // Progress dalam format persen 0% (sesuai Task Tracker v2.xlsx: 1 -> 100%)
+                var progCell = ws.Cell(row, 10);
+                progCell.Value = data.Progress / 100.0;
+                progCell.Style.NumberFormat.Format = "0%";
+
+                // Tanggal sebagai Excel DateTime (yyyy-mm-dd)
+                var startDt = (t.StartDate ?? t.CreatedAt).UtcDateTime.Date;
+                var dueDt = (t.DueDate ?? t.StartDate ?? t.CreatedAt).UtcDateTime.Date;
+                ws.Cell(row, 11).Value = startDt;
+                ws.Cell(row, 11).Style.NumberFormat.Format = "yyyy-mm-dd";
+                ws.Cell(row, 12).Value = dueDt;
+                ws.Cell(row, 12).Style.NumberFormat.Format = "yyyy-mm-dd";
+                if (data.Status == "DONE" || data.Progress == 100)
+                {
+                    var doneDt = (t.DueDate ?? t.UpdatedAt).UtcDateTime.Date;
+                    ws.Cell(row, 13).Value = doneDt;
+                    ws.Cell(row, 13).Style.NumberFormat.Format = "yyyy-mm-dd";
+                }
+
+                ws.Cell(row, 14).Value = data.DevEmails;
+                ws.Cell(row, 15).Value = data.BaEmails;
+                ws.Cell(row, 16).Value = data.InfraEmails;
+                ws.Cell(row, 17).Value = data.MdEmails;
+                ws.Cell(row, 18).Value = data.TesterEmails;
+                ws.Cell(row, 19).Value = data.TwEmails;
+                ws.Cell(row, 20).Value = data.QaEmails;
+                ws.Cell(row, 21).Value = data.SaEmails;
+                ws.Cell(row, 22).Value = data.Kendala;
+                ws.Cell(row, 23).Value = data.Solusi;
+                ws.Cell(row, 24).Value = "";
+                ws.Cell(row, 25).Value = string.IsNullOrEmpty(data.TaskCode) ? $"TK-{t.Id:D4}" : data.TaskCode;
+                ws.Cell(row, 26).Value = data.Milestone;
+
+                var rowRange = ws.Range(row, 1, row, 26);
+                rowRange.Style.Font.FontName = "Calibri";
+                rowRange.Style.Font.FontSize = 11;
+                rowRange.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+                rowRange.Style.Alignment.WrapText = true;
+                rowRange.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                rowRange.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+
+                row++;
+            }
+
+            int lastDataRow = row - 1;
+            ws.Range(1, 1, lastDataRow, 26).SetAutoFilter();
+            ApplyStandardTaskValidations(ws, Math.Max(500, lastDataRow + 50));
+
+            // Tambahkan baris ringkasan ke RealTime_Dashboard
+            var escapedSheet = sheetName.Replace("'", "''");
+            wsDash.Cell(dashRow, 1).Value = personDisplay;
+            wsDash.Cell(dashRow, 2).FormulaA1 = $"COUNTA('{escapedSheet}'!D2:D{Math.Max(2, lastDataRow)})";
+            wsDash.Cell(dashRow, 3).FormulaA1 = $"COUNTIF('{escapedSheet}'!E2:E{Math.Max(2, lastDataRow)},\"DONE\")";
+            wsDash.Cell(dashRow, 4).FormulaA1 = $"COUNTIF('{escapedSheet}'!E2:E{Math.Max(2, lastDataRow)},\"IN_PROGRESS\")";
+            wsDash.Cell(dashRow, 5).FormulaA1 = $"B{dashRow}-C{dashRow}-D{dashRow}";
+            var dashRange = wsDash.Range(dashRow, 1, dashRow, 5);
+            dashRange.Style.Font.FontName = "Calibri";
+            dashRange.Style.Font.FontSize = 11;
+            dashRange.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            dashRange.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+            dashRow++;
+        }
+
+        // Baris Total pada RealTime_Dashboard
+        wsDash.Cell(dashRow, 1).Value = "TOTAL";
+        wsDash.Cell(dashRow, 2).FormulaA1 = $"SUM(B4:B{dashRow - 1})";
+        wsDash.Cell(dashRow, 3).FormulaA1 = $"SUM(C4:C{dashRow - 1})";
+        wsDash.Cell(dashRow, 4).FormulaA1 = $"SUM(D4:D{dashRow - 1})";
+        wsDash.Cell(dashRow, 5).FormulaA1 = $"SUM(E4:E{dashRow - 1})";
+        var totalRange = wsDash.Range(dashRow, 1, dashRow, 5);
+        totalRange.Style.Font.Bold = true;
+        totalRange.Style.Font.FontName = "Calibri";
+        totalRange.Style.Font.FontSize = 11;
+        totalRange.Style.Fill.BackgroundColor = XLColor.FromHtml("#EEF2FF");
+        totalRange.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+        totalRange.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+
+        wsDash.Column(1).Width = 36;
+        wsDash.Column(2).Width = 14;
+        wsDash.Column(3).Width = 12;
+        wsDash.Column(4).Width = 15;
+        wsDash.Column(5).Width = 14;
+    }
+
+    private static void StyleStandardTaskSheetHeader(IXLWorksheet ws, string[] headers, double[] colWidths)
+    {
+        ws.SheetView.FreezeRows(1);
+        ws.Row(1).Height = 28;
         for (int i = 0; i < headers.Length; i++)
         {
-            var cell = ws.Cell(3, i + 1);
+            var cell = ws.Cell(1, i + 1);
             cell.Value = headers[i];
-            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#4F46E5");
-            cell.Style.Font.FontColor = XLColor.White;
             cell.Style.Font.Bold = true;
-            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            cell.Style.Font.FontName = "Calibri";
+            cell.Style.Font.FontSize = 11;
+            cell.Style.Font.FontColor = XLColor.Black;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#D9E1F2");
+            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+            cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            cell.Style.Alignment.WrapText = true;
+            cell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            ws.Column(i + 1).Width = colWidths[i];
         }
+    }
 
-        int row = 4;
-        for (int i = 0; i < tasks.Count; i++)
-        {
-            var t = tasks[i];
-            ws.Cell(row, 1).Value = i + 1;
-            ws.Cell(row, 2).Value = t.Project?.Name ?? "General";
-            ws.Cell(row, 3).Value = t.Title;
-            ws.Cell(row, 4).Value = t.Priority.ToString();
-            ws.Cell(row, 5).Value = t.Status.ToString();
-            ws.Cell(row, 6).Value = t.Progress;
-            ws.Cell(row, 7).Value = t.AssignedToUser?.FullName ?? "Belum Ditugaskan";
-            ws.Cell(row, 8).Value = t.DueDate.HasValue ? t.DueDate.Value.ToString("yyyy-MM-dd") : "-";
+    private static void ApplyStandardTaskValidations(IXLWorksheet ws, int maxRow)
+    {
+        var dvStatus = ws.Range($"E2:E{maxRow}").CreateDataValidation();
+        dvStatus.List("\"TODO,IN_PROGRESS,IN_REVIEW,DONE\"", true);
+        dvStatus.IgnoreBlanks = true;
 
-            var obstacleSolution = "";
-            if (!string.IsNullOrWhiteSpace(t.Obstacle))
-            {
-                obstacleSolution += $"[Kendala: {t.Obstacle}] ";
-            }
-            if (!string.IsNullOrWhiteSpace(t.Solution))
-            {
-                obstacleSolution += $"[Solusi: {t.Solution}]";
-            }
-            ws.Cell(row, 9).Value = string.IsNullOrWhiteSpace(obstacleSolution) ? "-" : obstacleSolution.Trim();
+        var dvPriority = ws.Range($"F2:F{maxRow}").CreateDataValidation();
+        dvPriority.List("\"LOW,MEDIUM,HIGH,CRITICAL\"", true);
+        dvPriority.IgnoreBlanks = true;
 
-            if (row % 2 == 1)
-            {
-                ws.Row(row).Style.Fill.BackgroundColor = XLColor.FromHtml("#F8FAFC");
-            }
+        var dvJenis = ws.Range($"G2:G{maxRow}").CreateDataValidation();
+        dvJenis.List("\"NEW_APPLICATION,ENHANCEMENT,BUG,MAINTENANCE,MIGRATION\"", true);
+        dvJenis.IgnoreBlanks = true;
 
-            row++;
-        }
+        var dvBug = ws.Range($"I2:I{maxRow}").CreateDataValidation();
+        dvBug.List("\"UI_BUG,FUNCTIONAL_BUG,INTEGRATION_BUG,DATA_BUG,PERFORMANCE_BUG,SECURITY_BUG,OTHER\"", true);
+        dvBug.IgnoreBlanks = true;
 
-        SafeAdjustColumns(ws);
+        var dvMilestone = ws.Range($"Z2:Z{maxRow}").CreateDataValidation();
+        dvMilestone.List("\"Requirement,System Design,Implementation,Testing,Deployment,Maintenance\"", true);
+        dvMilestone.IgnoreBlanks = true;
     }
 
     private static string? ResolveArmsTemplatePath()

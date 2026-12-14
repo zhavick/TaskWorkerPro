@@ -184,9 +184,13 @@ export function ExportTasksDialog({ open, onOpenChange }: ExportTasksDialogProps
 
       const contentDisposition = res.headers["content-disposition"];
       if (contentDisposition) {
-        const match = contentDisposition.match(/filename="?([^"]+)"?/);
-        if (match?.[1]) {
-          fileName = match[1];
+        const utf8Match = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
+        const plainMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
+        const extracted = utf8Match?.[1]
+          ? decodeURIComponent(utf8Match[1].trim())
+          : plainMatch?.[1]?.trim();
+        if (extracted) {
+          fileName = extracted;
         }
       }
 

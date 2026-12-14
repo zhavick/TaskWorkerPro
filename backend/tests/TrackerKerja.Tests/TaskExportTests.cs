@@ -92,23 +92,44 @@ public class TaskExportTests
         using var ms = new MemoryStream(bytes);
         using var workbook = new XLWorkbook(ms);
 
-        var ws = workbook.Worksheets.FirstOrDefault(w => w.Name == "Daftar Tugas");
-        Assert.NotNull(ws);
+        // Matches Task Tracker v2.xlsx: Hidden Lookup + RealTime_Dashboard + per-PIC sheets (Budi, Dewi)
+        var wsLookup = workbook.Worksheets.FirstOrDefault(w => w.Name == "Lookup");
+        var wsDash = workbook.Worksheets.FirstOrDefault(w => w.Name == "RealTime_Dashboard");
+        var wsBudi = workbook.Worksheets.FirstOrDefault(w => w.Name == "Budi");
+        var wsDewi = workbook.Worksheets.FirstOrDefault(w => w.Name == "Dewi");
 
-        // Header row should be row 3 with 9 columns
-        Assert.Equal("No", ws.Cell(3, 1).GetString());
-        Assert.Equal("Proyek", ws.Cell(3, 2).GetString());
-        Assert.Equal("Judul Tugas", ws.Cell(3, 3).GetString());
-        Assert.Equal("Prioritas", ws.Cell(3, 4).GetString());
-        Assert.Equal("Status", ws.Cell(3, 5).GetString());
-        Assert.Equal("Progres (%)", ws.Cell(3, 6).GetString());
-        Assert.Equal("PIC", ws.Cell(3, 7).GetString());
-        Assert.Equal("Tenggat Waktu", ws.Cell(3, 8).GetString());
-        Assert.Equal("Kendala & Solusi", ws.Cell(3, 9).GetString());
+        Assert.NotNull(wsLookup);
+        Assert.Equal(XLWorksheetVisibility.Hidden, wsLookup!.Visibility);
+        Assert.NotNull(wsDash);
+        Assert.NotNull(wsBudi);
+        Assert.NotNull(wsDewi);
 
-        // Should have 2 task rows
-        Assert.Equal("API Checkout Payment", ws.Cell(4, 3).GetString());
-        Assert.Equal("UI Dashboard Admin", ws.Cell(5, 3).GetString());
+        // Exact 26 headers on Row 1 matching Task Tracker v2.xlsx
+        string[] expectedHeaders =
+        {
+            "No.", "project_name", "requirement_code", "title", "status",
+            "priority", "jenis_task", "module_name", "bug_type", "progress",
+            "start_date", "due_date", "completed_date", "developer_emails", "ba_emails",
+            "infra_emails", "master_data_emails", "tester_emails", "technical_writer_emails",
+            "quality_assurance_emails", "system_analyst_emails", "kendala", "solusi",
+            "evidence", "kode_task", "Milestone"
+        };
+        for (int c = 1; c <= 26; c++)
+        {
+            Assert.Equal(expectedHeaders[c - 1], wsBudi!.Cell(1, c).GetString());
+        }
+
+        // Verify data rows on each PIC sheet
+        Assert.Equal("API Checkout Payment", wsBudi!.Cell(2, 4).GetString());
+        Assert.Equal("DONE", wsBudi.Cell(2, 5).GetString());
+        Assert.Equal("0%", wsBudi.Cell(2, 10).Style.NumberFormat.Format);
+        Assert.Equal(1.0, wsBudi.Cell(2, 10).GetDouble());
+        Assert.Equal("TK-0101", wsBudi.Cell(2, 25).GetString());
+        Assert.Equal("Implementation", wsBudi.Cell(2, 26).GetString());
+
+        Assert.Equal("UI Dashboard Admin", wsDewi!.Cell(2, 4).GetString());
+        Assert.Equal("IN_PROGRESS", wsDewi.Cell(2, 5).GetString());
+        Assert.Equal(0.6, wsDewi.Cell(2, 10).GetDouble());
     }
 
     [Fact]
@@ -168,11 +189,14 @@ public class TaskExportTests
 
         using var ms = new MemoryStream(bytes);
         using var workbook = new XLWorkbook(ms);
-        var ws = workbook.Worksheet("Daftar Tugas");
+        var wsBudi = workbook.Worksheets.FirstOrDefault(w => w.Name == "Budi");
+        var wsDewi = workbook.Worksheets.FirstOrDefault(w => w.Name == "Dewi");
 
-        // Should only contain user-1's task (row 4 only, row 5 empty)
-        Assert.Equal("API Checkout Payment", ws.Cell(4, 3).GetString());
-        Assert.True(string.IsNullOrEmpty(ws.Cell(5, 3).GetString()));
+        // Should only contain user-1's sheet & task (Dewi excluded)
+        Assert.NotNull(wsBudi);
+        Assert.Null(wsDewi);
+        Assert.Equal("API Checkout Payment", wsBudi!.Cell(2, 4).GetString());
+        Assert.True(string.IsNullOrEmpty(wsBudi.Cell(3, 4).GetString()));
     }
 
     [Fact]
