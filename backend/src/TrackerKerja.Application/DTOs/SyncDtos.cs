@@ -18,6 +18,9 @@ public record SyncPingResponse
     public int TotalAttendances { get; init; }
     public int TotalBadges { get; init; }
     public int TotalInvoices { get; init; }
+    public int TotalInvoiceItems { get; init; }
+    public int TotalInvoicePayments { get; init; }
+    public int TotalMasterInvoiceItems { get; init; }
     public int TotalDocuments { get; init; }
     public int TotalMessages { get; init; }
     public long TotalUploadsSizeBytes { get; init; }

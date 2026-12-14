@@ -44,6 +44,9 @@ public record SyncCompareResult
             new("attendances", "Presensi", local.TotalAttendances, host.TotalAttendances),
             new("badges", "Master Badge", local.TotalBadges, host.TotalBadges),
             new("invoices", "Invoice", local.TotalInvoices, host.TotalInvoices),
+            new("invoice_items", "Rincian Item Invoice", local.TotalInvoiceItems, host.TotalInvoiceItems),
+            new("invoice_payments", "Pembayaran Invoice", local.TotalInvoicePayments, host.TotalInvoicePayments),
+            new("master_invoice_items", "Master Item Invoice", local.TotalMasterInvoiceItems, host.TotalMasterInvoiceItems),
             new("documents", "Dokumen", local.TotalDocuments, host.TotalDocuments),
             new("messages", "Pesan", local.TotalMessages, host.TotalMessages),
         };

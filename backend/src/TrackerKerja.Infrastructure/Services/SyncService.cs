@@ -67,6 +67,9 @@ public class SyncService : ISyncService
         var totalAttendances = await _context.Attendances.IgnoreQueryFilters().CountAsync();
         var totalBadges = await _context.MasterBadges.IgnoreQueryFilters().CountAsync();
         var totalInvoices = await _context.Invoices.IgnoreQueryFilters().CountAsync();
+        var totalInvoiceItems = await _context.InvoiceItems.IgnoreQueryFilters().CountAsync();
+        var totalInvoicePayments = await _context.InvoicePayments.IgnoreQueryFilters().CountAsync();
+        var totalMasterInvoiceItems = await _context.MasterInvoiceItems.IgnoreQueryFilters().CountAsync();
         var totalDocuments = await _context.Documents.IgnoreQueryFilters().CountAsync();
         var totalMessages = await _context.Messages.IgnoreQueryFilters().CountAsync();
 
@@ -87,6 +90,9 @@ public class SyncService : ISyncService
             TotalAttendances = totalAttendances,
             TotalBadges = totalBadges,
             TotalInvoices = totalInvoices,
+            TotalInvoiceItems = totalInvoiceItems,
+            TotalInvoicePayments = totalInvoicePayments,
+            TotalMasterInvoiceItems = totalMasterInvoiceItems,
             TotalDocuments = totalDocuments,
             TotalMessages = totalMessages,
             TotalUploadsSizeBytes = totalUploadsSize,
