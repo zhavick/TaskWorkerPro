@@ -19,6 +19,23 @@ public class NotificationService : INotificationService
         _hubContext = hubContext;
     }
 
+    private async Task SyncSequenceAsync()
+    {
+        if (!_context.Database.IsRelational()) return;
+        var providerName = _context.Database.ProviderName ?? string.Empty;
+        if (!providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase)) return;
+
+        try
+        {
+            await _context.Database.ExecuteSqlRawAsync(
+                "SELECT setval(pg_get_serial_sequence('user_notifications', 'id'), COALESCE((SELECT MAX(id) FROM user_notifications), 1), (SELECT COUNT(*) > 0 FROM user_notifications));");
+        }
+        catch
+        {
+            // Ignore
+        }
+    }
+
     public async Task<NotificationDto> SendNotificationAsync(
         string userId,
         int companyId,
@@ -52,7 +69,15 @@ public class NotificationService : INotificationService
         };
 
         _context.UserNotifications.Add(notification);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            await SyncSequenceAsync();
+            await _context.SaveChangesAsync();
+        }
 
         string? creatorName = null;
         if (!string.IsNullOrEmpty(createdByUserId))
@@ -90,8 +115,9 @@ public class NotificationService : INotificationService
         string? createdByUserId = null)
     {
         var activeUsers = await _context.Users
+            .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(u => u.CompanyId == companyId && u.IsApproved)
+            .Where(u => u.CompanyId == companyId && u.IsApproved && u.IsActive)
             .ToListAsync();
 
         if (activeUsers.Count == 0) return 0;
@@ -135,7 +161,15 @@ public class NotificationService : INotificationService
         }).ToList();
 
         _context.UserNotifications.AddRange(notifications);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            await SyncSequenceAsync();
+            await _context.SaveChangesAsync();
+        }
 
         // Broadcast to company group
         var sampleDto = new NotificationDto(
