@@ -149,6 +149,13 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
   // Result state
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
 
+  // Live Progress Bar States (Upload/Preview & Commit/Import)
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadStage, setUploadStage] = useState<string>("");
+  const [commitProgress, setCommitProgress] = useState<number>(0);
+  const [commitStage, setCommitStage] = useState<string>("");
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+
   // Companies Query (for tenant/company selection)
   const { data: companies = [], isLoading: loadingCompanies } = useQuery<any[]>({
     queryKey: ["companiesSelect"],
@@ -223,14 +230,37 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
       if (!selectedCompanyId) throw new Error("Silakan pilih perusahaan tujuan terlebih dahulu.");
       if (!selectedFile) throw new Error("Silakan pilih file Excel terlebih dahulu.");
 
+      setUploadProgress(5);
+      setUploadStage("Mengunggah berkas Excel ke server...");
+      setElapsedSeconds(0);
+
       const formData = new FormData();
       formData.append("file", selectedFile);
       formData.append("companyId", selectedCompanyId.toString());
 
-      const res = await apiClient.post(`/tasks/import/preview?companyId=${selectedCompanyId}`, formData);
+      const res = await apiClient.post(
+        `/tasks/import/preview?companyId=${selectedCompanyId}`,
+        formData,
+        {
+          onUploadProgress: (progressEvent) => {
+            if (progressEvent.total && progressEvent.total > 0) {
+              const rawPct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+              const scaled = Math.min(60, Math.max(5, Math.round(5 + rawPct * 0.55)));
+              setUploadProgress(scaled);
+              if (rawPct >= 100) {
+                setUploadStage("Berkas diterima server, membaca lembar kerja (sheet)...");
+              } else {
+                setUploadStage(`Mengunggah berkas Excel ke server (${rawPct}%)...`);
+              }
+            }
+          },
+        }
+      );
       return res.data;
     },
     onSuccess: (data) => {
+      setUploadProgress(100);
+      setUploadStage("Analisis selesai!");
       const preview: TaskImportPreview = data.data;
       setPreviewData(preview);
 
@@ -247,6 +277,8 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
       toast.success(`Pratinjau siap: ${preview.totalRows} baris terdeteksi.`);
     },
     onError: (err: any) => {
+      setUploadProgress(0);
+      setUploadStage("");
       const errorMsg = err.response?.data?.message || err.message || "Gagal memproses file Excel.";
       toast.error(errorMsg);
     },
@@ -258,6 +290,10 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
       if (!selectedCompanyId) throw new Error("Silakan pilih perusahaan tujuan terlebih dahulu.");
       if (!previewData) throw new Error("Data pratinjau tidak ditemukan.");
       if (selectedRowIndexes.size === 0) throw new Error("Pilih setidaknya satu baris tugas yang valid untuk diimpor.");
+
+      setCommitProgress(8);
+      setCommitStage(`Mengirim ${selectedRowIndexes.size} baris tugas ke server...`);
+      setElapsedSeconds(0);
 
       const payload = {
         companyId: selectedCompanyId,
@@ -272,10 +308,27 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
         autoApproveNewUsers,
       };
 
-      const res = await apiClient.post(`/tasks/import/commit?companyId=${selectedCompanyId}`, payload);
+      const res = await apiClient.post(
+        `/tasks/import/commit?companyId=${selectedCompanyId}`,
+        payload,
+        {
+          onUploadProgress: (progressEvent) => {
+            if (progressEvent.total && progressEvent.total > 0) {
+              const rawPct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+              const scaled = Math.min(30, Math.max(8, Math.round(8 + rawPct * 0.22)));
+              setCommitProgress(scaled);
+              if (rawPct >= 100) {
+                setCommitStage("Memproses proyek, akun PIC, dan menyimpan tugas...");
+              }
+            }
+          },
+        }
+      );
       return res.data;
     },
     onSuccess: (data) => {
+      setCommitProgress(100);
+      setCommitStage("Impor selesai!");
       const result: ImportResult = data.data;
       setImportResult(result);
       setStep("result");
@@ -296,10 +349,56 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
       onSuccess?.();
     },
     onError: (err: any) => {
+      setCommitProgress(0);
+      setCommitStage("");
       const errorMsg = err.response?.data?.message || err.message || "Gagal menyimpan data impor.";
       toast.error(errorMsg);
     },
   });
+
+  // Smooth server-processing progress ticker for Upload/Preview
+  useEffect(() => {
+    if (!previewMutation.isPending) return;
+    const timer = setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+      setUploadProgress((prev) => {
+        if (prev < 60) return prev;
+        if (prev >= 94) return prev;
+        const stepInc = prev < 78 ? 4 : prev < 88 ? 2 : 1;
+        const next = Math.min(94, prev + stepInc);
+        if (next >= 85) {
+          setUploadStage("Memvalidasi baris, mendeteksi duplikasi, dan menyiapkan pratinjau...");
+        } else if (next >= 70) {
+          setUploadStage("Mencocokkan proyek dan personil (PIC) di database...");
+        }
+        return next;
+      });
+    }, 600);
+    return () => clearInterval(timer);
+  }, [previewMutation.isPending]);
+
+  // Smooth server-processing progress ticker for Commit/Import
+  useEffect(() => {
+    if (!commitMutation.isPending) return;
+    const totalSelected = selectedRowIndexes.size;
+    const timer = setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+      setCommitProgress((prev) => {
+        if (prev >= 95) return prev;
+        const stepInc = prev < 50 ? 6 : prev < 80 ? 3 : 1;
+        const next = Math.min(95, prev + stepInc);
+        if (next >= 85) {
+          setCommitStage("Menyinkronkan relasi tugas, catatan, dan finalisasi transaksi...");
+        } else if (next >= 55) {
+          setCommitStage(`Menyimpan & memperbarui ${totalSelected} tugas ke database...`);
+        } else if (next >= 30) {
+          setCommitStage("Mempersiapkan proyek & akun personil (PIC)...");
+        }
+        return next;
+      });
+    }, 550);
+    return () => clearInterval(timer);
+  }, [commitMutation.isPending, selectedRowIndexes.size]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -765,9 +864,44 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
               )}
             </div>
 
+            {/* Upload & Analysis Progress Bar */}
+            {previewMutation.isPending && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/30 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                    <span className="truncate">{uploadStage || "Mengunggah & menganalisis file Excel..."}</span>
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0 font-mono">
+                    <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80">
+                      {elapsedSeconds} dtk
+                    </span>
+                    <span className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                      {uploadProgress}%
+                    </span>
+                  </div>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-emerald-200/70 dark:bg-emerald-900/50">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 transition-all duration-300 ease-out animate-pulse"
+                    style={{ width: `${Math.max(4, uploadProgress)}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80">
+                  Mohon tunggu, jangan menutup jendela ini selama proses upload dan analisis berjalan.
+                </p>
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={handleClose} className="text-xs font-medium">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleClose}
+                disabled={previewMutation.isPending}
+                className="text-xs font-medium"
+              >
                 Batal
               </Button>
               <Button
@@ -1228,12 +1362,42 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
               </table>
             </div>
 
+            {/* Commit / Import Execution Progress Bar */}
+            {commitMutation.isPending && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/30 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-2 font-semibold text-indigo-800 dark:text-indigo-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                    <span className="truncate">{commitStage || "Menyimpan data impor ke database..."}</span>
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0 font-mono">
+                    <span className="text-[11px] text-indigo-700/80 dark:text-indigo-400/80">
+                      {elapsedSeconds} dtk
+                    </span>
+                    <span className="rounded-md bg-indigo-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                      {commitProgress}%
+                    </span>
+                  </div>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-indigo-200/70 dark:bg-indigo-900/50">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-emerald-500 to-teal-500 transition-all duration-300 ease-out animate-pulse"
+                    style={{ width: `${Math.max(5, commitProgress)}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-indigo-700/80 dark:text-indigo-400/80">
+                  Sedang memproses {selectedRowIndexes.size} baris terpilih. Mohon tunggu hingga proses selesai.
+                </p>
+              </div>
+            )}
+
             {/* Footer Actions */}
             <div className="flex items-center justify-between pt-2">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setStep("upload")}
+                disabled={commitMutation.isPending}
                 className="text-xs font-medium gap-1"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
