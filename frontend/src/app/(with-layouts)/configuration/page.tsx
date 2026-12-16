@@ -588,10 +588,21 @@ export default function ConfigurationPage() {
       setSyncResultData(null);
       setSyncModalOpen(true);
 
-      const res = await apiClient.post("/sync/push", { hostUrl, apiKey: syncApiKey, includeFiles, allowUntrustedSsl });
+      const res = await apiClient.post(
+        "/sync/push",
+        { hostUrl, apiKey: syncApiKey, includeFiles, allowUntrustedSsl },
+        { timeout: 600_000 }
+      );
       return res.data;
     },
     onSuccess: (data: any) => {
+      if (data?.success === false) {
+        const failMsg = data?.message || "Gagal melakukan push ke host induk.";
+        setSyncModalStatus("error");
+        setSyncModalError(failMsg);
+        toast.error(failMsg);
+        return;
+      }
       setSyncModalStatus("success");
       setSyncResultData({
         recordsProcessed: data?.recordsProcessed,
@@ -624,10 +635,17 @@ export default function ConfigurationPage() {
         includeFiles, 
         allowUntrustedSsl,
         cleanBeforeSync,
-      }, { timeout: 300_000 });
+      }, { timeout: 600_000 });
       return res.data;
     },
     onSuccess: (data: any) => {
+      if (data?.success === false) {
+        const failMsg = data?.message || "Gagal melakukan pull dari host induk.";
+        setSyncModalStatus("error");
+        setSyncModalError(failMsg);
+        toast.error(failMsg);
+        return;
+      }
       setSyncModalStatus("success");
       setSyncResultData({
         recordsProcessed: data?.recordsProcessed,

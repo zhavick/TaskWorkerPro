@@ -407,10 +407,9 @@ public class SyncService : ISyncService
             var mergedCount = 0;
             if (dataEntry != null)
             {
-                using var dataReader = new StreamReader(dataEntry.Open(), Encoding.UTF8);
-                var dataJson = await dataReader.ReadToEndAsync();
-                var data = JsonSerializer.Deserialize<SyncDatabaseData>(dataJson, JsonOptions) ?? new SyncDatabaseData();
-                mergedCount = await MergeDatabaseDataAsync(data);
+                await using var dataStream = dataEntry.Open();
+                var data = await JsonSerializer.DeserializeAsync<SyncDatabaseData>(dataStream, JsonOptions) ?? new SyncDatabaseData();
+                mergedCount = await MergeDatabaseDataInBatchesAsync(data);
             }
             else if (sqlEntry != null)
             {
@@ -597,7 +596,7 @@ public class SyncService : ISyncService
                 await using var transaction = await _context.Database.BeginTransactionAsync();
                 try
                 {
-                    merged = await MergeDatabaseDataAsync(parsed.Data);
+                    merged = await MergeDatabaseDataInBatchesAsync(parsed.Data);
                     rolesLinked = await MergeUserRolesAsync(parsed.UserRoles);
                     await transaction.CommitAsync();
                 }
@@ -611,7 +610,7 @@ public class SyncService : ISyncService
         }
         else
         {
-            merged = await MergeDatabaseDataAsync(parsed.Data);
+            merged = await MergeDatabaseDataInBatchesAsync(parsed.Data);
             rolesLinked = await MergeUserRolesAsync(parsed.UserRoles);
         }
 
@@ -1497,15 +1496,107 @@ public class SyncService : ISyncService
         }
     }
 
+    private async Task<int> MergeDatabaseDataInBatchesAsync(
+        SyncDatabaseData data,
+        int maxRecordsPerBatch = SyncBatchPlanner.DefaultMaxRecordsPerBatch)
+    {
+        var totalCount = SyncBatchPlanner.CountTotalRecords(data);
+        if (totalCount <= maxRecordsPerBatch)
+        {
+            return await MergeDatabaseDataAsync(data);
+        }
+
+        var slices = SyncBatchPlanner.PartitionDataByDomainAndTime(data, maxRecordsPerBatch);
+        var totalMerged = 0;
+        for (int i = 0; i < slices.Count; i++)
+        {
+            var slice = slices[i];
+            var progressPct = 18 + (int)Math.Round((i + 1.0) / Math.Max(1, slices.Count) * 78.0);
+            SyncImportJobTracker.UpdateCurrentProgress(
+                Math.Clamp(progressPct, 18, 96),
+                $"Memproses Batch {i + 1}/{slices.Count}: {slice.DomainLabel} (Periode {slice.PeriodLabel})...",
+                totalMerged);
+
+            totalMerged += await MergeDatabaseDataAsync(slice.Data);
+            _context.ChangeTracker.Clear();
+            await Task.Yield();
+        }
+
+        return totalMerged;
+    }
+
     public async Task<SyncOperationResult> PushToHostAsync(SyncPushRequest request, string? triggeredByUserId)
     {
         var cleanUrl = request.HostUrl.TrimEnd('/');
         var candidates = await GetCandidateApiKeysAsync(request.ApiKey);
 
-        var payload = await PrepareSyncPayloadAsync(request.IncludeFiles);
+        if (request.IncludeFiles)
+        {
+            ConsolidateLocalUploads();
+        }
+
+        // Ambil data DB tanpa menggabungkan seluruh uploads/ ke satu string Base64 raksasa
+        var dbOnlyPayload = await PrepareSyncPayloadAsync(includeFiles: false);
+        var fileBatches = request.IncludeFiles
+            ? SyncBatchPlanner.PlanFileUploadBatches(_uploadBasePath)
+            : Array.Empty<SyncFileBatchSlice>();
+
+        long uploadsSize = fileBatches.Sum(b => b.TotalRawBytes);
+        int totalEntities = dbOnlyPayload.Manifest.EntityCount;
+
+        bool shouldBatchProactively =
+            totalEntities > SyncBatchPlanner.DefaultMaxRecordsPerBatch ||
+            fileBatches.Count > 1 ||
+            (fileBatches.Count == 1 &&
+             (fileBatches[0].RequiresBinaryChunkStream ||
+              fileBatches[0].TotalRawBytes > SyncBatchPlanner.DefaultMaxRawFileBatchBytes));
+
+        if (shouldBatchProactively)
+        {
+            return await ExecuteBatchedPushToHostAsync(
+                request,
+                cleanUrl,
+                candidates,
+                dbOnlyPayload,
+                uploadsSize,
+                triggeredByUserId,
+                SyncBatchPlanner.DefaultMaxRecordsPerBatch,
+                SyncBatchPlanner.DefaultMaxRawFileBatchBytes);
+        }
+
+        string? singleZipBase64 = null;
+        if (request.IncludeFiles && fileBatches.Count == 1)
+        {
+            singleZipBase64 = await SyncBatchPlanner.BuildFilesZipBase64Async(fileBatches[0].Files);
+            // Jika hasil Base64 melebihi ambang aman System.Text.Json (~120 MB chars), alihkan ke mode batch
+            if (singleZipBase64.Length > 120_000_000)
+            {
+                return await ExecuteBatchedPushToHostAsync(
+                    request,
+                    cleanUrl,
+                    candidates,
+                    dbOnlyPayload,
+                    uploadsSize,
+                    triggeredByUserId,
+                    SyncBatchPlanner.DefaultMaxRecordsPerBatch,
+                    SyncBatchPlanner.DefaultMaxRawFileBatchBytes);
+            }
+        }
+
+        var singlePayload = dbOnlyPayload with
+        {
+            Manifest = dbOnlyPayload.Manifest with
+            {
+                IncludesFiles = request.IncludeFiles,
+                UploadsSizeBytes = uploadsSize
+            },
+            FilesZipBase64 = singleZipBase64
+        };
+
         HttpResponseMessage? response = null;
         string? successfulKey = null;
         string? lastError = null;
+        Exception? lastException = null;
 
         foreach (var candidateKey in candidates)
         {
@@ -1515,25 +1606,52 @@ public class SyncService : ISyncService
 
             try
             {
-                response = await client.PostAsJsonAsync($"{cleanUrl}/api/sync/receive{queryParams}", payload, JsonOptions);
+                response = await client.PostAsJsonAsync($"{cleanUrl}/api/sync/receive{queryParams}", singlePayload, JsonOptions);
                 if (response.IsSuccessStatusCode)
                 {
                     successfulKey = candidateKey;
                     break;
                 }
-                else
+
+                lastError = await response.Content.ReadAsStringAsync();
+                if (SyncBatchPlanner.IsPayloadTooLargeError(null, response.StatusCode, lastError))
                 {
-                    lastError = await response.Content.ReadAsStringAsync();
-                    if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized &&
-                        response.StatusCode != System.Net.HttpStatusCode.Forbidden)
-                    {
-                        break;
-                    }
+                    _logger?.LogWarning("Single-shot push ditolak karena ukuran payload terlalu besar ({Status}). Beralih ke mode multi-batch data & waktu...", response.StatusCode);
+                    return await ExecuteBatchedPushToHostAsync(
+                        request,
+                        cleanUrl,
+                        new List<string> { candidateKey },
+                        dbOnlyPayload,
+                        uploadsSize,
+                        triggeredByUserId,
+                        maxRecordsPerBatch: 300,
+                        maxRawFileBatchBytes: 10L * 1024 * 1024);
+                }
+
+                if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized &&
+                    response.StatusCode != System.Net.HttpStatusCode.Forbidden)
+                {
+                    break;
                 }
             }
             catch (Exception ex)
             {
+                lastException = ex;
                 lastError = ex.Message;
+
+                if (SyncBatchPlanner.IsPayloadTooLargeError(ex))
+                {
+                    _logger?.LogWarning(ex, "Single-shot push melebihi batas ukuran JSON ({Msg}). Otomatis beralih ke mode multi-batch berdasarkan pembagian data & waktu...", ex.Message);
+                    return await ExecuteBatchedPushToHostAsync(
+                        request,
+                        cleanUrl,
+                        candidates,
+                        dbOnlyPayload,
+                        uploadsSize,
+                        triggeredByUserId,
+                        maxRecordsPerBatch: 300,
+                        maxRawFileBatchBytes: 10L * 1024 * 1024);
+                }
             }
         }
 
@@ -1572,14 +1690,508 @@ public class SyncService : ISyncService
             Direction = SyncDirection.Push,
             Status = opResult.Success ? SyncStatus.Success : SyncStatus.Failed,
             TargetHost = cleanUrl,
-            TotalRecordsSynced = payload.Manifest.EntityCount,
-            FileSizeBytes = payload.Manifest.UploadsSizeBytes,
-            SummaryJson = JsonSerializer.Serialize(new { payload.Manifest.EntityCount, request.IncludeFiles }),
+            TotalRecordsSynced = singlePayload.Manifest.EntityCount,
+            FileSizeBytes = uploadsSize,
+            SummaryJson = JsonSerializer.Serialize(new { singlePayload.Manifest.EntityCount, request.IncludeFiles, Mode = "Single" }),
             TriggeredByUserId = triggeredByUserId
         });
         await _context.SaveChangesAsync();
 
         return opResult;
+    }
+
+    private async Task<SyncOperationResult> ExecuteBatchedPushToHostAsync(
+        SyncPushRequest request,
+        string cleanUrl,
+        List<string> candidateKeys,
+        SyncPayload dbOnlyPayload,
+        long uploadsSize,
+        string? triggeredByUserId,
+        int maxRecordsPerBatch,
+        long maxRawFileBatchBytes)
+    {
+        var dataSlices = SyncBatchPlanner.PartitionDataByDomainAndTime(dbOnlyPayload.Data, maxRecordsPerBatch);
+        var fileSlices = request.IncludeFiles
+            ? SyncBatchPlanner.PlanFileUploadBatches(_uploadBasePath, maxRawFileBatchBytes)
+            : Array.Empty<SyncFileBatchSlice>();
+
+        var totalPlannedBatches = Math.Max(1, dataSlices.Count + fileSlices.Count);
+        var batchDetails = new List<string>();
+        int totalRecordsProcessed = 0;
+        int totalFilesSent = 0;
+        int executedBatches = 0;
+        string? workingKey = null;
+
+        try
+        {
+            // 1. Kirim Batch Data berdasarkan Urutan Domain & Periode Waktu (yyyy-MM)
+            for (int i = 0; i < dataSlices.Count; i++)
+            {
+                var slice = dataSlices[i];
+                var (sentOk, keyUsed, recs, subBatches, errMsg) = await SendDataSliceWithAutoSplitAsync(
+                    cleanUrl,
+                    workingKey != null ? new List<string> { workingKey } : candidateKeys,
+                    request.AllowUntrustedSsl,
+                    dbOnlyPayload.Manifest,
+                    slice,
+                    maxRecordsPerBatch);
+
+                if (!sentOk)
+                {
+                    return await RecordAndReturnBatchFailureAsync(
+                        cleanUrl,
+                        triggeredByUserId,
+                        $"Batch data {i + 1}/{totalPlannedBatches} [{slice.DomainLabel} - Periode {slice.PeriodLabel}] gagal: {errMsg}",
+                        totalRecordsProcessed,
+                        batchDetails);
+                }
+
+                if (workingKey == null && !string.IsNullOrEmpty(keyUsed))
+                {
+                    workingKey = keyUsed;
+                    await PersistWorkingSyncKeyAsync(cleanUrl, workingKey);
+                }
+
+                executedBatches += subBatches;
+                totalRecordsProcessed += recs;
+                batchDetails.Add(
+                    $"Batch Data {i + 1}/{dataSlices.Count} [{slice.DomainLabel} | Periode {slice.PeriodLabel}]: {slice.RecordCount} rekod berhasil dikirim" +
+                    (subBatches > 1 ? $" ({subBatches} sub-batch)" : ""));
+
+                if (i < dataSlices.Count - 1 || fileSlices.Count > 0)
+                {
+                    await Task.Delay(50);
+                }
+            }
+
+            // Jika seluruh tabel kosong tapi tetap push (misal hanya file), pastikan ada minimal 1 koneksi bila fileSlices kosong
+            if (dataSlices.Count == 0 && fileSlices.Count == 0)
+            {
+                var emptyPayload = dbOnlyPayload with { FilesZipBase64 = null };
+                var (ok, keyUsed, _, err) = await PostReceivePayloadWithCandidatesAsync(
+                    cleanUrl,
+                    candidateKeys,
+                    request.AllowUntrustedSsl,
+                    emptyPayload);
+                if (!ok)
+                {
+                    return await RecordAndReturnBatchFailureAsync(cleanUrl, triggeredByUserId, err ?? "Gagal mengirim payload kosong.", 0, batchDetails);
+                }
+                if (!string.IsNullOrEmpty(keyUsed))
+                {
+                    workingKey = keyUsed;
+                    await PersistWorkingSyncKeyAsync(cleanUrl, workingKey);
+                }
+                executedBatches++;
+            }
+
+            // 2. Kirim Batch Berkas Fisik berdasarkan Periode Waktu & Partisi Ukuran
+            for (int fIdx = 0; fIdx < fileSlices.Count; fIdx++)
+            {
+                var fileSlice = fileSlices[fIdx];
+                var keysToUse = workingKey != null ? new List<string> { workingKey } : candidateKeys;
+
+                var (fileOk, keyUsed, subFileBatches, fileErr) = await SendFileSliceWithAutoSplitAsync(
+                    cleanUrl,
+                    keysToUse,
+                    request.AllowUntrustedSsl,
+                    dbOnlyPayload.Manifest.SourceInstance,
+                    fileSlice);
+
+                if (!fileOk)
+                {
+                    return await RecordAndReturnBatchFailureAsync(
+                        cleanUrl,
+                        triggeredByUserId,
+                        $"Batch berkas {fIdx + 1}/{fileSlices.Count} [Periode {fileSlice.PeriodLabel}] gagal: {fileErr}",
+                        totalRecordsProcessed,
+                        batchDetails);
+                }
+
+                if (workingKey == null && !string.IsNullOrEmpty(keyUsed))
+                {
+                    workingKey = keyUsed;
+                    await PersistWorkingSyncKeyAsync(cleanUrl, workingKey);
+                }
+
+                executedBatches += subFileBatches;
+                totalFilesSent += fileSlice.Files.Count;
+                var mbLabel = $"{fileSlice.TotalRawBytes / (1024.0 * 1024.0):F2} MB";
+                batchDetails.Add(
+                    $"Batch Berkas {fIdx + 1}/{fileSlices.Count} [Periode {fileSlice.PeriodLabel}]: {fileSlice.Files.Count} berkas ({mbLabel}) berhasil dikirim" +
+                    (subFileBatches > 1 ? $" ({subFileBatches} part)" : ""));
+
+                if (fIdx < fileSlices.Count - 1)
+                {
+                    await Task.Delay(50);
+                }
+            }
+
+            _context.SyncHistories.Add(new SyncHistory
+            {
+                Direction = SyncDirection.Push,
+                Status = SyncStatus.Success,
+                TargetHost = cleanUrl,
+                TotalRecordsSynced = totalRecordsProcessed,
+                FileSizeBytes = uploadsSize,
+                SummaryJson = JsonSerializer.Serialize(new
+                {
+                    Mode = "BatchedByDataAndTime",
+                    TotalBatches = executedBatches,
+                    DataBatches = dataSlices.Count,
+                    FileBatches = fileSlices.Count,
+                    RecordsProcessed = totalRecordsProcessed,
+                    FilesSent = totalFilesSent
+                }),
+                TriggeredByUserId = triggeredByUserId
+            });
+            await _context.SaveChangesAsync();
+
+            return new SyncOperationResult
+            {
+                Success = true,
+                Message = $"Sinkronisasi bertahap (multi-batch data & waktu) berhasil: {totalRecordsProcessed} rekod dan {totalFilesSent} berkas dikirim dalam {executedBatches} batch.",
+                RecordsProcessed = totalRecordsProcessed,
+                FileSizeBytes = uploadsSize,
+                Status = SyncStatus.Success,
+                Details = batchDetails
+            };
+        }
+        catch (Exception ex)
+        {
+            return await RecordAndReturnBatchFailureAsync(
+                cleanUrl,
+                triggeredByUserId,
+                $"Push multi-batch terhenti: {ex.Message}",
+                totalRecordsProcessed,
+                batchDetails);
+        }
+    }
+
+    private async Task<(bool Success, string? WorkingKey, int RecordsProcessed, int SubBatchCount, string? Error)> SendDataSliceWithAutoSplitAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        SyncManifest baseManifest,
+        SyncDataBatchSlice slice,
+        int currentMaxRecords)
+    {
+        var batchPayload = new SyncPayload
+        {
+            Manifest = baseManifest with
+            {
+                IncludesFiles = false,
+                EntityCount = slice.RecordCount,
+                UploadsSizeBytes = 0
+            },
+            Data = slice.Data,
+            FilesZipBase64 = null
+        };
+
+        var (ok, keyUsed, opRes, err, isTooLarge) = await PostReceivePayloadWithCandidatesDetailedAsync(
+            cleanUrl,
+            candidateKeys,
+            allowUntrustedSsl,
+            batchPayload);
+
+        if (ok)
+        {
+            return (true, keyUsed, opRes?.RecordsProcessed ?? slice.RecordCount, 1, null);
+        }
+
+        // Jika satu slice data masih terlalu besar (misal catatan berisi HTML/gambar besar) dan jumlah rekod > 1, belah dua secara rekursif
+        if (isTooLarge && slice.RecordCount > 1)
+        {
+            var nextLimit = Math.Max(1, Math.Min(currentMaxRecords, slice.RecordCount) / 2);
+            var subSlices = SyncBatchPlanner.PartitionDataByDomainAndTime(slice.Data, nextLimit);
+            if (subSlices.Count > 1)
+            {
+                int accRecords = 0;
+                int accBatches = 0;
+                string? resolvedKey = keyUsed;
+
+                foreach (var sub in subSlices)
+                {
+                    var keys = resolvedKey != null ? new List<string> { resolvedKey } : candidateKeys;
+                    var subRes = await SendDataSliceWithAutoSplitAsync(cleanUrl, keys, allowUntrustedSsl, baseManifest, sub, nextLimit);
+                    if (!subRes.Success)
+                    {
+                        return (false, resolvedKey, accRecords, accBatches, subRes.Error);
+                    }
+                    resolvedKey ??= subRes.WorkingKey;
+                    accRecords += subRes.RecordsProcessed;
+                    accBatches += subRes.SubBatchCount;
+                }
+
+                return (true, resolvedKey, accRecords, accBatches, null);
+            }
+        }
+
+        return (false, keyUsed, 0, 0, err);
+    }
+
+    private async Task<(bool Success, string? WorkingKey, int SubBatchCount, string? Error)> SendFileSliceWithAutoSplitAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        string sourceInstance,
+        SyncFileBatchSlice fileSlice)
+    {
+        if (fileSlice.Files.Count == 0)
+        {
+            return (true, candidateKeys.FirstOrDefault(), 0, null);
+        }
+
+        // Jika berkas tunggal raksasa (> 85 MB), coba kompres dulu; bila Base64 > 120 MB kirim via binary chunk stream
+        if (fileSlice.RequiresBinaryChunkStream && fileSlice.Files.Count == 1)
+        {
+            return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0]);
+        }
+
+        string zipBase64 = await SyncBatchPlanner.BuildFilesZipBase64Async(fileSlice.Files);
+        if (zipBase64.Length > 120_000_000)
+        {
+            if (fileSlice.Files.Count == 1)
+            {
+                return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0]);
+            }
+
+            int mid = fileSlice.Files.Count / 2;
+            var leftFiles = fileSlice.Files.Take(mid).ToList();
+            var rightFiles = fileSlice.Files.Skip(mid).ToList();
+
+            var leftRes = await SendFileSliceWithAutoSplitAsync(
+                cleanUrl, candidateKeys, allowUntrustedSsl, sourceInstance,
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, leftFiles, leftFiles.Sum(f => f.SizeBytes), false));
+            if (!leftRes.Success) return leftRes;
+
+            var nextKeys = leftRes.WorkingKey != null ? new List<string> { leftRes.WorkingKey } : candidateKeys;
+            var rightRes = await SendFileSliceWithAutoSplitAsync(
+                cleanUrl, nextKeys, allowUntrustedSsl, sourceInstance,
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, rightFiles, rightFiles.Sum(f => f.SizeBytes), false));
+            return (rightRes.Success, rightRes.WorkingKey ?? leftRes.WorkingKey, leftRes.SubBatchCount + rightRes.SubBatchCount, rightRes.Error);
+        }
+
+        var filePayload = new SyncPayload
+        {
+            Manifest = new SyncManifest
+            {
+                SourceInstance = sourceInstance,
+                Version = "1.0.0",
+                ExportedAt = DateTimeOffset.UtcNow,
+                IncludesFiles = true,
+                EntityCount = 0,
+                UploadsSizeBytes = fileSlice.TotalRawBytes
+            },
+            Data = new SyncDatabaseData(),
+            FilesZipBase64 = zipBase64
+        };
+
+        var (ok, keyUsed, _, err, isTooLarge) = await PostReceivePayloadWithCandidatesDetailedAsync(
+            cleanUrl,
+            candidateKeys,
+            allowUntrustedSsl,
+            filePayload);
+
+        if (ok)
+        {
+            return (true, keyUsed, 1, null);
+        }
+
+        if (isTooLarge && fileSlice.Files.Count > 1)
+        {
+            int mid = fileSlice.Files.Count / 2;
+            var leftFiles = fileSlice.Files.Take(mid).ToList();
+            var rightFiles = fileSlice.Files.Skip(mid).ToList();
+
+            var leftRes = await SendFileSliceWithAutoSplitAsync(
+                cleanUrl, candidateKeys, allowUntrustedSsl, sourceInstance,
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, leftFiles, leftFiles.Sum(f => f.SizeBytes), false));
+            if (!leftRes.Success) return leftRes;
+
+            var nextKeys = leftRes.WorkingKey != null ? new List<string> { leftRes.WorkingKey } : candidateKeys;
+            var rightRes = await SendFileSliceWithAutoSplitAsync(
+                cleanUrl, nextKeys, allowUntrustedSsl, sourceInstance,
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, rightFiles, rightFiles.Sum(f => f.SizeBytes), false));
+            return (rightRes.Success, rightRes.WorkingKey ?? leftRes.WorkingKey, leftRes.SubBatchCount + rightRes.SubBatchCount, rightRes.Error);
+        }
+
+        if (isTooLarge && fileSlice.Files.Count == 1)
+        {
+            return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0]);
+        }
+
+        return (false, keyUsed, 0, err);
+    }
+
+    private async Task<(bool Success, string? WorkingKey, int SubBatchCount, string? Error)> SendLargeSingleFileBinaryChunksAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        SyncFileEntryPlan file)
+    {
+        if (!File.Exists(file.FullPath))
+        {
+            return (true, candidateKeys.FirstOrDefault(), 0, null);
+        }
+
+        var relPath = file.RelativeUploadPath.StartsWith("uploads/", StringComparison.OrdinalIgnoreCase)
+            ? file.RelativeUploadPath["uploads/".Length..]
+            : file.RelativeUploadPath;
+
+        long totalBytes = file.SizeBytes;
+        int chunkSize = SyncBatchPlanner.BinaryStreamChunkSizeBytes;
+        int totalChunks = Math.Max(1, (int)Math.Ceiling((double)totalBytes / chunkSize));
+        string? resolvedKey = null;
+
+        await using var fs = File.OpenRead(file.FullPath);
+        var buffer = new byte[Math.Min(chunkSize, (int)Math.Max(1, Math.Min(totalBytes, chunkSize)))];
+
+        for (int chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++)
+        {
+            int bytesToRead = (int)Math.Min(chunkSize, totalBytes - fs.Position);
+            int read = 0;
+            while (read < bytesToRead)
+            {
+                int r = await fs.ReadAsync(buffer.AsMemory(read, bytesToRead - read));
+                if (r == 0) break;
+                read += r;
+            }
+
+            var keys = resolvedKey != null ? new List<string> { resolvedKey } : candidateKeys;
+            bool chunkSent = false;
+            string? lastErr = null;
+
+            foreach (var candidateKey in keys)
+            {
+                var client = CreateHttpClient(candidateKey, allowUntrustedSsl);
+                var encKey = Uri.EscapeDataString(candidateKey);
+                var encRel = Uri.EscapeDataString(relPath);
+                var url = $"{cleanUrl}/api/sync/receive-file-chunk?relPath={encRel}&chunkIndex={chunkIndex}&totalChunks={totalChunks}&apiKey={encKey}&key={encKey}&syncKey={encKey}";
+
+                try
+                {
+                    using var content = new ByteArrayContent(buffer, 0, read);
+                    content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                    using var resp = await client.PostAsync(url, content);
+
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        resolvedKey ??= candidateKey;
+                        chunkSent = true;
+                        break;
+                    }
+
+                    lastErr = $"{resp.StatusCode}: {await resp.Content.ReadAsStringAsync()}";
+                    if (resp.StatusCode != System.Net.HttpStatusCode.Unauthorized &&
+                        resp.StatusCode != System.Net.HttpStatusCode.Forbidden)
+                    {
+                        break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lastErr = ex.Message;
+                }
+            }
+
+            if (!chunkSent)
+            {
+                return (false, resolvedKey, chunkIndex, $"Gagal mengirim chunk {chunkIndex + 1}/{totalChunks} berkas '{relPath}': {lastErr}");
+            }
+        }
+
+        return (true, resolvedKey, totalChunks, null);
+    }
+
+    private async Task<(bool Success, string? WorkingKey, SyncOperationResult? Result, string? Error)> PostReceivePayloadWithCandidatesAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        SyncPayload payload)
+    {
+        var (ok, key, res, err, _) = await PostReceivePayloadWithCandidatesDetailedAsync(cleanUrl, candidateKeys, allowUntrustedSsl, payload);
+        return (ok, key, res, err);
+    }
+
+    private async Task<(bool Success, string? WorkingKey, SyncOperationResult? Result, string? Error, bool IsPayloadTooLarge)> PostReceivePayloadWithCandidatesDetailedAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        SyncPayload payload)
+    {
+        HttpResponseMessage? response = null;
+        string? lastError = null;
+        bool tooLarge = false;
+
+        foreach (var candidateKey in candidateKeys)
+        {
+            var client = CreateHttpClient(candidateKey, allowUntrustedSsl);
+            var encKey = Uri.EscapeDataString(candidateKey);
+            var queryParams = $"?apiKey={encKey}&key={encKey}&syncKey={encKey}";
+
+            try
+            {
+                response = await client.PostAsJsonAsync($"{cleanUrl}/api/sync/receive{queryParams}", payload, JsonOptions);
+                if (response.IsSuccessStatusCode)
+                {
+                    var opRes = await response.Content.ReadFromJsonAsync<SyncOperationResult>(JsonOptions);
+                    return (true, candidateKey, opRes, null, false);
+                }
+
+                lastError = await response.Content.ReadAsStringAsync();
+                if (SyncBatchPlanner.IsPayloadTooLargeError(null, response.StatusCode, lastError))
+                {
+                    return (false, candidateKey, null, lastError, true);
+                }
+
+                if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized &&
+                    response.StatusCode != System.Net.HttpStatusCode.Forbidden)
+                {
+                    break;
+                }
+            }
+            catch (Exception ex)
+            {
+                lastError = ex.Message;
+                if (SyncBatchPlanner.IsPayloadTooLargeError(ex))
+                {
+                    tooLarge = true;
+                    return (false, null, null, lastError, true);
+                }
+            }
+        }
+
+        var failMsg = $"Push to host failed ({(response != null ? response.StatusCode.ToString() : "No response")}): {lastError}";
+        return (false, null, null, failMsg, tooLarge);
+    }
+
+    private async Task<SyncOperationResult> RecordAndReturnBatchFailureAsync(
+        string cleanUrl,
+        string? triggeredByUserId,
+        string failMsg,
+        int partialRecordsSynced,
+        List<string> completedBatchDetails)
+    {
+        _context.SyncHistories.Add(new SyncHistory
+        {
+            Direction = SyncDirection.Push,
+            Status = SyncStatus.Failed,
+            TargetHost = cleanUrl,
+            TotalRecordsSynced = partialRecordsSynced,
+            ErrorMessage = failMsg,
+            TriggeredByUserId = triggeredByUserId
+        });
+        await _context.SaveChangesAsync();
+
+        return new SyncOperationResult
+        {
+            Success = false,
+            Message = failMsg,
+            RecordsProcessed = partialRecordsSynced,
+            Status = SyncStatus.Failed,
+            Details = completedBatchDetails
+        };
     }
 
     public async Task<SyncOperationResult> PullFromHostAsync(SyncPullRequest request, string? triggeredByUserId)

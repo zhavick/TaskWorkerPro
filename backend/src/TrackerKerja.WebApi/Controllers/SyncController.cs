@@ -179,6 +179,63 @@ public class SyncController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("receive-file-chunk")]
+    [AllowAnonymous]
+    [DisableRequestSizeLimit]
+    public async Task<IActionResult> ReceiveFileChunk(
+        [FromQuery] string relPath,
+        [FromQuery] int chunkIndex = 0,
+        [FromQuery] int totalChunks = 1,
+        [FromServices] IWebHostEnvironment? env = null)
+    {
+        if (!IsSyncAuthorized())
+        {
+            return Unauthorized(new { success = false, message = "Akses Ditolak: Diperlukan API Key sinkronisasi (X-Sync-ApiKey) yang valid atau otorisasi Administrator." });
+        }
+
+        if (string.IsNullOrWhiteSpace(relPath) || chunkIndex < 0 || totalChunks < 1 || chunkIndex >= totalChunks)
+        {
+            return BadRequest(new { success = false, message = "Parameter chunk berkas tidak valid." });
+        }
+
+        var contentRoot = env?.ContentRootPath ?? Directory.GetCurrentDirectory();
+        var uploadsRoot = Path.GetFullPath(Path.Combine(contentRoot, "uploads"))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+        var cleanRel = relPath.Replace('\\', '/').TrimStart('/');
+        if (cleanRel.StartsWith("uploads/", StringComparison.OrdinalIgnoreCase))
+        {
+            cleanRel = cleanRel["uploads/".Length..].TrimStart('/');
+        }
+
+        var destinationPath = Path.GetFullPath(Path.Combine(uploadsRoot, cleanRel));
+        if (!destinationPath.StartsWith(uploadsRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { success = false, message = "Path berkas tidak diizinkan." });
+        }
+
+        var dir = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var fileMode = chunkIndex == 0 ? FileMode.Create : FileMode.Append;
+        await using (var fs = new FileStream(destinationPath, fileMode, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        {
+            await Request.Body.CopyToAsync(fs);
+        }
+
+        return Ok(new
+        {
+            success = true,
+            relPath = cleanRel,
+            chunkIndex,
+            totalChunks,
+            completed = chunkIndex == totalChunks - 1
+        });
+    }
+
     [HttpGet("export-package")]
     [HttpGet("package")]
     [AllowAnonymous]
