@@ -1586,10 +1586,6 @@ public class SyncService : ISyncService
     {
         await EnsureEnterpriseTablesAndColumnsExistAsync();
         var cleanUrl = request.HostUrl.TrimEnd('/');
-        if (request.CleanBeforeSync)
-        {
-            await ClearTransactionalDataAsync();
-        }
 
         var candidates = await GetCandidateApiKeysAsync(request.ApiKey);
 
@@ -1671,6 +1667,11 @@ public class SyncService : ISyncService
                 Message = failMsg,
                 Status = SyncStatus.Failed
             };
+        }
+
+        if (request.CleanBeforeSync)
+        {
+            await ClearTransactionalDataAsync();
         }
 
         var contentType = response.Content.Headers.ContentType?.MediaType ?? "";

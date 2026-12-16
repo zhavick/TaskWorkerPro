@@ -1380,7 +1380,9 @@ Pada **Daftar Tugas** (`/tasks`), klik **Cek Duplikasi** untuk menampilkan popup
 ### 30.3 Auto-Split Download Paket Sinkronisasi > 200 MB & CLI Import Server
 - **Unduhan Otomatis Terpecah**: Jika paket ekspor `.ZIP` / `.SQL` pada **Konfigurasi → Sinkronisasi** melebihi **200 MB**, sistem otomatis memecahnya menjadi beberapa file **100 MB** (`Part 1`, `Part 2`, dst.) untuk diunduh secara aman per bagian.
 - **Perbandingan Pre-Sync Lengkap**: Sebelum sinkronisasi, dialog perbandingan kini juga menampilkan jumlah **Invoice**, **Item Invoice**, **Pembayaran Invoice**, dan **Master Item Invoice**.
-- **Impor via Terminal Server (CLI)**: Administrator server dapat menjalankan `./import-cli.ps1 <file.zip|.sql>` (Windows) atau `./import-cli.sh <file.zip|.sql>` (Linux/Docker) langsung dari terminal tanpa timeout browser.
+- **Impor via Terminal Server (CLI) — File Lokal & Server Induk**:
+  - **Dari Server Induk (Remote Host)**: Administrator dapat menjalankan CLI import langsung dari server induk dengan 5 informasi: **1. Token** (`--token` / `-Token`), **2. Password Admin** (`--admin-password` / `-AdminPassword`), **3. Host Server Induk** (`--host` / `-HostUrl`), **4. SSL Enable (`true`/`false`)** (`--ssl` / `-Ssl`), dan **5. Pengosongan Data (`true`/`false`)** (`--clean` / `-Clean`), atau mode interaktif (`.\import-cli.ps1 -Remote` / `./import-cli.sh --remote`).
+  - **Dari File Lokal**: Jalankan `.\import-cli.ps1 -File <file.zip|.sql>` (Windows) atau `./import-cli.sh <file.zip|.sql>` (Linux/Docker) langsung dari terminal tanpa timeout browser.
 
 ### 30.4 Impor/Ekspor Excel, Master Data & Developer Tools
 - **Progress Bar Impor Excel**: Modal *Impor Tugas dari Excel* kini menampilkan progress bar selama proses unggah/analisis maupun penyimpanan data.

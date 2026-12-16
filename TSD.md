@@ -2725,7 +2725,9 @@ Dokumen TSD ini menjadi acuan teknis definitif bagi arsitektur sistem, pengemban
 - `POST /api/sync/compare` (`SyncPingResponse` / `SyncCompareResult`): menambahkan baris hitungan `InvoiceItems`, `InvoicePayments`, dan `MasterInvoiceItems`.
 
 ### B.4 Server-Side CLI Import Runner (`CliImportRunner.cs`, `Program.cs`)
-- Menambahkan mode eksekusi CLI `dotnet run -- --import-cli --file <path.zip|.sql> [--clean]` (serta wrapper `import-cli.ps1` & `import-cli.sh`) yang menjalankan pipeline impor `ISyncService` secara langsung di server tanpa HTTP timeout.
+- Mendukung 2 mode eksekusi CLI tanpa HTTP timeout (beserta wrapper `import-cli.ps1` & `import-cli.sh`):
+  1. **Import Langsung dari Server Induk (`--host` / `--remote`)**: mewajibkan verifikasi `Password Admin` terhadap akun Administrator aktif di `AppDbContext` (`VerifyAdminPasswordAsync`), lalu menerima 5 parameter: `--token` (Sync API Key / JWT), `--admin-password`, `--host` (URL server induk), `--ssl <true|false>` (mengatur skema HTTPS/HTTP & `AllowUntrustedSsl`), dan `--clean <true|false>` (`CleanBeforeSync`, dieksekusi hanya setelah paket dari host induk berhasil ditarik). Mendukung mode non-interaktif maupun prompt interaktif terminal.
+  2. **Import dari File Lokal**: `dotnet TrackerKerja.WebApi.dll import <path.zip|.sql> [--clean true|false]`.
 
 ### B.5 Penyelarasan Ekspor Excel, Progress Bar Impor Excel & Master Data
 - `ClosedXmlExportService.cs`: `BuildStandardWorkbook` disesuaikan ke struktur multi-sheet 26 kolom `Task Tracker v2.xlsx`; `BuildArmsWorkbook` disesuaikan dengan template resmi `task_tracker_company_export`; frontend `export-excel-dialog.tsx` memperbaiki regex parsing `Content-Disposition` UTF-8.

@@ -218,16 +218,37 @@ Endpoint `/api/sync/*` yang bisa diakses tanpa login hanya menerima `SYNC_API_KE
 
 
 ### 7.4 Impor Paket Sinkronisasi via CLI Server & Auto-Split Download (> 200 MB)
-- **Impor Paket via Terminal Server / Docker (Tanpa Timeout HTTP)**:
+- **Impor Langsung dari Server Induk via CLI (5 Parameter Wajib Otorisasi Admin)**:
   - Linux / macOS / Docker Host:
     ```bash
-    ./import-cli.sh /path/to/trackerkerja_sync_package.zip --docker trackerkerja_backend
+    ./import-cli.sh \
+      --token "TOKEN_SINKRONISASI_ATAU_JWT" \
+      --admin-password "PASSWORD_ADMIN" \
+      --host "https://tracker.saidilmuna.space" \
+      --ssl true \
+      --clean false \
+      --docker trackerkerja_backend
+    ```
+    *(Atau jalankan `./import-cli.sh --remote --docker trackerkerja_backend` untuk prompt interaktif 5 parameter di terminal).*
+  - Windows PowerShell:
+    ```powershell
+    .\import-cli.ps1 `
+      -Token "TOKEN_SINKRONISASI_ATAU_JWT" `
+      -AdminPassword "PASSWORD_ADMIN" `
+      -HostUrl "https://tracker.saidilmuna.space" `
+      -Ssl true `
+      -Clean false
+    ```
+    *(Atau jalankan `.\import-cli.ps1 -Remote` untuk prompt interaktif).*
+- **Impor Paket File Lokal (`.ZIP` / `.SQL`) via Terminal Server / Docker**:
+  - Linux / macOS / Docker Host:
+    ```bash
+    ./import-cli.sh /path/to/trackerkerja_sync_package.zip --clean false --docker trackerkerja_backend
     ```
   - Windows PowerShell:
     ```powershell
-    .\import-cli.ps1 -File "C:\path\to\trackerkerja_sync_package.zip"
+    .\import-cli.ps1 -File "C:\path\to\trackerkerja_sync_package.zip" -Clean false
     ```
-  - Opsi `--clean` dapat ditambahkan bila ingin mengosongkan data operasional terlebih dahulu sebelum impor.
 - **Auto-Split Download Paket Ekspor > 200 MB**:
   - Jika hasil ekspor `.ZIP` atau `.SQL` dari menu Konfigurasi melebihi **200 MB**, backend otomatis memecahnya menjadi partisi **100 MB** (`POST /api/sync/export/prepare` & `GET /api/sync/export/part/{token}/{partNumber}`) agar aman melewati reverse proxy dan batas browser.
 - **Catatan Deploy Docker & Seed Terbaru**:

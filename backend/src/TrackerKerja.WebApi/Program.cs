@@ -18,7 +18,7 @@ if (cliOptions.IsCliCommand && (cliOptions.ShowHelp || !string.IsNullOrWhiteSpac
     return;
 }
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(cliOptions.IsCliCommand ? Array.Empty<string>() : args);
 
 // 1. Controller Services
 builder.Services.AddControllers(options =>
@@ -257,7 +257,11 @@ if (cliOptions.IsCliCommand)
 {
     using var cliScope = app.Services.CreateScope();
     var syncService = cliScope.ServiceProvider.GetRequiredService<ISyncService>();
-    Environment.ExitCode = await CliImportRunner.ExecuteAsync(cliOptions, syncService);
+    var dbContext = cliScope.ServiceProvider.GetRequiredService<AppDbContext>();
+    Environment.ExitCode = await CliImportRunner.ExecuteAsync(
+        cliOptions,
+        syncService,
+        adminVerifier: (password, email) => CliImportRunner.VerifyAdminPasswordAsync(dbContext, password, email));
     return;
 }
 
