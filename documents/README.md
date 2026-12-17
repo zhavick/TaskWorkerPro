@@ -1,6 +1,6 @@
 # 🚀 Work Tracker Pro (TrackerKerja Modern)
 
-> **Enterprise Work Task Management, Multi-Timer Timesheet Tracking, Attendance Management, Master Client & Invoice Billing, Cross-Company Project Client Sharing, Server-Side CLI Import, Auto-Split 100MB Sync Export, & MaktabIT Multi-Tenancy Platform (v4.7 Cross-Company Project Sharing, Auto-Split Sync Export, Server-Side CLI Import, Master Invoice Items & Task Tracker v2/ARMS Export Edition)**
+> **Enterprise Work Task Management, Multi-Timer Timesheet Tracking, Attendance Management, Master Client & Invoice Billing, Cross-Company Project Client Sharing, Company-Scoped Partial Data Purge (`RESET-PARTIAL-<ALIAS>`), Auto-Batched & Auto-Split Sync, Server-Side Remote CLI Import, & MaktabIT Multi-Tenancy Platform (v4.8 Company Partial Purge, Complete Task Excel Export, Batched Sync & Remote Host CLI Import Edition)**
 
 [![Next.js 16](https://img.shields.io/badge/Next.js-16%20TurboPack-black?logo=next.js&logoColor=white)](https://nextjs.org/)
 [![ASP.NET Core 8.0](https://img.shields.io/badge/ASP.NET%20Core-8.0%20Web%20API-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
@@ -15,9 +15,23 @@
 
 ---
 
-## 🌟 Fitur Unggulan Sistem (v4.7 Modern)
+## 🌟 Fitur Unggulan Sistem (v4.8 Modern)
 
-### 🆕 Pembaruan v4.7 (14 Desember 2026)
+### 🆕 Pembaruan v4.8 (17 Desember 2026)
+- **Pembersihan Data (Purge) Parsial per Perusahaan Ber-Task (`RESET-PARTIAL-<COMPANY ALIAS>`) & Reset Total (`RESET-TOTAL`)**:
+  - Pada `/configuration` → tab **Pemeliharaan Data**, Administrator kini dapat memilih antara **Reset Total (`RESET-TOTAL`)**, **Reset Parsial per Perusahaan (`RESET-PARTIAL-<COMPANY ALIAS>`)**, atau **Pembersihan Modular Global (`KONFIRMASI`)**.
+  - Dropdown **Reset Parsial per Perusahaan** secara otomatis **hanya menampilkan perusahaan yang memiliki data tugas (task)** aktif (`GET /api/settings/maintenance/stats` → `companiesWithTasks`).
+  - Eksekusi `POST /api/settings/maintenance/purge` dengan kata kunci `RESET-PARTIAL-<COMPANY ALIAS>` (mis. `RESET-PARTIAL-ELISTEC`) membersihkan tugas, sesi kerja, serta kategori operasional terpilih milik perusahaan tersebut saja, sementara seluruh data perusahaan lain yang di-*maintain*, Master Data, Pengumuman, dan akun Administrator tetap **100% utuh** tanpa perlu proses eksport dan import ulang.
+- **Kelengkapan 6 Kolom Ekspor Excel Tugas (`start_date`, `jenis_task`, `module_name`, `complete_date`, `kendala`, `solusi`)**:
+  - Seluruh jalur ekspor Excel tugas (Format Standar `Task Tracker v2.xlsx`, Format `ARMS`, dan Laporan `/reports`) kini selalu melengkapi nilai kolom `start_date`, `jenis_task`, `module_name`, `complete_date` (`completed_date`), `kendala`, dan `solusi`, serta menjaga nilainya saat diimpor ulang.
+- **Auto-Batching Sinkronisasi & Impor Skala Besar (Anti Error JSON > 289 MB)**:
+  - `SyncBatchPlanner` memecah pengiriman payload sinkronisasi (*Push/Pull/Import*) secara otomatis berdasarkan **Tier Domain Data** dan **Jendela Waktu Bulanan (`yyyy-MM`)** ditambah *binary chunk streaming* berkas `20 MB` (`POST /api/sync/receive-file-chunk`) serta *auto-fallback*, sehingga bebas dari error `The JSON value of length ... is too large and not supported`.
+- **CLI Import Langsung dari Server Induk dengan Otorisasi 5 Parameter**:
+  - `CliImportRunner` (`import-cli.ps1` & `import-cli.sh`) mendukung penarikan & impor data langsung dari **Server Induk** di terminal dengan memvalidasi 5 parameter: **1. Token**, **2. Password Admin** (diverifikasi terhadap akun Administrator di basis data), **3. Host Server Induk**, **4. SSL Enable (`true`/`false`)**, dan **5. Pengosongan Data (`true`/`false`)**, di samping mode impor dari file lokal `.zip`/`.sql`.
+- **Pembaruan Modul Buku Panduan Pengguna In-App (`/guide` & Modal Bantuan `?`)**:
+  - Modul panduan interaktif di dalam aplikasi diperbarui penuh ke standar **v4.8** (19 Bab) mencakup modul Invoice & Pembayaran, DMS/Ticketing/Pesan, Sharing Proyek Client, Sinkronisasi Auto-Batch/CLI, serta Pembersihan Data `RESET-PARTIAL-<COMPANY ALIAS>`.
+
+### 🔄 Pembaruan v4.7 (14 Desember 2026)
 - **Kolaborasi & Sharing Client pada Detail Proyek (`/projects/[id]` & `/projects`)**:
   - Endpoint baru `GET /api/projects/share-targets` menampilkan seluruh perusahaan client terdaftar beserta daftar user yang memiliki akses login (`Dapat Login` vs `Belum Disetujui`).
   - Administrator/PM perusahaan pemilik proyek dapat langsung membagikan proyek ke perusahaan client mana pun serta memilih user target untuk notifikasi (`PUT /api/projects/{id}/share`).

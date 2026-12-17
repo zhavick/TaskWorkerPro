@@ -1,9 +1,9 @@
 # Buku Panduan Pengguna (User Guide)
 # Work Tracker Pro (TrackerKerja Modern)
 
-> **Versi Aplikasi**: 4.7 (Kolaborasi & Sharing Client Proyek, Auto-Split Paket Sync 100MB, CLI Import Server, Master Item Invoice, Ekspor Excel Task Tracker v2/ARMS & Perbaikan Notifikasi)  
+> **Versi Aplikasi**: 4.8 (Pembersihan Data Parsial per Perusahaan Ber-Task `RESET-PARTIAL-<COMPANY ALIAS>`, Kelengkapan 6 Kolom Ekspor Tugas Excel, Auto-Batching Sinkronisasi Anti-Overflow JSON, CLI Import Server Induk & Pembaruan Modul User Guide In-App)  
 > **Target Pengguna**: Seluruh Karyawan, System Analyst, Developer, QA, Technical Writer, Project Lead, dan Administrator  
-> **Terakhir Diperbarui**: 14 Desember 2026  
+> **Terakhir Diperbarui**: 17 Desember 2026  
 
 ---
 
@@ -126,9 +126,11 @@
     - 26.2 [Penggunaan Gambar Grafis Biasa & Reset Bawaan](#262-penggunaan-gambar-grafis-biasa--reset-bawaan)
 27. [Harmonisasi Tombol Simpan Konfigurasi (Single-Action Sticky Bar)](#27-harmonisasi-tombol-simpan-konfigurasi-single-action-sticky-bar)
 28. [Prosedur Pengosongan Basis Data (Clean Data) & Impor Paket 500MB](#28-prosedur-pengosongan-basis-data-clean-data--impor-paket-500mb)
-29. [Pembaruan v4.6: Fitur & Panduan Terbaru](#29-pembaruan-v46-fitur--panduan-terbaru)
     - 28.1 [Fitur Pengosongan Data Operasional (Clean Data)](#281-fitur-pengosongan-data-operasional-clean-data)
     - 28.2 [Sinkronisasi Remote dengan Kunci Rahasia Host & Impor Paket 500MB](#282-sinkronisasi-remote-dengan-kunci-rahasia-host--impor-paket-500mb)
+29. [Pembaruan v4.6: Fitur & Panduan Terbaru](#29-pembaruan-v46-fitur--panduan-terbaru)
+30. [Pembaruan v4.7: Kolaborasi Client Proyek, Auto-Split Sync, CLI Import & Penyempurnaan](#30-pembaruan-v47-kolaborasi-client-proyek-auto-split-sync-cli-import--penyempurnaan)
+31. [Pembaruan v4.8: Reset Parsial per Perusahaan Ber-Task, Ekspor Tugas Lengkap & Auto-Batch Sync](#31-pembaruan-v48-reset-parsial-per-perusahaan-ber-task-ekspor-tugas-lengkap--auto-batch-sync)
 
 ---
 
@@ -1390,3 +1392,44 @@ Pada **Daftar Tugas** (`/tasks`), klik **Cek Duplikasi** untuk menampilkan popup
 - **Master Data Rincian Item Invoice & Hari Libur**: Kelola master rincian item invoice melalui **Konfigurasi** atau `/invoices/items`; penambahan **Master Hari Libur** langsung memperbarui tabel grid secara instan.
 - **Simpan Hasil Beautifier ke Catatan**: Pada **Developer Tools** (JSON & SQL Beautifier), klik tombol simpan untuk menyimpan hasil format langsung sebagai **Catatan Kerja**.
 - **Akses Langsung Halaman Invoice**: URL `/invoices` dapat diakses langsung untuk peninjauan tagihan.
+
+---
+
+## 31. Pembaruan v4.8: Reset Parsial per Perusahaan Ber-Task, Ekspor Tugas Lengkap & Auto-Batch Sync
+
+> Terakhir diperbarui: 17 Desember 2026.
+
+### 31.1 Pembersihan Data (Purge) Parsial per Perusahaan yang Memiliki Task (`RESET-PARTIAL-<COMPANY ALIAS>`)
+Pada halaman **Konfigurasi → Pemeliharaan Data** (`/configuration`), Administrator kini dapat melakukan pembersihan data tanpa harus mengosongkan seluruh perusahaan:
+1. **Opsi 1: Reset Total Data Operasional (`RESET-TOTAL`)**
+   - Menghapus seluruh data operasional di semua perusahaan sekaligus, namun tetap mempertahankan akun Administrator, Master Data, dan Pengumuman.
+2. **Opsi 2: Reset Parsial per Perusahaan (`RESET-PARTIAL-<COMPANY ALIAS>`)**
+   - Dropdown perusahaan **hanya menampilkan perusahaan yang memiliki data tugas (task)** aktif saat ini.
+   - Pilih perusahaan target, tentukan kategori data operasional perusahaan tersebut yang ingin dibersihkan (**Tugas, Subtugas & Sesi Kerja** wajib dicentang; opsional: **Proyek Perusahaan**, **Catatan Kerja**, **Presensi Karyawan**, dan **User Non-Admin Perusahaan**).
+   - Klik **Reset Parsial**, lalu ketik kode konfirmasi sesuai alias perusahaan yang tampil di layar, misalnya `RESET-PARTIAL-ELISTEC` atau `RESET-PARTIAL-MAKTABIT`.
+   - **Keunggulan Utama**: Seluruh data milik perusahaan lain yang sedang di-*maintain* tetap **100% aman dan utuh**, sehingga Administrator **tidak perlu melakukan proses eksport dan import ulang**.
+3. **Opsi 3: Pembersihan Modular Global (`KONFIRMASI`)**
+   - Membersihkan kategori data tertentu secara selektif lintas perusahaan.
+
+### 31.2 Kelengkapan Kolom Ekspor Tugas ke Excel
+Hasil ekspor data tugas ke Excel (baik **Format Standar `Task Tracker v2`**, **Format `ARMS`**, maupun pada menu **Laporan** `/reports`) kini selalu mengisi keenam kolom operasional secara lengkap:
+1. `start_date` (tanggal mulai pengerjaan tugas)
+2. `jenis_task` (kategori/tipe pekerjaan tugas)
+3. `module_name` (nama modul atau nama proyek terkait)
+4. `complete_date` / `completed_date` (tanggal penyelesaian pada tugas berstatus selesai)
+5. `kendala` (catatan hambatan teknis / *obstacle*)
+6. `solusi` (catatan solusi atau tindak lanjut teknis)
+
+Seluruh kolom di atas juga otomatis dikenali dan dipertahankan saat berkas Excel diimpor kembali ke sistem.
+
+### 31.3 Pembagian Batch Otomatis pada Sinkronisasi & Impor Data Besar
+- Apabila volume data sinkronisasi/impor sangat besar (misalnya ratusan megabyte yang sebelumnya memicu pesan *`The JSON value of length ... is too large and not supported`*), sistem secara otomatis membagi pengiriman menjadi beberapa **batch terstruktur per kategori data dan periode waktu bulanan (`yyyy-MM`)** serta mengalirkan berkas lampiran per potongan `20 MB`.
+- Proses berjalan otomatis tanpa perlu memecah data secara manual.
+
+### 31.4 Panduan CLI Import melalui Server Induk (5 Informasi Wajib)
+Administrator dapat menjalankan impor langsung dari **Server Induk** melalui terminal server menggunakan `import-cli.ps1` (Windows) atau `import-cli.sh` (Linux/Docker) dengan menyertakan 5 informasi:
+1. **Token** (`-Token` / `--token`): Sync API Key atau JWT Bearer Token server induk.
+2. **Password Admin** (`-AdminPassword` / `--admin-password`): Kata sandi akun Administrator aktif untuk verifikasi otorisasi lokal.
+3. **Host Server Induk** (`-HostUrl` / `--host`): Alamat URL server induk (contoh: `https://tracker.saidilmuna.space`).
+4. **SSL Enable** (`-Ssl` / `--ssl`): `true` atau `false`.
+5. **Pengosongan Data** (`-Clean` / `--clean`): `true` (kosongkan data sebelum impor) atau `false` (gabungkan/*upsert*).

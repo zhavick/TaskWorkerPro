@@ -2,11 +2,11 @@
 # WORK TRACKER PRO (TRACKERKERJA MODERN)
 
 > **Dokumen Spesifikasi Teknis: Arsitektur Pengambilan Data, Controller, API Endpoint, Layanan Backend, Desain Basis Data Relasional, dan Otomasi Deployment**  
-> **Versi Sistem:** v4.7 Cross-Company Project Client Sharing, Auto-Split 100MB Sync Export, Server-Side CLI Import, Master Invoice Items, Task Tracker v2/ARMS Export & Notifications Fix Edition  
+> **Versi Sistem:** v4.8 Company-Scoped Partial Data Purge (`RESET-PARTIAL-<ALIAS>`), Complete 6-Column Task Excel Export, Auto-Batched Domain/Time-Window Sync, Remote Host CLI Import & Updated In-App User Guide Edition  
 > **Target Framework:** Next.js 16 (React 19, TypeScript), .NET 8.0 (C# 12 Web API), Entity Framework Core 8  
 > **Mesin Basis Data:** PostgreSQL 16 & SQLite 3 (Write-Ahead Logging / WAL Mode)  
 > **Status Dokumen:** Approved & Published  
-> **Tanggal Rilis:** 14 Desember 2026  
+> **Tanggal Rilis:** 17 Desember 2026  
 
 ---
 
@@ -58,6 +58,8 @@
    - 4.4 Keamanan File Upload & MIME Whitelisting
 5. [LAMPIRAN A: PEMBARUAN TEKNIS v4.6](#lampiran-a-pembaruan-teknis-v46-10-desember-2026)
    - A.1 Preferensi Notifikasi · A.2 Perbandingan Data Pra-Sinkronisasi · A.3 Durasi Tugas & Jadwal Presensi · A.4 Impor Excel & Rekonsiliasi · A.5 Dashboard PM · A.6 Profil & Karir · A.7 Ekspor/Impor & Lain-lain
+6. [LAMPIRAN B: PEMBARUAN TEKNIS v4.7](#lampiran-b-pembaruan-teknis-v47-14-desember-2026)
+7. [LAMPIRAN C: PEMBARUAN TEKNIS v4.8](#lampiran-c-pembaruan-teknis-v48-17-desember-2026)
 
 ---
 
@@ -68,11 +70,11 @@
 | Properti Dokumen | Rincian Teknis |
 | :--- | :--- |
 | **Nama Dokumen** | Technical Specification Document (TSD) Work Tracker Pro (TrackerKerja Modern) |
-| **Kode Dokumen** | TSD-WTP-4.6-202612 |
-| **Versi Aplikasi** | v4.4 Task Redundancy Cleanup, Dynamic Gamification Points & Exchange Rates, Invoice Instant Client Registration & PDF Export Edition |
+| **Kode Dokumen** | TSD-WTP-4.8-202612 |
+| **Versi Aplikasi** | v4.8 Company Partial Purge (`RESET-PARTIAL-<ALIAS>`), Complete Task Excel Export, Auto-Batched Sync & Remote CLI Import Edition |
 | **Arsitek Sistem** | Senior Systems & Software Engineering Team |
 | **Klasifikasi Akses** | Internal Development Team, Technical Leads, DevOps, & DB Administrator |
-| **Tanggal Pembaruan** | 10 Desember 2026 (v4.6, lihat Lampiran A) |
+| **Tanggal Pembaruan** | 17 Desember 2026 (v4.8, lihat Lampiran C) |
 
 ---
 
@@ -2737,3 +2739,31 @@ Dokumen TSD ini menjadi acuan teknis definitif bagi arsitektur sistem, pengemban
 - **Developer Tools**: JSON & SQL Beautifier dapat menyimpan hasil format sebagai `WorkNote` dengan sinkronisasi sequence PostgreSQL `work_notes`.
 - **Integrasi Seed & Deployment**: `database/init/sync_data.sql`, `database/init/sync_data.json`, `01_init_schema.sql` (sinkronisasi sequence), dan 161 berkas upload bawaan.
 - **Pengujian Tambahan**: `NotificationsAdminFixTests` (5/5 lulus dengan `NotificationPreferenceTests`), `ProjectClientSharingTests` (1/1 lulus), `MasterHolidaysTests`, `TaskExcelImportServiceTests`; `tsc --noEmit` frontend **0 error**.
+
+---
+
+## Lampiran C: Pembaruan Teknis v4.8 (17 Desember 2026)
+
+### C.1 Pembersihan Data Parsial per Perusahaan Ber-Task (`SettingsController`, `DataMaintenanceDtos`)
+- **DTO (`DataMaintenanceDtos.cs`)**:
+  - `CompanyPurgeOptionDto(CompanyId, CompanyName, CompanyCode, CompanyAlias, ConfirmationKeyword, TasksCount, SubtasksCount, ProjectsCount, SessionsCount, NotesCount, AttendancesCount, NonAdminUsersCount)`.
+  - `DataMaintenanceStatsDto` diperluas dengan parameter opsional `List<CompanyPurgeOptionDto>? CompaniesWithTasks = null`.
+  - `DataPurgeRequest` diperluas dengan `int? TargetCompanyId = null, bool PurgeCompanyAll = false` serta properti `IsCompanyPartialPurge`.
+- **Resolusi Alias & Validasi (`SettingsController.cs`)**:
+  - `BuildCompanyAlias` & `BuildUniqueCompanyAliases`: menormalisasi `Company.Code` (atau fallback `Company.Name`) ke huruf kapital alfanumerik terpisah `-` dan menjamin keunikan alias apabila terdapat duplikasi kode.
+  - `ResolveCompanyTaskIds`: menghimpun ID tugas milik perusahaan (`t.CompanyId == companyId` atau `t.CompanyId == null && companyProjectIds.Contains(t.ProjectId)`) beserta seluruh hierarki subtugasnya tanpa pernah mengklaim tugas perusahaan lain.
+  - `GET /api/settings/maintenance/stats`: hanya memasukkan perusahaan dengan `companyTaskIds.Count > 0` ke dalam `companiesWithTasks`, lengkap dengan `ConfirmationKeyword = $"RESET-PARTIAL-{alias}"`.
+  - `POST /api/settings/maintenance/purge` (`ExecuteCompanyPartialPurgeAsync`): memvalidasi kecocokan `RESET-PARTIAL-<COMPANY ALIAS>` dan keberadaan task (> 0), lalu menjalankan pemutusan FK terisolasi (termasuk penangkapan `companyNoteIds` & `companyHistoryIds` sebelum `TaskId` di-null-kan, serta pembersihan `UserMessage` dengan `DeleteBehavior.Restrict`) dan penghapusan berurutan di dalam transaksi khusus pada perusahaan target saja.
+- **Pengujian**: `DataMaintenanceTests` (**10/10 lulus**).
+
+### C.2 Kelengkapan 6 Kolom Ekspor Tugas Excel (`ClosedXmlExportService`, `TaskExcelImportService`, `ReportService`)
+- Memastikan keenam kolom (`start_date`, `jenis_task`, `module_name`, `complete_date`/`completed_date`, `kendala`, dan `solusi`) selalu terisi konsisten pada `BuildStandardWorkbook` (`Task Tracker v2.xlsx`), `BuildArmsWorkbook` (`ARMS`), dan ekspor laporan (`ReportService`), dengan fallback terukur (`StartDate ?? CreatedAt`, kategori/tipe tugas, nama modul atau proyek, `CompletedAt ?? UpdatedAt` saat status selesai, serta catatan kendala/solusi) dan preservasi penuh saat re-import (`TaskExportTests` & `TaskExcelImportServiceTests` **28/28 lulus**).
+
+### C.3 Auto-Batching Sinkronisasi & Chunked File Streaming (`SyncBatchPlanner`, `SyncService`, `SyncController`)
+- `SyncBatchPlanner.cs`: mempartisi `SyncPayload` berukuran besar berdasarkan **Data Tier** (Master/Users/Projects -> Tasks/Sessions/Notes/Attendances per bulan `yyyy-MM` -> Financial/Enterprise) dan batas byte JSON aman per batch, ditambah endpoint `POST /api/sync/receive-file-chunk` untuk pengiriman berkas biner per `20 MB` serta *auto-fallback* ke mode multi-batch saat respons host menolak ukuran JSON (`SyncBatchPlannerTests` **15/15 lulus**).
+
+### C.4 Remote Host CLI Import dengan Verifikasi Password Admin (`CliImportRunner`)
+- `CliImportRunner.cs` mendukung penarikan paket langsung dari host induk dengan 5 parameter (`--token`, `--admin-password`, `--host`, `--ssl`, `--clean`), memverifikasi `--admin-password` terhadap hash password akun Administrator di DB lokal (`VerifyAdminPasswordAsync`) sebelum mengeksekusi penarikan/pengosongan data (`CliImportRunnerTests` **11/11 lulus**).
+
+### C.5 Pembaruan Modul User Guide In-App (`guide/page.tsx`, `user-guide-modal.tsx`)
+- Komponen `frontend/src/app/(with-layouts)/guide/page.tsx` diperluas menjadi **19 Bab** terstruktur dan `frontend/src/components/common/user-guide-modal.tsx` diperbarui ke standar **v4.8** dengan cakupan seluruh fitur enterprise terbaru (`tsc --noEmit` **0 error**).

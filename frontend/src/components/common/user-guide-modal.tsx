@@ -151,10 +151,10 @@ export function UserGuideModal({
             <div className="space-y-6">
               <div className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-5 dark:border-indigo-900/40 dark:bg-indigo-950/20">
                 <h3 className="font-bold text-indigo-900 dark:text-indigo-300 text-base">
-                  Selamat Datang di Work Tracker Pro Modern
+                  Selamat Datang di Work Tracker Pro Modern (v4.8)
                 </h3>
                 <p className="mt-1 text-xs text-indigo-800/80 dark:text-indigo-300/80 leading-relaxed">
-                  Platform manajemen tugas terpadu yang memadukan pencatatan jam kerja presisi, presensi kehadiran, visualisasi kalender interaktif, gamifikasi prestasi tim, utilitas pengembang SQL/JSON, serta pelaporan resmi spreadsheet ClosedXML.
+                  Platform enterprise manajemen tugas & multi-tenancy yang memadukan multi-timer jam kerja, presensi fleksibel, kolaborasi proyek lintas perusahaan client, penagihan invoice & pembayaran kas masuk, DMS & ticketing, utilitas SQL/JSON, sinkronisasi multi-batch/CLI, serta pembersihan data terisolasi per perusahaan.
                 </p>
               </div>
 
@@ -162,40 +162,40 @@ export function UserGuideModal({
                 <div className="rounded-2xl border border-gray-100 p-4 dark:border-gray-800 space-y-2">
                   <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-white text-xs">
                     <Clock className="h-4 w-4 text-emerald-500" />
-                    Multi-Timer Serentak
+                    Multi-Timer & Durasi Sesuai Jam Kerja
                   </div>
                   <p className="text-xs text-gray-500 dark:text-gray-400 leading-normal">
-                    Jalankan beberapa timer pengerjaan tugas secara live tanpa saling menghentikan. Mengambang otomatis di bar bawah layar.
+                    Jalankan beberapa timer tugas serentak di floating bar bawah layar, atau selaraskan input durasi pekerjaan otomatis dengan jam kerja pengguna (08:00–17:00).
                   </p>
                 </div>
 
                 <div className="rounded-2xl border border-gray-100 p-4 dark:border-gray-800 space-y-2">
                   <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-white text-xs">
-                    <Calendar className="h-4 w-4 text-indigo-500" />
-                    Kalender Tugas & RBAC Scoping
+                    <Layers className="h-4 w-4 text-indigo-500" />
+                    Kolaborasi Client, Invoice & Pembayaran
                   </div>
                   <p className="text-xs text-gray-500 dark:text-gray-400 leading-normal">
-                    Visualisasi deadline 4-mode (Bulan, Minggu, Hari, Agenda) dengan kontrol filter aman antara tugas pribadi dan seluruh tim.
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-gray-100 p-4 dark:border-gray-800 space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-white text-xs">
-                    <Flame className="h-4 w-4 text-amber-500" />
-                    Gamifikasi & Hadiah Nyata
-                  </div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 leading-normal">
-                    Dapatkan poin dari daily check-in dan 40+ lencana gaul. Tukarkan poin ke saldo reward nyata seperti e-wallet atau merchandise.
+                    Bagikan akses pantau proyek ke user perusahaan client yang dapat login, kelola Master Rincian Item Invoice, cetak tagihan PDF A4, dan catat kas masuk pembayaran.
                   </p>
                 </div>
 
                 <div className="rounded-2xl border border-gray-100 p-4 dark:border-gray-800 space-y-2">
                   <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-white text-xs">
                     <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-                    Impor & Ekspor Spreadsheet
+                    Impor Progress Bar & Ekspor Excel Lengkap
                   </div>
                   <p className="text-xs text-gray-500 dark:text-gray-400 leading-normal">
-                    Dukungan multi-sheet Excel, pembuatan akun otomatis bagi PIC baru, serta ekspor format Standar dan format ARMS 21-kolom.
+                    Impor Excel ber-progress bar dengan rekonsiliasi duplikat, serta ekspor format Task Tracker v2 (26 kolom) & ARMS lengkap dengan start_date, jenis_task, module_name, complete_date, kendala, dan solusi.
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-gray-100 p-4 dark:border-gray-800 space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-white text-xs">
+                    <ShieldCheck className="h-4 w-4 text-rose-500" />
+                    Sync Auto-Batch, CLI Import & Purge Parsial
+                  </div>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 leading-normal">
+                    Sinkronisasi otomatis terbagi per batch domain/bulan & split 100 MB, CLI import dari server induk, serta purge parsial per perusahaan ber-task (RESET-PARTIAL-&lt;ALIAS&gt;) tanpa eksport/import ulang perusahaan lain.
                   </p>
                 </div>
               </div>
@@ -203,40 +203,67 @@ export function UserGuideModal({
           )}
 
           {activeTab === "modules" && (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               <div className="border-l-4 border-indigo-500 pl-4 py-1">
                 <h4 className="font-bold text-gray-900 dark:text-white text-sm">
-                  1. Studio Tugas & Kanban Board
+                  1. Studio Tugas, Kanban Tema Aktif & Cek Duplikasi
                 </h4>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Kelola hierarki tugas (Parent & Sub-tasks), dokumentasi kendala (Obstacle) dan solusi teknis (Solution), serta pembaruan progres kerja real-time.
+                  Kelola hierarki tugas & subtugas, kendala & solusi teknis, deteksi duplikasi 1-klik, impor Excel ber-progress bar, serta ekspor lengkap format Task Tracker v2 & ARMS.
+                </p>
+              </div>
+
+              <div className="border-l-4 border-cyan-500 pl-4 py-1">
+                <h4 className="font-bold text-gray-900 dark:text-white text-sm">
+                  2. Proyek, Anggaran & Sharing Perusahaan Client
+                </h4>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Pantau pagu anggaran vs burn rate proyek, alokasi tugas massal, serta bagikan proyek secara aman ke perusahaan client dan user client yang memiliki akses login.
                 </p>
               </div>
 
               <div className="border-l-4 border-emerald-500 pl-4 py-1">
                 <h4 className="font-bold text-gray-900 dark:text-white text-sm">
-                  2. Timesheet & Rekap Jam Kerja
+                  3. Timesheet Multi-Timer, Presensi Fleksibel & Laporan
                 </h4>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Pencatatan sesi kerja otomatis dan manual, estimasi Man-Days (MD berbasis 8 jam/hari), dan ekspor laporan Excel 3-sheet dengan formula ClosedXML.
+                  Pencatatan sesi kerja otomatis/manual, jadwal jam kerja default 08:00–17:00 dengan opsi pengubahan & randomisasi di Presensi, serta ekspor laporan analitik tim.
+                </p>
+              </div>
+
+              <div className="border-l-4 border-violet-500 pl-4 py-1">
+                <h4 className="font-bold text-gray-900 dark:text-white text-sm">
+                  4. Invoice, Master Rincian Item & Pembayaran Kas Masuk
+                </h4>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Kelola tagihan & cetak PDF A4, katalog Master Rincian Item Invoice, serta buku besar Pembayaran Tagihan (CASH, BANK TRANSFER, CREDIT, OTHERS) lengkap dengan 4 KPI finansial.
                 </p>
               </div>
 
               <div className="border-l-4 border-sky-500 pl-4 py-1">
                 <h4 className="font-bold text-gray-900 dark:text-white text-sm">
-                  3. Presensi Kehadiran & Rekonsiliasi Tim
+                  5. Dokumen (DMS), Issue Ticketing & Pesan Internal
                 </h4>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Clock-In & Clock-Out harian berbasis lokasi kerja (WFO/WFH), pengajuan cuti/izin/sakit, serta modul rekonsiliasi kehadiran tim bagi Administrator.
+                  Penyimpanan dokumen berkuota per perusahaan, tiket pelaporan isu proyek, catatan kerja WYSIWYG, serta percakapan langsung antar anggota dengan lampiran file.
                 </p>
               </div>
 
               <div className="border-l-4 border-amber-500 pl-4 py-1">
                 <h4 className="font-bold text-gray-900 dark:text-white text-sm">
-                  4. Utilitas Developer (SQL & JSON Tools)
+                  6. Developer Tools (SQL & JSON Beautifier &rarr; Catatan Kerja)
                 </h4>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  SQL Beautifier mendukung 15+ dialek database dan JSON Validator/Minifier mandiri tanpa ketergantungan pihak ketiga eksternal.
+                  Format 15+ dialek SQL dan validasi payload JSON, lalu simpan hasilnya langsung sebagai Catatan Kerja (WorkNotes) untuk dokumentasi tim.
+                </p>
+              </div>
+
+              <div className="border-l-4 border-rose-500 pl-4 py-1">
+                <h4 className="font-bold text-gray-900 dark:text-white text-sm">
+                  7. Konfigurasi, Sinkronisasi Auto-Batch/CLI & Purge Parsial
+                </h4>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Perbandingan data pre-sync, background ZIP restore ber-toast progres, auto-split &gt; 200 MB, CLI import dari server induk, serta purge RESET-TOTAL atau RESET-PARTIAL-&lt;COMPANY ALIAS&gt;.
                 </p>
               </div>
             </div>
@@ -257,23 +284,30 @@ export function UserGuideModal({
                 </div>
 
                 <div className="flex items-center justify-between p-3.5">
-                  <span className="font-medium">1-Klik Quick Status pada Kalender</span>
+                  <span className="font-medium">Cek Duplikasi Tugas Instan</span>
                   <span className="text-gray-500 dark:text-gray-400">
-                    Klik tugas di kalender &rarr; Pilih To Do / In Progress / Done
+                    Buka Daftar Tugas (/tasks) &rarr; Klik tombol Cek Duplikasi
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between p-3.5">
-                  <span className="font-medium">Multi-Timer Floating Bar</span>
+                  <span className="font-medium">Simpan SQL/JSON ke Catatan</span>
                   <span className="text-gray-500 dark:text-gray-400">
-                    Otomatis muncul di bawah layar saat minimal 1 timer aktif
+                    Format di Developer Tools &rarr; Klik Simpan sebagai Catatan
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between p-3.5">
-                  <span className="font-medium">Beralih Mode Gelap / Terang</span>
+                  <span className="font-medium">Preferensi Saluran Notifikasi</span>
                   <span className="text-gray-500 dark:text-gray-400">
-                    Klik ikon matahari/bulan di bilah atas
+                    Atur toggle kategori notifikasi di /profile/notification
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between p-3.5">
+                  <span className="font-medium">Purge Parsial Perusahaan Ber-Task</span>
+                  <span className="font-mono text-[11px] text-indigo-600 dark:text-indigo-400">
+                    RESET-PARTIAL-&lt;COMPANY ALIAS&gt;
                   </span>
                 </div>
               </div>
@@ -284,17 +318,27 @@ export function UserGuideModal({
             <div className="space-y-4">
               <div className="rounded-2xl border border-gray-100 p-4 dark:border-gray-800 space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                  Matriks Hak Akses Peran
+                  Matriks Hak Akses Peran & Isolasi Multi-Tenant
                 </h4>
 
-                <div className="space-y-2 text-xs">
+                <div className="space-y-2.5 text-xs">
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div>
                       <span className="font-bold text-gray-900 dark:text-white">
-                        Administrator
+                        SuperAdmin & Administrator
                       </span>
-                      : Akses penuh ke seluruh data organisasi, konfigurasi sistem, audit trail, rekapitulasi presensi tim, import/export tugas, dan manajemen hadiah.
+                      : Kendali penuh atas konfigurasi sistem, matriks modul & kuota storage perusahaan, master data & item invoice, broadcast notifikasi, sinkronisasi host/CLI, serta pembersihan data (<code>RESET-TOTAL</code> maupun <code>RESET-PARTIAL-&lt;COMPANY ALIAS&gt;</code>).
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-cyan-500 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold text-gray-900 dark:text-white">
+                        Project Manager (PM)
+                      </span>
+                      : Mengelola proyek & anggaran, melihat chart pencapaian timesheet seluruh anggota tim pada Dashboard, mengalokasikan tugas, serta mengatur Kolaborasi & Sharing Proyek ke perusahaan client.
                     </div>
                   </div>
 
@@ -304,7 +348,17 @@ export function UserGuideModal({
                       <span className="font-bold text-gray-900 dark:text-white">
                         Anggota Tim (Member)
                       </span>
-                      : Mengelola tugas pribadi, memulai multi-timer, mencatat jam kerja mandiri, presensi check-in/out, daily check-in gamifikasi, dan klaim hadiah.
+                      : Mengelola tugas dalam perusahaan, menjalankan multi-timer, mengatur jadwal presensi check-in/out, menyimpan snippet SQL/JSON ke catatan, daily check-in gamifikasi, dan klaim reward.
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold text-gray-900 dark:text-white">
+                        User Perusahaan Client (Shared Project)
+                      </span>
+                      : Saat login, dapat melihat ringkasan proyek dan progres tugas dalam mode baca (<em>read-only</em>) khusus pada proyek yang dibagikan kepadanya.
                     </div>
                   </div>
                 </div>
@@ -317,7 +371,7 @@ export function UserGuideModal({
         <div className="flex items-center justify-between border-t border-gray-100 bg-gray-50/50 px-6 py-4 dark:border-gray-800 dark:bg-gray-900/60">
           <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
             <Check className="h-3.5 w-3.5 text-emerald-500" />
-            TrackerKerja Modern v3.8 Production Ready
+            TrackerKerja Modern v4.8 Production Ready
           </div>
 
           <div className="flex items-center gap-2">

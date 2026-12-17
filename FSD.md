@@ -5,14 +5,14 @@
 
 ### INFORMASI DOKUMEN
 - **Nama Aplikasi**: Work Tracker Pro (TrackerKerja Modern)
-- **Versi Dokumen**: 4.7 (Cross-Company Project Client Sharing, Auto-Split 100MB Sync Export, Server-Side CLI Import, Master Invoice Items, Task Tracker v2/ARMS Export & Notifications Fix Edition)
+- **Versi Dokumen**: 4.8 (Company-Scoped Partial Purge `RESET-PARTIAL-<ALIAS>`, Complete 6-Column Task Excel Export, Auto-Batched Domain/Time-Window Sync, Remote Host CLI Import & Updated In-App User Guide Edition)
 - **Status**: Disetujui & Terimplementasi Penuh (Production-Ready)
 - **Target Platform**: Web Application (Next.js 16 TurboPack Frontend / ASP.NET Core 8.0 Web API / Docker Multi-Container)
 - **Basis Data**: Entity Framework Core 8.0 dengan PostgreSQL 16 & SQLite Database Engine
 - **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS Resmi, Template Standar 26-Kolom Multi-Sheet `Task Tracker v2.xlsx`, & Timesheet Personal)
 - **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (125+ Endpoints)
 - **Repositori Source Code**: [https://github.com/zhavick/TaskWorkerPro.git](https://github.com/zhavick/TaskWorkerPro.git) (Branch `modern`)
-- **Tanggal Rilis & Pembaruan**: 14 Desember 2026
+- **Tanggal Rilis & Pembaruan**: 17 Desember 2026
 
 ---
 
@@ -57,6 +57,8 @@
 6. [Spesifikasi Non-Fungsional, Keamanan & Privasi Data](#6-spesifikasi-non-fungsional-keamanan--privasi-data)
 7. [Panduan Docker Containerization, Git Repository & Deployment](#7-panduan-docker-containerization-git-repository--deployment)
 8. [Lampiran A: Pembaruan Fungsional v4.6](#lampiran-a-pembaruan-fungsional-v46)
+9. [Lampiran B: Pembaruan Fungsional v4.7](#lampiran-b-pembaruan-fungsional-v47)
+10. [Lampiran C: Pembaruan Fungsional v4.8](#lampiran-c-pembaruan-fungsional-v48)
 
 ---
 
@@ -1264,3 +1266,28 @@ dotnet run --urls=http://localhost:5000
 - **JSON & SQL Beautifier → Catatan Kerja**: Hasil pemformatan pada Developer Tools dapat langsung disimpan ke modul **Catatan (`WorkNote`)**.
 - **Master Data Hari Libur**: Perbaikan submit modal penambahan hari libur, filter lintas perusahaan, sinkronisasi sequence PostgreSQL, dan pembaruan grid otomatis setelah penyimpanan.
 - **Integrasi Data Seed & Deployment Terbaru**: Paket ekspor terbaru telah terintegrasi ke `database/init/sync_data.sql` & `sync_data.json` berikut 161 berkas upload bawaan dan sinkronisasi sequence di `01_init_schema.sql`.
+
+---
+
+## Lampiran C: Pembaruan Fungsional v4.8
+
+> Tanggal pembaruan: 17 Desember 2026. Lampiran ini merangkum penambahan dan penyempurnaan fungsional sejak rilis v4.7.
+
+### C.1 Pembersihan Data (Purge) Parsial per Perusahaan Ber-Task (`RESET-PARTIAL-<COMPANY ALIAS>`)
+- Pada menu **Konfigurasi → Pemeliharaan Data** (`/configuration`), Administrator memiliki tiga opsi pembersihan operasional:
+  1. **Reset Total (`RESET-TOTAL`)**: menghapus seluruh data operasional lintas perusahaan (dengan mempertahankan akun Administrator, Master Data, dan Pengumuman).
+  2. **Reset Parsial per Perusahaan (`RESET-PARTIAL-<COMPANY ALIAS>`)**: hanya menampilkan dan mengizinkan pembersihan pada **perusahaan yang saat ini memiliki data tugas (task)**. Administrator memilih perusahaan target dan cakupan data operasional di perusahaan tersebut (Tugas & Sesi Kerja wajib, serta opsional Proyek, Catatan Kerja, Presensi Karyawan, dan User Non-Admin perusahaan tersebut), lalu mengetik kata kunci `RESET-PARTIAL-<COMPANY ALIAS>` (mis. `RESET-PARTIAL-ELISTEC`).
+  3. **Pembersihan Modular Global (`KONFIRMASI`)**: membersihkan kategori operasional terpilih lintas sistem.
+- **Jaminan Isolasi Multi-Perusahaan**: pada mode `RESET-PARTIAL-<COMPANY ALIAS>`, data seluruh perusahaan lain yang sedang di-*maintain* tetap 100% utuh sehingga Administrator tidak perlu melakukan eksport dan import ulang.
+
+### C.2 Kelengkapan Kolom Hasil Ekspor Tugas Excel
+- Ekspor tugas ke Excel pada seluruh mode (Format Standar `Task Tracker v2.xlsx`, Format `ARMS`, serta halaman **Laporan** `/reports`) melengkapi pengisian keenam kolom operasional: `start_date`, `jenis_task`, `module_name`, `complete_date` (`completed_date`), `kendala`, dan `solusi`, serta mempertahankan nilai-nilai tersebut saat berkas diimpor kembali.
+
+### C.3 Pembagian Batch Otomatis Sinkronisasi & Impor Skala Besar
+- Untuk mencegah kegagalan serialisasi payload besar (`The JSON value of length ... is too large and not supported`), proses sinkronisasi dan impor data berskala besar secara otomatis dipecah ke dalam beberapa batch berdasarkan **pembagian domain data** dan **periode waktu bulanan (`yyyy-MM`)**, dilengkapi pengiriman berkas lampiran terpartisi (`20 MB` per chunk) serta mekanisme *auto-fallback*.
+
+### C.4 CLI Import melalui Server Induk dengan 5 Informasi Otorisasi
+- Utilitas CLI Import (`import-cli.ps1` / `import-cli.sh` / `--import-cli`) mengizinkan Administrator menarik dan mengimpor data langsung dari **Server Induk** melalui terminal dengan memasukkan 5 informasi: **1. Token**, **2. Password Admin** (divalidasi terhadap akun Administrator sistem), **3. Host Server Induk**, **4. SSL Enable (`true`/`false`)**, dan **5. Pengosongan Data (`true`/`false`)**.
+
+### C.5 Pembaruan Modul User Guide di Dalam Aplikasi (`/guide` & Modal Bantuan)
+- Halaman **Buku Panduan Pengguna** (`/guide`) dan modal **Panduan Sistem & Pusat Bantuan** (`?` di topbar) diperbarui ke versi **v4.8** (19 Bab) agar selaras penuh dengan seluruh modul enterprise, alur sinkronisasi batch/CLI, ekspor Excel, dan pembersihan parsial per perusahaan.

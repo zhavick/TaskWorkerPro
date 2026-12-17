@@ -60,7 +60,14 @@ interface Chapter {
   title: string;
   shortTitle: string;
   icon: React.ReactNode;
-  category: "Dasar & Navigasi" | "Operasional Tugas" | "Waktu & Kehadiran" | "Kolaborasi & Tim" | "Utilitas & Developer" | "Administrasi & Sistem";
+  category:
+    | "Dasar & Navigasi"
+    | "Operasional Tugas"
+    | "Waktu & Kehadiran"
+    | "Kolaborasi & Tim"
+    | "Finansial & Enterprise"
+    | "Utilitas & Developer"
+    | "Administrasi & Sistem";
   targetRole: "all" | "user" | "admin";
   summary: string;
   quickActionUrl?: string;
@@ -241,6 +248,23 @@ export default function UserGuidePage() {
               </div>
             ),
           },
+          {
+            id: "sub-1-4",
+            title: "1.4 Profil Karir, Galeri Cover Panoramik & Preferensi Notifikasi",
+            targetRole: "all",
+            content: (
+              <div className="space-y-3 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Melalui menu <strong>Profil Akun</strong> (<code>/profile</code>), Anda dapat melengkapi portofolio serta mengendalikan saluran notifikasi pribadi:
+                </p>
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li><strong>Riwayat Karir &amp; Keahlian (<code>/profile/career</code>):</strong> Catat pengalaman kerja dan daftar keahlian teknis (kolom posisi bersifat fleksibel/opsional).</li>
+                  <li><strong>Galeri Cover Panoramik:</strong> Pilih cover profil bertema <em>awan, gunung, perkebunan, pantai, kota modern,</em> atau <em>gurun</em> dengan tata letak yang tidak menutupi foto profil.</li>
+                  <li><strong>Preferensi Notifikasi Fungsional (<code>/profile/notification</code>):</strong> Aktifkan/matikan toggle <em>Penugasan &amp; Perubahan Tugas</em>, <em>Pengingat Batas Waktu (24 jam sebelum tenggat)</em>, <em>Pengumuman Resmi Manajemen</em>, dan <em>Peringatan Keamanan &amp; Sesi</em> secara langsung.</li>
+                </ul>
+              </div>
+            ),
+          },
         ],
       },
       {
@@ -295,18 +319,17 @@ export default function UserGuidePage() {
           },
           {
             id: "sub-2-2",
-            title: "2.2 Panel Notifikasi Lonceng Cerdas",
+            title: "2.2 Pusat Notifikasi (/notifications), Chart Tim PM & Deteksi Duplikasi",
             targetRole: "all",
             content: (
-              <div className="space-y-2">
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Panel notifikasi di bilah atas dikelompokkan ke dalam 4 tab interaktif:
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Dashboard dan Pusat Notifikasi (<code>/notifications</code>) terintegrasi secara real-time untuk menjaga visibilitas kerja tim:
                 </p>
-                <ul className="list-disc pl-5 text-xs space-y-1 text-gray-600 dark:text-gray-300">
-                  <li><strong>Semua:</strong> Seluruh riwayat pengumuman dan penugasan tugas baru.</li>
-                  <li><strong>Overdue:</strong> Peringatan kritis untuk tugas-tugas yang telah melewati batas waktu (*deadline*).</li>
-                  <li><strong>Mendekati Deadline:</strong> Tugas yang jatuh tempo dalam 2–3 hari ke depan.</li>
-                  <li><strong>Timesheet Cut-Off:</strong> Pengingat otomatis menjelang tanggal cut-off bulanan (tanggal 25).</li>
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li><strong>Chart Pencapaian Pengerjaan Tim (Timesheet):</strong> Bagi <strong>Administrator</strong> maupun <strong>Project Manager</strong>, grafik menampilkan distribusi jam kerja seluruh anggota tim dalam perusahaan.</li>
+                  <li><strong>Spanduk Peringatan Tugas Duplikat:</strong> Mendeteksi tugas identik 100% dan menyediakan pembersihan otomatis dengan <em>Smart Re-linking</em> (memindahkan sesi kerja, catatan, dan subtugas ke tugas utama tanpa kehilangan data).</li>
+                  <li><strong>Pusat Notifikasi &amp; Broadcast Admin:</strong> Status notifikasi yang sudah dibaca atau dihapus tersimpan permanen di server; Administrator juga dapat mengirimkan <em>Broadcast Notifikasi</em> langsung dari halaman <code>/notifications</code>.</li>
                 </ul>
               </div>
             ),
@@ -375,52 +398,47 @@ export default function UserGuidePage() {
           },
           {
             id: "sub-3-3",
-            title: "3.3 Papan Kanban Interaktif & Tombol Switcher Mobile",
+            title: "3.3 Papan Kanban Selaras Tema & Tombol Cek Duplikasi Tugas",
             targetRole: "all",
             content: (
-              <div className="space-y-2">
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Pada menu <strong>Kanban Board</strong> (<code>/tasks/kanban</code>), kartu tugas dapat digeser (<em>Drag & Drop</em>) langsung antar kolom status: <strong>To Do</strong>, <strong>In Progress</strong>, dan <strong>Done</strong>. Status tugas di basis data akan tersimpan secara otomatis seketika.
+              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Pada menu <strong>Kanban Board</strong> (<code>/tasks/kanban</code>), kartu tugas menggunakan permukaan dan kontras teks yang mengikuti tema aktif (terang maupun gelap) serta dapat digeser (<em>Drag &amp; Drop</em>) antar kolom status secara instan.
                 </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Di layar smartphone, tersedia tombol tab horizontal di bagian atas untuk berpindah antar kolom status dengan rapi tanpa perlu menggulirkan layar secara berlebihan.
+                <p>
+                  Pada halaman <strong>Daftar Tugas</strong> (<code>/tasks</code>), klik tombol <strong>Cek Duplikasi</strong> di bilah atas untuk memindai daftar tugas dan menampilkan popup berisi nama-nama tugas yang terduplikasi beserta opsi pembersihan cepat.
                 </p>
               </div>
             ),
           },
           {
             id: "sub-3-4",
-            title: "3.4 Impor Spreadsheet Excel (Standar, ARMS & Migrasi Catatan Kosong)",
+            title: "3.4 Impor Excel Ber-Progress Bar & Ekspor Lengkap (Task Tracker v2 & ARMS)",
             targetRole: "all",
             content: (
               <div className="space-y-3">
                 <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Mendukung impor massal dari file spreadsheet <code>.xlsx</code> dengan 2 format:
+                  Modal <strong>Impor Tugas dari Excel</strong> menampilkan <strong>Progress Bar real-time</strong> saat analisis maupun penyimpanan, dilengkapi laporan rekonsiliasi jumlah baris (<em>Tugas Baru, Diperbarui, Duplikat di File, Baris Kosong/Dilewati</em>).
                 </p>
                 <ul className="list-disc pl-5 text-xs space-y-1.5 text-gray-600 dark:text-gray-300">
-                  <li><strong>Format Standar (9 Kolom):</strong> Cocok untuk migrasi cepat daftar backlog tugas harian dengan wizard pratinjau dan fitur <em>Bulk Assign</em> PIC.</li>
-                  <li><strong>Format ARMS Enterprise (21 Kolom):</strong> Memetakan seluruh atribut enterprise (kode tugas, modul, kendala, solusi, milestone SDLC, dan catatan).</li>
+                  <li><strong>Ekspor Format Standar (<code>Task Tracker v2.xlsx</code>):</strong> Struktur multi-sheet 26 kolom siap re-import dengan penamaan file UTF-8 bersih.</li>
+                  <li><strong>Ekspor Format ARMS Enterprise:</strong> Mengikuti struktur resmi <code>task_tracker_company_export</code>.</li>
+                  <li><strong>Kelengkapan 6 Kolom Operasional:</strong> Seluruh hasil ekspor tugas (Standar, ARMS, &amp; Laporan) selalu mengisi kolom <code>start_date</code>, <code>jenis_task</code>, <code>module_name</code>, <code>complete_date</code>, <code>kendala</code>, dan <code>solusi</code>.</li>
                 </ul>
-                <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3.5 dark:border-emerald-900/30 dark:bg-emerald-950/20 text-xs">
-                  <span className="font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                    Migrasi Cerdas Catatan Kosong dari Excel
-                  </span>
-                  <p className="mt-1 text-emerald-800 dark:text-emerald-300/80 leading-relaxed">
-                    Jika kolom <em>Catatan</em> pada spreadsheet terisi sedangkan tugas di sistem lokal belum memiliki catatan (atau catatannya masih kosong), parser impor otomatis membuatkan entitas <strong>WorkNote</strong> baru dan memindahkan isi catatan tersebut ke modul Catatan Tugas.
-                  </p>
-                </div>
               </div>
             ),
           },
           {
             id: "sub-3-5",
-            title: "3.5 Penyatuan Formulir Edit Tugas & Timesheet Manual (1-Click Save)",
+            title: "3.5 Durasi Pekerjaan Sesuai Jam Kerja & Timesheet Manual 1-Klik",
             targetRole: "all",
             content: (
-              <div className="space-y-2">
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Saat membuka halaman ubah tugas (<code>/tasks/edit/[id]</code>), Anda tidak perlu berpindah ke modul timesheet untuk mencatat jam kerja. Cukup isi seksi <strong>&quot;Catat Jam Kerja Sesi Ini (Manual Timesheet)&quot;</strong> di kanvas kiri bawah (durasi, tanggal, dan rincian aktivitas), lalu klik satu tombol biru <strong>&quot;Simpan Perubahan & Sesi Kerja Manual&quot;</strong>. Sistem akan memperbarui data tugas sekaligus membuat entri log jam kerja secara atomik.
+              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Pengguna dapat langsung menambahkan <strong>durasi pekerjaan</strong> saat membuat atau menyunting tugas. Bila opsi <strong>&quot;Sesuaikan dengan waktu kerja&quot;</strong> diaktifkan pada Konfigurasi, durasi otomatis ditempatkan di dalam jam kerja pengguna (default 08:00–17:00); bila tidak dicentang, waktu dimulai dari jam saat ini.
+                </p>
+                <p>
+                  Pada halaman ubah tugas (<code>/tasks/[id]</code>), gunakan tombol simpan terpadu untuk memperbarui metadata tugas sekaligus mencatat entri jam kerja manual dalam satu transaksi atomik.
                 </p>
               </div>
             ),
@@ -475,6 +493,23 @@ export default function UserGuidePage() {
                 <p className="text-xs text-gray-600 dark:text-gray-300">
                   Pada detail proyek, Project Manager atau Administrator dapat mencentang puluhan tugas sekaligus dan memindahkannya ke proyek lain, mengubah PIC massal, atau menyelaraskan target milestone dalam 1 kali eksekusi (*bulk transaction*).
                 </p>
+              </div>
+            ),
+          },
+          {
+            id: "sub-4-3",
+            title: "4.3 Kolaborasi & Sharing Proyek dengan Perusahaan Client (/projects/[id])",
+            targetRole: "all",
+            content: (
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Administrator atau Project Manager perusahaan pemilik proyek dapat membagikan visibilitas proyek ke <strong>Perusahaan Client</strong> melalui kartu <strong>Kolaborasi &amp; Sharing Client</strong> pada detail proyek (<code>/projects/[id]</code>):
+                </p>
+                <ol className="list-decimal pl-5 space-y-1">
+                  <li>Pilih perusahaan client dari daftar seluruh perusahaan terdaftar.</li>
+                  <li>Tinjau daftar user pada perusahaan client yang berstatus <strong>Dapat Login</strong>, lalu pilih user tujuan notifikasi.</li>
+                  <li>Klik <strong>Simpan Pengaturan Sharing</strong>. Saat user client tersebut login, proyek bersama otomatis tampil di <code>/projects</code> dan dapat dipantau secara <em>read-only</em> tanpa membuka data internal perusahaan lainnya.</li>
+                </ol>
               </div>
             ),
           },
@@ -546,12 +581,12 @@ export default function UserGuidePage() {
         subsections: [
           {
             id: "sub-6-1",
-            title: "6.1 Check-In & Check-Out Kehadiran Harian",
+            title: "6.1 Check-In/Out Harian, Jadwal Default (08:00–17:00) & Randomisasi Jam",
             targetRole: "all",
             content: (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Buka menu <strong>Presensi Kehadiran</strong> (<code>/attendance</code>) saat Anda memulai hari kerja. Pilih status kehadiran:
+                  Buka menu <strong>Presensi Kehadiran</strong> (<code>/attendance</code>) saat memulai hari kerja dan pilih status kehadiran:
                 </p>
                 <div className="flex flex-wrap gap-2 text-xs">
                   <span className="px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-semibold">Hadir (WFO)</span>
@@ -559,8 +594,8 @@ export default function UserGuidePage() {
                   <span className="px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-semibold">Izin / Sakit</span>
                   <span className="px-2.5 py-1 rounded-md bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 font-semibold">Cuti Resmi</span>
                 </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                  Saat jam kerja berakhir, klik tombol <strong>Check-Out</strong> untuk mencatat waktu kepulangan dan total jam kehadiran hari ini.
+                <p className="text-xs text-gray-600 dark:text-gray-300 mt-2">
+                  Secara bawaan jadwal kerja disetel pada <strong>Clock-In 08:00</strong> dan <strong>Clock-Out 17:00</strong>. Pada halaman <code>/attendance</code>, pengguna dapat mengubah jadwal masuk/pulang serta mengaktifkan fitur <strong>Randomisasi Jam Presensi</strong> dalam rentang menit sesuai kebutuhan operasional.
                 </p>
               </div>
             ),
@@ -674,12 +709,12 @@ export default function UserGuidePage() {
           },
           {
             id: "sub-9-2",
-            title: "9.2 SQL Beautifier & Syntax Validator (15+ Dialek Database)",
+            title: "9.2 SQL Beautifier (15+ Dialek) & Simpan Langsung sebagai Catatan Kerja",
             targetRole: "all",
             content: (
               <div className="space-y-3">
                 <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Buka menu <code>/dev-tools/sql</code> untuk merapikan kueri database tanpa perlu membuka editor eksternal. Mendukung 15+ dialek populer:
+                  Buka menu <code>/dev-tools/sql</code> atau <code>/dev-tools/json</code> untuk merapikan kueri database maupun payload JSON, lalu klik tombol <strong>Simpan sebagai Catatan</strong> agar hasil format langsung tersimpan ke modul <strong>Catatan Kerja (WorkNotes)</strong> dan dapat dikaitkan ke tugas/proyek.
                 </p>
                 <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
                   {["PostgreSQL", "MySQL", "SQL Server (T-SQL)", "Oracle PL/SQL", "SQLite", "MariaDB", "Snowflake", "BigQuery", "Spark SQL"].map((d) => (
@@ -807,12 +842,12 @@ export default function UserGuidePage() {
           },
           {
             id: "sub-11-3",
-            title: "11.3 Khusus Administrator: Manajemen Katalog Hadiah & Persetujuan Klaim",
+            title: "11.3 Khusus Administrator: Nilai Tukar Dinamis, Plafon Anggaran & Hapus Katalog Hadiah",
             targetRole: "admin",
             content: (
-              <div className="space-y-2">
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Administrator mengatur stok dan katalog hadiah serta menyetujui pengajuan klaim penukaran poin anggota tim melalui menu <strong>Master Data &gt; Tab Hadiah</strong>. Jika klaim ditolak, saldo poin pengguna akan dikembalikan secara utuh.
+              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Pada <strong>Konfigurasi &gt; Gamifikasi</strong> serta halaman <strong>Reward Store</strong> (<code>/gamification/rewards</code>), Administrator dapat mengatur rasio nilai tukar poin ke Rupiah secara dinamis, menetapkan plafon anggaran klaim bulanan, mengatur syarat 22 hari login bulanan pembuka poin badge, menyetujui/menolak klaim, serta <strong>menambah, menyunting, dan menghapus item katalog hadiah</strong> secara langsung.
                 </p>
               </div>
             ),
@@ -852,83 +887,48 @@ export default function UserGuidePage() {
       {
         id: "bab-13",
         chapterNumber: 13,
-        title: "Konfigurasi Sistem 4-Tab (Khusus Admin)",
-        shortTitle: "Konfigurasi Sistem",
-        icon: <Settings className="h-4 w-4 text-indigo-500" />,
-        category: "Administrasi & Sistem",
-        targetRole: "admin",
+        title: "Modul Invoice, Master Item Tagihan & Pembayaran Kas Masuk",
+        shortTitle: "Invoice & Pembayaran",
+        icon: <FileSpreadsheet className="h-4 w-4 text-violet-500" />,
+        category: "Finansial & Enterprise",
+        targetRole: "all",
         summary:
-          "Pusat kendali enterprise: Sinkronisasi Multi-Instance Host Induk, Database Vacuum & Snapshot, Integrasi Server Email SMTP, dan Swagger REST API.",
-        quickActionUrl: "/configuration",
-        quickActionLabel: "Buka Konfigurasi",
+          "Pengelolaan tagihan klien (/invoices), cetak dokumen PDF A4, Master Data Rincian Item Invoice (/invoices/items), serta pencatatan Pembayaran Tagihan & Kas Masuk (/invoices/payments).",
+        quickActionUrl: "/invoices",
+        quickActionLabel: "Buka Invoice",
         subsections: [
           {
             id: "sub-13-1",
-            title: "13.1 Arsitektur Antarmuka Konfigurasi 4-Tab Modular",
-            targetRole: "admin",
+            title: "13.1 Pembuatan Invoice, Registrasi Instan Client & Cetak PDF A4",
+            targetRole: "all",
             content: (
-              <div className="space-y-3">
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Halaman <code>/configuration</code> dibagi menjadi 4 tab spesialisasi:
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Modul <strong>Invoice &amp; Penagihan</strong> (<code>/invoices</code>, mendukung akses URL langsung) memfasilitasi penerbitan tagihan jasa proyek dengan pembaruan status real-time (<em>Draft, Sent, Paid, Overdue, Cancelled</em>), registrasi cepat perusahaan client baru dari formulir tagihan, serta pratinjau cetak dokumen standar <strong>PDF A4</strong>.
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
-                    <strong>Tab 1: Sinkronisasi Host Induk:</strong> Push/Pull data dan lampiran ke server induk terpusat.
-                  </div>
-                  <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
-                    <strong>Tab 2: Database & Pemeliharaan:</strong> Monitoring kapasitas SQLite, VACUUM defragmentasi, dan backup snapshot.
-                  </div>
-                  <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
-                    <strong>Tab 3: Server Email & Notifikasi:</strong> Koneksi SMTP, uji latensi (ms), dan 7 template email WYSIWYG.
-                  </div>
-                  <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
-                    <strong>Tab 4: Umum & REST API:</strong> Global Base URL dan tautan Swagger Documentation OpenAPI 3.0.
-                  </div>
-                </div>
               </div>
             ),
           },
           {
             id: "sub-13-2",
-            title: "13.2 Sinkronisasi Multi-Instance & Migrasi Catatan Kosong (Notes Auto-Migration)",
-            targetRole: "admin",
+            title: "13.2 Master Data Rincian Item Invoice (/invoices/items)",
+            targetRole: "all",
             content: (
-              <div className="space-y-3">
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Menghubungkan cabang/laptop lokal ke Server Host Induk dengan protokol streaming Base64 atau paket offline ZIP:
+              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Katalog <strong>Master Rincian Item Invoice</strong> dapat dikelola dengan mudah melalui menu <code>/invoices/items</code> maupun tab <strong>Master Data</strong> di halaman Konfigurasi. Pengguna cukup memilih item jasa/produk tersimpan saat menyusun baris rincian invoice agar deskripsi, satuan, dan harga satuan terisi konsisten.
                 </p>
-                <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3.5 dark:border-indigo-900/30 dark:bg-indigo-950/20 text-xs">
-                  <span className="font-bold text-indigo-900 dark:text-indigo-300 flex items-center gap-1.5">
-                    <Database className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    Migrasi Cerdas Catatan Kosong (Empty Notes Auto-Migration)
-                  </span>
-                  <p className="mt-1 text-indigo-800 dark:text-indigo-300/80 leading-relaxed">
-                    Apabila catatan tugas, deskripsi tugas, sesi kerja, atau presensi di sistem lokal masih kosong (termasuk jika hanya berisi spasi atau tag HTML editor <code>&lt;p&gt;&lt;/p&gt;</code>), dan payload sinkronisasi sistem lama membawa data catatan tersebut, sistem secara otomatis memindahkan dan memperbarui konten catatan ke sistem lokal, termasuk pemetaan relasi tugas (<code>taskIdLookup</code>) dan lampiran file (<code>noteIdLookup</code>).
-                  </p>
-                </div>
               </div>
             ),
           },
           {
             id: "sub-13-3",
-            title: "13.3 Server Email SMTP, Diagnostik Latensi & Template Event",
-            targetRole: "admin",
+            title: "13.3 Modul Pembayaran Tagihan & Buku Besar Kas Masuk (/invoices/payments)",
+            targetRole: "all",
             content: (
               <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
                 <p>
-                  Admin dapat mengonfigurasi host SMTP (Gmail, Microsoft 365, Mailtrap, dsb.), menguji koneksi kirim email dengan pengukuran latensi milidetik (*latency ms*), serta menyunting 7 template email notifikasi bawaan menggunakan editor teks kaya.
-                </p>
-              </div>
-            ),
-          },
-          {
-            id: "sub-13-4",
-            title: "13.4 Audit Trail & Inspeksi Modal Aktivitas Sistem",
-            targetRole: "admin",
-            content: (
-              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
-                <p>
-                  Melalui menu <strong>Audit Trail</strong> (<code>/audit-trail</code>), seluruh aktivitas operasional tercatat secara otomatis. Klik <strong>Lihat Detail</strong> untuk menginspeksi IP Address, User Agent, durasi eksekusi milidetik, HTTP status, dan payload perubahan data.
+                  Halaman <code>/invoices/payments</code> menampilkan 4 kartu KPI finansial real-time (<em>Total Kas Masuk, Pembayaran Bulan Ini, Rata-rata Pembayaran, Total Transaksi</em>) dengan metode pembayaran terstandarisasi (<code>CASH</code>, <code>BANK TRANSFER</code>, <code>CREDIT</code>, <code>OTHERS</code>) serta ekspor laporan ke Excel, CSV, dan PDF.
                 </p>
               </div>
             ),
@@ -938,44 +938,37 @@ export default function UserGuidePage() {
       {
         id: "bab-14",
         chapterNumber: 14,
-        title: "Panduan Khusus Non-Admin & Tim Pelaksana",
-        shortTitle: "Khusus Non-Admin",
-        icon: <User className="h-4 w-4 text-emerald-500" />,
-        category: "Kolaborasi & Tim",
-        targetRole: "user",
+        title: "Modul Dokumen (DMS), Issue Ticketing & Pesan Internal",
+        shortTitle: "DMS, Tiket & Pesan",
+        icon: <FileText className="h-4 w-4 text-sky-500" />,
+        category: "Finansial & Enterprise",
+        targetRole: "all",
         summary:
-          "SOP harian terbaik untuk Staff, Developer, System Analyst, Technical Writer, dan QA: efisiensi waktu, pelaporan kendala, dan tips produktivitas.",
-        quickActionUrl: "/dashboard",
-        quickActionLabel: "Mulai Bekerja",
+          "Repositori dokumen perusahaan berkuota (/documents), pelacakan tiket isu proyek (/issues), serta komunikasi pesan langsung (/messages) dengan lampiran file.",
+        quickActionUrl: "/documents",
+        quickActionLabel: "Buka Dokumen",
         subsections: [
           {
             id: "sub-14-1",
-            title: "14.1 Alur Kerja Harian Ideal Tim Pelaksana (5 Langkah Sat-Set)",
-            targetRole: "user",
+            title: "14.1 Manajemen Dokumen Perusahaan (DMS) & Kuota Penyimpanan",
+            targetRole: "all",
             content: (
-              <div className="space-y-3">
-                <ol className="list-decimal pl-5 space-y-2 text-xs text-gray-600 dark:text-gray-300">
-                  <li><strong>Langkah 1 (Pagi): Presensi & Check-In</strong> — Buka Dashboard, klik tombol <em>&quot;Check-In Sekarang (+10 Poin)&quot;</em> untuk menjaga streak, lalu lakukan check-in kehadiran di menu Presensi.</li>
-                  <li><strong>Langkah 2: Tinjau Tugas & Kalender</strong> — Cek daftar tugas di Kanban Board atau Kalender Jadwal untuk melihat prioritas dan tenggat waktu hari ini.</li>
-                  <li><strong>Langkah 3: Jalankan Multi-Timer</strong> — Saat mulai mengerjakan tugas, klik <em>Start Timer</em> agar jam kerja terekam akurat secara otomatis.</li>
-                  <li><strong>Langkah 4: Update Progres & Kendala</strong> — Jika menemui hambatan teknis, segera catat di kolom Kendala tugas agar dapat dibantu tim lain.</li>
-                  <li><strong>Langkah 5 (Sore): Simpan & Check-Out</strong> — Pastikan timer distop, tinjau ringkasan jam kerja hari ini di kartu metrik, lalu lakukan check-out presensi.</li>
-                </ol>
+              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Unggah dan kelola dokumen kontrak, BAST, SOP, atau lampiran proyek di <code>/documents</code>. Setiap unggahan dipantau terhadap batas ukuran berkas maksimal dan kuota penyimpanan perusahaan yang diatur Administrator di Konfigurasi.
+                </p>
               </div>
             ),
           },
           {
             id: "sub-14-2",
-            title: "14.2 Tips Cepat Produktivitas & Shortcut",
-            targetRole: "user",
+            title: "14.2 Issue Ticketing (/issues) & Pesan Langsung (/messages)",
+            targetRole: "all",
             content: (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
-                  <strong>Pencatatan Jam Cepat:</strong> Gunakan form gabungan di halaman Edit Tugas untuk menyimpan tugas dan log sesi kerja dalam 1 tombol.
-                </div>
-                <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
-                  <strong>Sematkan Catatan (Pin):</strong> Pasang pin pada catatan kredensial staging atau link figma agar selalu mudah ditemukan.
-                </div>
+              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Gunakan <code>/issues</code> untuk melaporkan bug atau tiket kendala terkait proyek lengkap dengan diskusi komentar berulir, serta gunakan <code>/messages</code> untuk percakapan langsung antar personel dilengkapi indikator badge pesan belum dibaca dan batas aman ukuran lampiran chat.
+                </p>
               </div>
             ),
           },
@@ -984,48 +977,96 @@ export default function UserGuidePage() {
       {
         id: "bab-15",
         chapterNumber: 15,
-        title: "Panduan Khusus Administrator & Lead",
-        shortTitle: "Khusus Administrator",
-        icon: <ShieldCheck className="h-4 w-4 text-rose-500" />,
+        title: "Konfigurasi Sistem, Sinkronisasi Batch/CLI & Purge Parsial (Khusus Admin)",
+        shortTitle: "Konfigurasi & Purge",
+        icon: <Settings className="h-4 w-4 text-indigo-500" />,
         category: "Administrasi & Sistem",
         targetRole: "admin",
         summary:
-          "SOP tata kelola organisasi, persetujuan pendaftaran akun, isolasi tenant kode perusahaan, reset password, dan pemeliharaan server database.",
+          "Pusat kendali enterprise: pengaturan jam kerja & branding Lottie, Master Data, Sinkronisasi Auto-Batch/Auto-Split 100 MB, CLI Import Server Induk, serta Purge RESET-TOTAL dan RESET-PARTIAL-<COMPANY ALIAS>.",
         quickActionUrl: "/configuration",
-        quickActionLabel: "Kelola Sistem",
+        quickActionLabel: "Buka Konfigurasi",
         subsections: [
           {
             id: "sub-15-1",
-            title: "15.1 SOP Persetujuan Registrasi Akun Baru & Penetapan Tenant",
+            title: "15.1 Konfigurasi Multi-Tab, Master Data & Sticky Floating Save Bar",
             targetRole: "admin",
             content: (
-              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+              <div className="space-y-3 text-xs text-gray-600 dark:text-gray-300">
                 <p>
-                  Ketika staf baru mendaftar:
+                  Halaman <code>/configuration</code> menyediakan tab terintegrasi dengan satu tombol simpan melayang (<em>Single-Action Floating Save Bar</em>):
                 </p>
-                <ol className="list-decimal pl-5 space-y-1.5">
-                  <li>Buka menu <strong>Anggota Tim</strong> (<code>/members</code>).</li>
-                  <li>Cari anggota dengan status <em>&quot;Menunggu Persetujuan&quot; (Pending Approval)</em>.</li>
-                  <li>Klik <strong>Edit Anggota</strong>, verifikasi alamat email dan kode perusahaan afiliasinya.</li>
-                  <li>Ubah status persetujuan menjadi <strong>Disetujui (Approved)</strong> dan tetapkan peran (Role: User / Administrator).</li>
-                  <li>Klik Simpan. Pengguna kini dapat login dan mengakses modul kerja.</li>
-                </ol>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
+                    <strong>Umum, Jam Kerja &amp; Branding Login:</strong> Pengaturan checkbox <em>&quot;Sesuaikan dengan waktu kerja&quot;</em>, batas lampiran chat, serta unggah ilustrasi halaman login (Lottie <code>.json</code> atau gambar).
+                  </div>
+                  <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
+                    <strong>Master Data Terpadu:</strong> Kelola Perusahaan, Prioritas, Status, Milestone SDLC, Kategori, Template Timesheet, <strong>Master Hari Libur</strong>, Klien, serta <strong>Master Rincian Item Invoice</strong>.
+                  </div>
+                  <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
+                    <strong>Matriks Modul &amp; Kuota Storage:</strong> Aktifkan/nonaktifkan modul DMS, Ticketing, dan Invoicing serta batas kuota penyimpanan per perusahaan.
+                  </div>
+                  <div className="p-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
+                    <strong>Keamanan, SMTP &amp; Audit Trail:</strong> Kebijakan lockout login, konfigurasi SMTP email, serta pemantauan aktivitas lengkap melalui menu khusus <code>/audit-trail</code>.
+                  </div>
+                </div>
               </div>
             ),
           },
           {
             id: "sub-15-2",
-            title: "15.2 Pemeliharaan Database SQLite (VACUUM Defragmentasi & Snapshot Backup)",
+            title: "15.2 Sinkronisasi: Perbandingan Pre-Sync, Background ZIP, Auto-Split 100 MB & Auto-Batch",
             targetRole: "admin",
             content: (
-              <div className="space-y-3">
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Lakukan pemeliharaan rutin di <code>/configuration &gt; Tab Database</code>:
-                </p>
-                <ul className="list-disc pl-5 text-xs space-y-1 text-gray-600 dark:text-gray-300">
-                  <li><strong>Tombol VACUUM:</strong> Mengompres file database SQLite dan mengklaim kembali ruang disk yang terbuang dari catatan lama yang telah dihapus.</li>
-                  <li><strong>Unduh Snapshot .db / .sql:</strong> Buat cadangan biner database secara berkala sebelum pembaruan rilis besar sistem.</li>
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li><strong>Perbandingan Jumlah Data Pre-Sync:</strong> Sebelum Push/Pull, sistem menampilkan perbandingan jumlah rekod Lokal vs Host Induk (termasuk <em>Invoice, Item Invoice, Pembayaran Invoice,</em> dan <em>Master Item Invoice</em>) untuk mencegah data tertimpa tanpa sengaja.</li>
+                  <li><strong>Background ZIP Import &amp; Floating Progress Toast:</strong> Unggah dan restore paket <code>.zip</code> berjalan di latar belakang sehingga pengguna tetap bisa bekerja multi-tasking; pantau toast progres di bagian bawah layar dan <strong>hindari reload paksa</strong> selama proses berjalan.</li>
+                  <li><strong>Auto-Split Unduhan &gt; 200 MB:</strong> Paket ekspor <code>.ZIP</code> / <code>.SQL</code> di atas 200 MB otomatis dipecah menjadi beberapa bagian (<em>part</em>) berukuran <strong>100 MB</strong>.</li>
+                  <li><strong>Auto-Batching Anti-Overflow JSON:</strong> Payload sinkronisasi raksasa (&gt; 289 MB) otomatis dipartisi per kategori domain data &amp; jendela waktu bulanan (<code>yyyy-MM</code>) beserta streaming chunk berkas <code>20 MB</code>.</li>
                 </ul>
+              </div>
+            ),
+          },
+          {
+            id: "sub-15-3",
+            title: "15.3 Impor Data via CLI Server (File Lokal & Langsung dari Server Induk)",
+            targetRole: "admin",
+            content: (
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Untuk paket data sangat besar di server produksi/Docker tanpa batas timeout browser, jalankan <code>import-cli.ps1</code> (Windows) atau <code>import-cli.sh</code> (Linux/Docker):
+                </p>
+                <ul className="list-disc pl-5 space-y-1">
+                  <li><strong>Mode Server Induk (Remote Host):</strong> Masukkan 5 parameter otorisasi: <strong>1. Token</strong>, <strong>2. Password Admin</strong> (diverifikasi terhadap akun Admin aktif), <strong>3. Host Server Induk</strong>, <strong>4. SSL Enable (<code>true</code>/<code>false</code>)</strong>, dan <strong>5. Pengosongan Data (<code>true</code>/<code>false</code>)</strong>.</li>
+                  <li><strong>Mode File Lokal:</strong> Impor langsung berkas <code>.zip</code> atau <code>.sql</code> yang tersimpan di server.</li>
+                </ul>
+              </div>
+            ),
+          },
+          {
+            id: "sub-15-4",
+            title: "15.4 Pembersihan Data (Purge): RESET-TOTAL vs RESET-PARTIAL-<COMPANY ALIAS> & VACUUM",
+            targetRole: "admin",
+            content: (
+              <div className="space-y-3 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Pada tab <strong>Pemeliharaan Data</strong> di <code>/configuration</code>, tersedia 3 mode pembersihan data operasional ditambah optimasi <strong>VACUUM</strong> PostgreSQL/SQLite:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3.5 dark:border-rose-900/40 dark:bg-rose-950/20">
+                    <strong className="block text-rose-900 dark:text-rose-300 font-mono">RESET-TOTAL</strong>
+                    <p className="mt-1 text-rose-800 dark:text-rose-300/90 leading-relaxed">
+                      Menghapus seluruh data operasional di semua perusahaan sekaligus. Akun Administrator, Master Data, dan Pengumuman tetap aman dipertahankan.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 dark:border-indigo-900/40 dark:bg-indigo-950/20">
+                    <strong className="block text-indigo-900 dark:text-indigo-300 font-mono">RESET-PARTIAL-&lt;COMPANY ALIAS&gt;</strong>
+                    <p className="mt-1 text-indigo-800 dark:text-indigo-300/90 leading-relaxed">
+                      <strong>Hanya menampilkan perusahaan yang memiliki task.</strong> Menghapus tugas &amp; data operasional terpilih milik satu perusahaan saja (contoh: <code>RESET-PARTIAL-ELISTEC</code>), sehingga seluruh data perusahaan lain yang sedang di-<em>maintain</em> tetap 100% utuh tanpa perlu eksport/import ulang.
+                    </p>
+                  </div>
+                </div>
               </div>
             ),
           },
@@ -1034,42 +1075,134 @@ export default function UserGuidePage() {
       {
         id: "bab-16",
         chapterNumber: 16,
-        title: "Pusat Tanya Jawab & Bantuan Teknis (FAQ)",
+        title: "Panduan Khusus Non-Admin, Tim Pelaksana & User Client",
+        shortTitle: "Khusus Non-Admin",
+        icon: <User className="h-4 w-4 text-emerald-500" />,
+        category: "Kolaborasi & Tim",
+        targetRole: "user",
+        summary:
+          "SOP harian terbaik untuk Staff, Developer, System Analyst, Technical Writer, QA, serta panduan pemantauan proyek bagi User Perusahaan Client.",
+        quickActionUrl: "/dashboard",
+        quickActionLabel: "Mulai Bekerja",
+        subsections: [
+          {
+            id: "sub-16-1",
+            title: "16.1 Alur Kerja Harian Ideal Tim Pelaksana (5 Langkah Sat-Set)",
+            targetRole: "user",
+            content: (
+              <div className="space-y-3">
+                <ol className="list-decimal pl-5 space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                  <li><strong>Langkah 1 (Pagi): Presensi &amp; Check-In</strong> — Buka Dashboard, klik <em>&quot;Check-In Sekarang (+10 Poin)&quot;</em> untuk menjaga streak, lalu cek/sesuaikan jadwal presensi (default 08:00–17:00) di <code>/attendance</code>.</li>
+                  <li><strong>Langkah 2: Tinjau Tugas &amp; Kalender</strong> — Cek prioritas di Kanban Board atau Kalender Jadwal, serta atur preferensi notifikasi pribadi di <code>/profile/notification</code>.</li>
+                  <li><strong>Langkah 3: Jalankan Multi-Timer atau Input Durasi</strong> — Klik <em>Start Timer</em> atau masukkan durasi pekerjaan pada tugas.</li>
+                  <li><strong>Langkah 4: Dokumentasikan Kendala, Solusi &amp; Snippet Teknis</strong> — Isi kolom Kendala &amp; Solusi pada tugas, dan simpan hasil SQL/JSON Beautifier langsung sebagai Catatan Kerja.</li>
+                  <li><strong>Langkah 5 (Sore): Simpan &amp; Check-Out</strong> — Hentikan timer aktif, tinjau rekap jam kerja hari ini, lalu lakukan check-out presensi.</li>
+                </ol>
+              </div>
+            ),
+          },
+          {
+            id: "sub-16-2",
+            title: "16.2 Panduan Akses Proyek Bersama untuk User Perusahaan Client",
+            targetRole: "user",
+            content: (
+              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Apabila perusahaan Anda ditautkan sebagai <strong>Client</strong> pada suatu proyek dan akun Anda telah berstatus disetujui (<em>Dapat Login</em>), cukup login dan buka menu <strong>Proyek</strong> (<code>/projects</code>). Proyek yang dibagikan akan otomatis muncul lengkap dengan ringkasan progres, milestone, dan daftar tugas dalam mode baca (<em>read-only</em>).
+                </p>
+              </div>
+            ),
+          },
+        ],
+      },
+      {
+        id: "bab-17",
+        chapterNumber: 17,
+        title: "Panduan Khusus Administrator & Project Manager",
+        shortTitle: "Khusus Admin & PM",
+        icon: <ShieldCheck className="h-4 w-4 text-rose-500" />,
+        category: "Administrasi & Sistem",
+        targetRole: "admin",
+        summary:
+          "SOP tata kelola organisasi, persetujuan akun, sharing proyek client, strategi sinkronisasi aman, serta penggunaan RESET-PARTIAL-<COMPANY ALIAS>.",
+        quickActionUrl: "/configuration",
+        quickActionLabel: "Kelola Sistem",
+        subsections: [
+          {
+            id: "sub-17-1",
+            title: "17.1 SOP Persetujuan Registrasi Akun Baru & Sharing Proyek Client",
+            targetRole: "admin",
+            content: (
+              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <ol className="list-decimal pl-5 space-y-1.5">
+                  <li>Buka menu <strong>Anggota Tim</strong> (<code>/members</code>), tinjau akun berstatus <em>Pending Approval</em>, verifikasi afiliasi perusahaan, lalu setujui akun agar berstatus <strong>Dapat Login</strong>.</li>
+                  <li>Untuk membuka akses pantau proyek bagi klien, buka <code>/projects/[id]</code> &rarr; kartu <strong>Kolaborasi &amp; Sharing Client</strong>, pilih perusahaan client beserta user tujuan notifikasi, lalu simpan.</li>
+                </ol>
+              </div>
+            ),
+          },
+          {
+            id: "sub-17-2",
+            title: "17.2 Kapan Menggunakan RESET-PARTIAL-<COMPANY ALIAS> vs RESET-TOTAL?",
+            targetRole: "admin",
+            content: (
+              <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li>Gunakan <strong><code>RESET-PARTIAL-&lt;COMPANY ALIAS&gt;</code></strong> ketika Anda ingin membersihkan atau mengulang data tugas/operasional milik <strong>satu perusahaan tertentu yang memiliki task</strong> tanpa mengganggu data perusahaan lain yang sudah rapi di-<em>maintain</em> (tidak perlu eksport/import ulang).</li>
+                  <li>Gunakan <strong><code>RESET-TOTAL</code></strong> hanya ketika Anda ingin mengosongkan seluruh data operasional lintas perusahaan pada instance baru/staging, diikuti tombol <strong>VACUUM</strong> untuk mereklamasi ruang penyimpanan database.</li>
+                </ul>
+              </div>
+            ),
+          },
+        ],
+      },
+      {
+        id: "bab-18",
+        chapterNumber: 18,
+        title: "Pusat Tanya Jawab & Bantuan Teknis (FAQ v4.8)",
         shortTitle: "FAQ & Bantuan",
         icon: <HelpCircle className="h-4 w-4 text-amber-500" />,
         category: "Dasar & Navigasi",
         targetRole: "all",
         summary:
-          "Pertanyaan yang paling sering diajukan seputar reset password, sinkronisasi data, cut-off jam kerja, dan dukungan kontak sistem.",
+          "Pertanyaan umum seputar RESET-PARTIAL-<COMPANY ALIAS>, CLI Import Server Induk, sinkronisasi batch besar, ekspor Excel lengkap, dan kolaborasi proyek client.",
         subsections: [
           {
-            id: "sub-16-1",
-            title: "16.1 Pertanyaan Sering Diajukan (Frequently Asked Questions)",
+            id: "sub-18-1",
+            title: "18.1 Pertanyaan Sering Diajukan (Frequently Asked Questions)",
             targetRole: "all",
             content: (
               <div className="space-y-3 text-xs">
                 <div className="p-3.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
                   <strong className="block text-gray-900 dark:text-white mb-0.5">
-                    Q: Mengapa saya tidak bisa login setelah berhasil registrasi akun?
+                    Q: Bagaimana cara menghapus data tugas satu perusahaan saja tanpa menghapus perusahaan lain yang sedang di-maintain?
                   </strong>
                   <p className="text-gray-500 dark:text-gray-400">
-                    A: Seluruh pendaftaran akun baru memerlukan persetujuan dari Administrator organisasi. Silakan hubungi Admin kantor Anda untuk melakukan aktivasi status akun di menu Direktori Anggota.
+                    A: Buka <strong>Konfigurasi &gt; Pemeliharaan Data</strong>, pilih perusahaan pada kartu <strong>Opsi 2: Reset Parsial per Perusahaan</strong> (hanya perusahaan yang memiliki task yang ditampilkan), sesuaikan cakupan data, lalu ketik kode konfirmasi <code>RESET-PARTIAL-&lt;COMPANY ALIAS&gt;</code> (misalnya <code>RESET-PARTIAL-ELISTEC</code>). Seluruh perusahaan lain tetap 100% utuh tanpa perlu eksport/import ulang.
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
                   <strong className="block text-gray-900 dark:text-white mb-0.5">
-                    Q: Apa yang terjadi jika saya lupa check-in gamifikasi selama 2 hari?
+                    Q: Bagaimana jika sinkronisasi atau impor data berukuran sangat besar (&gt; 200 MB)?
                   </strong>
                   <p className="text-gray-500 dark:text-gray-400">
-                    A: Berdasarkan aturan konsistensi streak, jika terdapat jeda absen &ge; 2 hari berturut-turut, streak Anda akan otomatis ter-reset kembali ke Hari 1. Namun poin yang telah tersimpan dari badge dan hari sebelumnya tidak akan hilang.
+                    A: Sistem menangani ukuran besar secara otomatis: (1) hasil ekspor ZIP/SQL &gt; 200 MB dipecah otomatis menjadi file per <strong>100 MB</strong>; (2) pengiriman sinkronisasi online otomatis dipartisi per <strong>batch kategori data &amp; bulan (<code>yyyy-MM</code>)</strong> agar tidak terkena batas ukuran JSON; dan (3) Admin juga dapat menjalankan <strong>CLI Import</strong> dari terminal (lokal maupun langsung dari server induk dengan Token, Password Admin, URL Host, SSL, dan opsi pengosongan data).
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
                   <strong className="block text-gray-900 dark:text-white mb-0.5">
-                    Q: Bagaimana cara memindahkan data dari laptop lokal ke server kantor pusat?
+                    Q: Apakah hasil ekspor Excel tugas sudah mencakup tanggal mulai, jenis task, modul, tanggal selesai, kendala, dan solusi?
                   </strong>
                   <p className="text-gray-500 dark:text-gray-400">
-                    A: Gunakan menu Konfigurasi Sistem &gt; Tab Sinkronisasi. Anda dapat menggunakan metode Online Push Sync dengan memasukkan URL Host dan Secret Key, atau mengunduh Paket Ekspor ZIP dan mengunggahnya di server pusat.
+                    A: Ya. Baik pada ekspor format Standar (<code>Task Tracker v2.xlsx</code>), format <code>ARMS</code>, maupun pada menu Laporan (<code>/reports</code>), keenam kolom (<code>start_date</code>, <code>jenis_task</code>, <code>module_name</code>, <code>complete_date</code>, <code>kendala</code>, dan <code>solusi</code>) terisi lengkap dan terjaga saat diimpor ulang.
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
+                  <strong className="block text-gray-900 dark:text-white mb-0.5">
+                    Q: Mengapa sebuah perusahaan tidak muncul pada pilihan Reset Parsial per Perusahaan?
+                  </strong>
+                  <p className="text-gray-500 dark:text-gray-400">
+                    A: Sesuai kebijakan keamanan pemeliharaan data, hanya perusahaan yang <strong>memiliki minimal 1 data tugas (task)</strong> aktif yang muncul dan diizinkan untuk menjalankan <code>RESET-PARTIAL-&lt;COMPANY ALIAS&gt;</code>.
                   </p>
                 </div>
               </div>
@@ -1149,13 +1282,13 @@ export default function UserGuidePage() {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/50">
               <BookOpen className="h-3.5 w-3.5" />
-              Pusat Panduan & Dokumentasi Resmi Aplikasi
+              Pusat Panduan &amp; Dokumentasi Resmi Aplikasi (v4.8)
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-gray-900 dark:text-white">
               Buku Panduan Pengguna (User Guide)
             </h1>
             <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 max-w-2xl leading-relaxed">
-              Panduan interaktif lengkap untuk seluruh modul operasional kerja, pencatatan waktu, tata kelola tim, dan konfigurasi sistem TrackerKerja Modern.
+              Panduan interaktif lengkap 18 Bab mencakup operasional tugas, kolaborasi proyek client, invoice &amp; kas masuk, DMS/ticketing, sinkronisasi auto-batch &amp; CLI, serta pembersihan data parsial TrackerKerja Modern v4.8.
             </p>
           </div>
 
@@ -1348,10 +1481,10 @@ export default function UserGuidePage() {
                   Modul Tugas
                 </Link>
                 <Link
-                  href="/calendar"
+                  href="/projects"
                   className="p-2 rounded-lg border border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 text-center font-medium text-gray-700 dark:text-gray-300"
                 >
-                  Kalender
+                  Proyek &amp; Sharing
                 </Link>
                 <Link
                   href="/timesheets"
@@ -1360,10 +1493,22 @@ export default function UserGuidePage() {
                   Timesheet
                 </Link>
                 <Link
+                  href="/invoices"
+                  className="p-2 rounded-lg border border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 text-center font-medium text-gray-700 dark:text-gray-300"
+                >
+                  Invoice &amp; Bayar
+                </Link>
+                <Link
                   href="/gamification"
                   className="p-2 rounded-lg border border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 text-center font-medium text-gray-700 dark:text-gray-300"
                 >
                   Gamifikasi
+                </Link>
+                <Link
+                  href="/configuration"
+                  className="p-2 rounded-lg border border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 text-center font-medium text-gray-700 dark:text-gray-300"
+                >
+                  Konfigurasi
                 </Link>
               </div>
             </div>

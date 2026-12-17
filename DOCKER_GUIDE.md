@@ -1,8 +1,8 @@
 # Panduan Resmi Docker Containerization & Deployment
 ## TaskWorker Pro (TrackerKerja Modern)
 
-> **Versi Rilis:** v4.6 (Functional Notification Preferences, Pre-Sync Record Count Comparison, Working-Hours Aligned Task Duration, Excel Import Reconciliation, Enterprise Payment Module & 500MB Multi-Instance Sync Edition)  
-> **Terakhir Diperbarui:** 10 Desember 2026  
+> **Versi Rilis:** v4.8 (Company-Scoped Partial Data Purge `RESET-PARTIAL-<ALIAS>`, Complete Task Excel Export, Auto-Batched Large Sync, Remote Host CLI Import & Auto-Split 100MB Sync Export Edition)  
+> **Terakhir Diperbarui:** 17 Desember 2026  
 > **Target Infrastruktur:** Docker Engine 24+, Docker Compose v2, Linux/Windows Host (Bridge Network)
 
 Panduan ini mendokumentasikan tata cara kontainerisasi, konfigurasi Docker Compose, persistent volumes, environment variables, dan pemeliharaan produksi untuk aplikasi **TaskWorker Pro**.
@@ -249,7 +249,10 @@ Endpoint `/api/sync/*` yang bisa diakses tanpa login hanya menerima `SYNC_API_KE
     ```powershell
     .\import-cli.ps1 -File "C:\path\to\trackerkerja_sync_package.zip" -Clean false
     ```
-- **Auto-Split Download Paket Ekspor > 200 MB**:
+- **Auto-Split Download Paket Ekspor > 200 MB & Auto-Batching Sinkronisasi**:
   - Jika hasil ekspor `.ZIP` atau `.SQL` dari menu Konfigurasi melebihi **200 MB**, backend otomatis memecahnya menjadi partisi **100 MB** (`POST /api/sync/export/prepare` & `GET /api/sync/export/part/{token}/{partNumber}`) agar aman melewati reverse proxy dan batas browser.
+  - Pengiriman sinkronisasi (*Push/Import*) berskala besar otomatis dipartisi oleh `SyncBatchPlanner` berdasarkan domain data & jendela waktu bulanan (`yyyy-MM`) serta *chunked binary upload* `20 MB` (`POST /api/sync/receive-file-chunk`), sehingga bebas dari error batas serialisasi JSON > 289 MB.
+- **Pembersihan Data Parsial per Perusahaan (`RESET-PARTIAL-<COMPANY ALIAS>`)**:
+  - Untuk mereset data operasional satu perusahaan yang memiliki task tanpa mengganggu perusahaan lain di dalam container produksi (tanpa perlu eksport/import ulang perusahaan yang di-*maintain*), buka `/configuration` → tab **Pemeliharaan Data**, pilih perusahaan ber-task pada **Opsi 2**, dan konfirmasi dengan `RESET-PARTIAL-<COMPANY ALIAS>` (atau gunakan `RESET-TOTAL` untuk reset menyeluruh).
 - **Catatan Deploy Docker & Seed Terbaru**:
   - PostgreSQL menjalankan skrip di `./database/init` (`01_init_schema.sql`, `sync_data.sql`, dst.) secara otomatis saat volume `pgdata` masih kosong (deploy baru). Jika Anda men-deploy pada server yang sudah memiliki volume `pgdata` lama, jalankan `./import-cli.sh trackerkerja_sync_package_1796995184847.zip --docker trackerkerja_backend` (atau rekreasi volume `pgdata` pada deploy fresh) agar database dan volume `backend_uploads` ikut diperbarui.

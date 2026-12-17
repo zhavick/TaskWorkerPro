@@ -1,4 +1,4 @@
-# Panduan Pengujian API dengan Postman (TaskWorker Pro v4.7)
+# Panduan Pengujian API dengan Postman (TaskWorker Pro v4.8)
 
 Dokumen ini memuat petunjuk resmi penggunaan **Postman Collection** dan **Postman Environment** untuk pengujian otomatis (automated testing) seluruh endpoint sistem **TaskWorker Pro (TrackerKerja Modern)**.
 
@@ -165,4 +165,7 @@ newman run TrackerKerja_Postman_Collection.json -e TrackerKerja_Postman_Environm
 | `POST` | `/api/sync/compare` | Membandingkan jumlah data Host vs Child (termasuk Invoice, Item Invoice, Pembayaran Invoice, & Master Item Invoice). |
 | `POST` | `/api/sync/export/prepare` | Menyiapkan ekspor `.ZIP`/`.SQL`; otomatis memecah ke part 100 MB bila > 200 MB. |
 | `GET` | `/api/sync/export/part/{token}/{partNumber}` | Mengunduh bagian (part) paket ekspor sinkronisasi. |
+| `POST` | `/api/sync/receive-file-chunk` | Menerima streaming berkas lampiran per chunk (20 MB) pada sinkronisasi multi-batch skala besar. |
+| `GET` | `/api/settings/maintenance/stats` | Mengambil statistik rekod operasional serta daftar perusahaan yang memiliki task (`companiesWithTasks`) beserta kata kunci `RESET-PARTIAL-<COMPANY ALIAS>`. |
+| `POST` | `/api/settings/maintenance/purge` | Menjalankan pembersihan data: `RESET-TOTAL` (penuh), `RESET-PARTIAL-<COMPANY ALIAS>` (terisolasi pada perusahaan ber-task), atau `KONFIRMASI` (modular global). |
 | `GET` | `/api/tasks/duplicates` | Mendeteksi daftar tugas terduplikasi. |
