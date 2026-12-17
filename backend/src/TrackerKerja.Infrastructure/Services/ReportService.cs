@@ -265,13 +265,45 @@ public class ReportService : IReportService
                     .GroupBy(MilestoneOf)
                     .Select(mg =>
                     {
+                        var projLabel = first?.Name ?? NoProject;
                         var rows = mg
                             .OrderBy(t => t.DueDate ?? t.CreatedAt)
-                            .Select(t => new TaskReportRowDto(
-                                t.Id, t.Title, t.Priority.ToString(), t.Status.ToString(), t.Progress,
-                                t.AssignedToUserId,
-                                t.AssignedToUser != null ? DisplayName(t.AssignedToUser, "-") : "Belum Ditugaskan",
-                                t.StartDate, t.DueDate, IsOverdue(t, now), HoursOf(t)))
+                            .Select(t =>
+                            {
+                                var effStart = t.StartDate ?? t.DueDate ?? t.CreatedAt;
+                                var effDue = t.DueDate ?? effStart;
+                                if (effStart > effDue) effStart = effDue;
+                                var effCompleted = IsDone(t) ? (t.DueDate ?? t.UpdatedAt) : effDue;
+                                var jenis = !string.IsNullOrWhiteSpace(t.Milestone) &&
+                                            new[] { "NEW_APPLICATION", "ENHANCEMENT", "BUG", "MAINTENANCE", "MIGRATION" }
+                                                .Contains(t.Milestone.Trim().ToUpperInvariant())
+                                    ? t.Milestone.Trim().ToUpperInvariant()
+                                    : (t.Title.Contains("bug", StringComparison.OrdinalIgnoreCase) || t.Title.Contains("fix", StringComparison.OrdinalIgnoreCase)
+                                        ? "BUG"
+                                        : "ENHANCEMENT");
+                                var modName = !string.IsNullOrWhiteSpace(t.Milestone) &&
+                                              !new[] { "NEW_APPLICATION", "ENHANCEMENT", "BUG", "MAINTENANCE", "MIGRATION" }
+                                                  .Contains(t.Milestone.Trim().ToUpperInvariant())
+                                    ? t.Milestone.Trim()
+                                    : (!string.IsNullOrWhiteSpace(t.Category?.Name) ? t.Category.Name.Trim() : projLabel);
+                                var kendala = !string.IsNullOrWhiteSpace(t.Obstacle)
+                                    ? t.Obstacle.Trim()
+                                    : (IsDone(t) ? "Tidak ada kendala signifikan selama pelaksanaan tugas." : "Pengerjaan sedang berlangsung sesuai tahapan proyek.");
+                                var solusi = !string.IsNullOrWhiteSpace(t.Solution)
+                                    ? t.Solution.Trim()
+                                    : (!string.IsNullOrWhiteSpace(t.Description) && !string.Equals(t.Description.Trim(), t.Title.Trim(), StringComparison.OrdinalIgnoreCase)
+                                        ? t.Description.Trim()
+                                        : (IsDone(t)
+                                            ? $"Pelaksanaan '{t.Title}' pada proyek {projLabel} telah diselesaikan dan diverifikasi."
+                                            : $"Melanjutkan implementasi dan koordinasi penyelesaian untuk '{t.Title}'."));
+
+                                return new TaskReportRowDto(
+                                    t.Id, t.Title, t.Priority.ToString(), t.Status.ToString(), t.Progress,
+                                    t.AssignedToUserId,
+                                    t.AssignedToUser != null ? DisplayName(t.AssignedToUser, "-") : "Belum Ditugaskan",
+                                    effStart, effDue, IsOverdue(t, now), HoursOf(t),
+                                    jenis, modName, effCompleted, kendala, solusi);
+                            })
                             .ToList();
 
                         return new TaskMilestoneGroupDto(
@@ -539,7 +571,13 @@ public class ReportService : IReportService
     {
         var ws = wb.Worksheets.Add("Laporan Tugas");
         Title(ws, "LAPORAN TUGAS (PROYEK → MILESTONE)");
-        Header(ws, 4, new[] { "Proyek", "Milestone", "Tugas", "Prioritas", "Status", "Progres (%)", "PIC", "Tenggat", "Jam Kerja" });
+        Header(ws, 4, new[]
+        {
+            "Proyek", "Milestone", "Tugas", "jenis_task", "module_name",
+            "Prioritas", "Status", "Progres (%)", "PIC",
+            "start_date", "due_date", "complete_date",
+            "kendala", "solusi", "Jam Kerja"
+        });
 
         int row = 5;
         foreach (var p in report.Projects)
@@ -551,27 +589,33 @@ public class ReportService : IReportService
                     ws.Cell(row, 1).Value = p.ProjectName;
                     ws.Cell(row, 2).Value = m.Milestone;
                     ws.Cell(row, 3).Value = t.Title;
-                    ws.Cell(row, 4).Value = t.Priority;
-                    ws.Cell(row, 5).Value = t.IsOverdue ? $"{t.Status} (Overdue)" : t.Status;
-                    ws.Cell(row, 6).Value = t.Progress;
-                    ws.Cell(row, 7).Value = t.AssigneeName;
-                    ws.Cell(row, 8).Value = t.DueDate.HasValue ? t.DueDate.Value.ToString("yyyy-MM-dd") : "-";
-                    ws.Cell(row, 9).Value = t.LoggedHours;
+                    ws.Cell(row, 4).Value = t.JenisTask;
+                    ws.Cell(row, 5).Value = t.ModuleName;
+                    ws.Cell(row, 6).Value = t.Priority;
+                    ws.Cell(row, 7).Value = t.IsOverdue ? $"{t.Status} (Overdue)" : t.Status;
+                    ws.Cell(row, 8).Value = t.Progress;
+                    ws.Cell(row, 9).Value = t.AssigneeName;
+                    ws.Cell(row, 10).Value = t.StartDate.HasValue ? t.StartDate.Value.ToString("yyyy-MM-dd") : "-";
+                    ws.Cell(row, 11).Value = t.DueDate.HasValue ? t.DueDate.Value.ToString("yyyy-MM-dd") : "-";
+                    ws.Cell(row, 12).Value = t.CompletedDate.HasValue ? t.CompletedDate.Value.ToString("yyyy-MM-dd") : "-";
+                    ws.Cell(row, 13).Value = t.Kendala;
+                    ws.Cell(row, 14).Value = t.Solusi;
+                    ws.Cell(row, 15).Value = t.LoggedHours;
                     row++;
                 }
 
                 ws.Cell(row, 1).Value = p.ProjectName;
                 ws.Cell(row, 2).Value = $"Subtotal: {m.Milestone} ({m.DoneTasks}/{m.TotalTasks} selesai)";
-                ws.Cell(row, 6).Value = m.AvgProgress;
-                ws.Cell(row, 9).Value = m.LoggedHours;
-                SubtotalRow(ws, row, 9, "#EEF2FF");
+                ws.Cell(row, 8).Value = m.AvgProgress;
+                ws.Cell(row, 15).Value = m.LoggedHours;
+                SubtotalRow(ws, row, 15, "#EEF2FF");
                 row++;
             }
 
             ws.Cell(row, 1).Value = $"TOTAL PROYEK: {p.ProjectName} ({p.DoneTasks}/{p.TotalTasks} selesai)";
-            ws.Cell(row, 6).Value = p.AvgProgress;
-            ws.Cell(row, 9).Value = p.LoggedHours;
-            SubtotalRow(ws, row, 9, "#C7D2FE");
+            ws.Cell(row, 8).Value = p.AvgProgress;
+            ws.Cell(row, 15).Value = p.LoggedHours;
+            SubtotalRow(ws, row, 15, "#C7D2FE");
             row++;
         }
 

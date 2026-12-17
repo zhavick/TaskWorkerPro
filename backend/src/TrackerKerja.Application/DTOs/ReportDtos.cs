@@ -64,7 +64,12 @@ public record TaskReportRowDto(
     DateTimeOffset? StartDate,
     DateTimeOffset? DueDate,
     bool IsOverdue,
-    double LoggedHours);
+    double LoggedHours,
+    string JenisTask = "ENHANCEMENT",
+    string ModuleName = "General",
+    DateTimeOffset? CompletedDate = null,
+    string Kendala = "",
+    string Solusi = "");
 
 public record TaskMilestoneGroupDto(
     string Milestone,

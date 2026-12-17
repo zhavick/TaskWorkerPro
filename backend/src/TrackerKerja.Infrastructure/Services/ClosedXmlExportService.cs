@@ -317,6 +317,7 @@ public class ClosedXmlExportService : IExcelExportService
             .Include(t => t.AssignedToUser)
             .Include(t => t.ParentTask)
             .Include(t => t.Sessions)
+            .Include(t => t.Notes)
             .AsNoTracking()
             .AsQueryable();
 
@@ -419,6 +420,8 @@ public class ClosedXmlExportService : IExcelExportService
         return stream.ToArray();
     }
 
+    private static readonly TimeSpan WibOffset = TimeSpan.FromHours(7);
+
     private record TaskSpreadsheetRow(
         string ProjectName,
         string RequirementCode,
@@ -429,6 +432,9 @@ public class ClosedXmlExportService : IExcelExportService
         string ModuleName,
         string BugType,
         int Progress,
+        DateTime StartDate,
+        DateTime DueDate,
+        DateTime CompletedDate,
         string StartDateStr,
         string DueDateStr,
         string CompletedDateStr,
@@ -446,26 +452,230 @@ public class ClosedXmlExportService : IExcelExportService
         string Milestone
     );
 
+    private static DateTime ToExportDate(DateTimeOffset dt)
+    {
+        if (dt.Offset == TimeSpan.Zero && dt.Hour == 0 && dt.Minute == 0 && dt.Second == 0)
+        {
+            return dt.UtcDateTime.Date;
+        }
+        return dt.ToOffset(WibOffset).Date;
+    }
+
+    private static string? ExtractTagValue(string? tags, string prefix)
+    {
+        if (string.IsNullOrWhiteSpace(tags)) return null;
+        foreach (var rawSegment in tags.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var seg = rawSegment.Trim();
+            if (seg.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var val = seg[prefix.Length..].Trim();
+                if (!string.IsNullOrWhiteSpace(val))
+                {
+                    return val;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static string? TryNormalizeJenisTaskCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var norm = raw.Trim().ToUpperInvariant().Replace(' ', '_').Replace('-', '_');
+        return norm switch
+        {
+            "NEW_APPLICATION" or "NEW_APP" or "APLIKASI_BARU" => "NEW_APPLICATION",
+            "ENHANCEMENT" or "PENGEMBANGAN" or "FEATURE" => "ENHANCEMENT",
+            "BUG" or "BUG_FIX" or "BUG_FIXING" or "DEFECT" or "HOTFIX" => "BUG",
+            "MAINTENANCE" or "MANAGED_SERVICE" or "MANAGED_SERVICES" or "SLA" => "MAINTENANCE",
+            "MIGRATION" or "MIGRASI" => "MIGRATION",
+            _ => null
+        };
+    }
+
+    private static string ResolveJenisTask(WorkTask t)
+    {
+        var fromTag = TryNormalizeJenisTaskCode(ExtractTagValue(t.Tags, "jenis:"));
+        if (fromTag != null) return fromTag;
+
+        var fromMilestone = TryNormalizeJenisTaskCode(t.Milestone);
+        if (fromMilestone != null) return fromMilestone;
+
+        var fromCategoryExact = TryNormalizeJenisTaskCode(t.Category?.Name);
+        if (fromCategoryExact != null) return fromCategoryExact;
+
+        var catName = (t.Category?.Name ?? "").ToLowerInvariant();
+        var milestoneLower = (t.Milestone ?? "").ToLowerInvariant();
+        var titleLower = (t.Title ?? "").ToLowerInvariant();
+        var tagsLower = (t.Tags ?? "").ToLowerInvariant();
+
+        if (catName.Contains("bug") || milestoneLower.Contains("bug") ||
+            titleLower.Contains("bug") || titleLower.Contains("hotfix") || titleLower.Contains("defect") ||
+            Regex.IsMatch(titleLower, @"\bfix\b") || tagsLower.Contains("bug"))
+        {
+            return "BUG";
+        }
+
+        if (catName.Contains("migrat") || milestoneLower.Contains("migrat") ||
+            titleLower.Contains("migrat") || titleLower.Contains("migrasi") || titleLower.Contains("pemindahan") ||
+            tagsLower.Contains("migration"))
+        {
+            return "MIGRATION";
+        }
+
+        if (catName.Contains("maint") || catName.Contains("sla") || milestoneLower.Contains("maint") ||
+            titleLower.Contains("maintenance") || titleLower.Contains("monthly meeting") ||
+            titleLower.Contains("managed service") || tagsLower.Contains("maintenance"))
+        {
+            return "MAINTENANCE";
+        }
+
+        if (catName.Contains("new") || catName.Contains("baru") ||
+            titleLower.Contains("aplikasi baru") || titleLower.Contains("pembuatan aplikasi") ||
+            titleLower.Contains("brainstorming") || tagsLower.Contains("new_application"))
+        {
+            return "NEW_APPLICATION";
+        }
+
+        return "ENHANCEMENT";
+    }
+
+    private static string ResolveModuleName(WorkTask t, string projectName)
+    {
+        var fromTag = ExtractTagValue(t.Tags, "module:");
+        if (!string.IsNullOrWhiteSpace(fromTag))
+        {
+            return fromTag;
+        }
+
+        if (!string.IsNullOrWhiteSpace(t.Milestone) && TryNormalizeJenisTaskCode(t.Milestone) == null)
+        {
+            return t.Milestone.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(t.Category?.Name) && TryNormalizeJenisTaskCode(t.Category.Name) == null)
+        {
+            return t.Category.Name.Trim();
+        }
+
+        var bracketMatch = Regex.Match(t.Title ?? "", @"^\[([^\[\]]{2,40})\]");
+        if (bracketMatch.Success)
+        {
+            return bracketMatch.Groups[1].Value.Trim();
+        }
+
+        return !string.IsNullOrWhiteSpace(projectName) ? projectName : "General";
+    }
+
+    private static string StripHtml(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return string.Empty;
+        var plain = Regex.Replace(html, "<[^>]+>", " ");
+        plain = System.Net.WebUtility.HtmlDecode(plain);
+        return Regex.Replace(plain, @"\s+", " ").Trim();
+    }
+
+    private static (string Kendala, string Solusi) ResolveKendalaAndSolusi(
+        WorkTask t,
+        string status,
+        int progress,
+        string projectName)
+    {
+        string kendala = (t.Obstacle ?? "").Trim();
+        string solusi = (t.Solution ?? "").Trim();
+
+        // Cek pola [Kendala: ...] / [Solusi: ...] pada Deskripsi bila kolom masih kosong
+        if ((string.IsNullOrWhiteSpace(kendala) || string.IsNullOrWhiteSpace(solusi)) &&
+            !string.IsNullOrWhiteSpace(t.Description))
+        {
+            var mObs = Regex.Match(t.Description, @"\[Kendala:\s*([^\]]+)\]", RegexOptions.IgnoreCase);
+            var mSol = Regex.Match(t.Description, @"\[Solusi:\s*([^\]]+)\]", RegexOptions.IgnoreCase);
+            if (string.IsNullOrWhiteSpace(kendala) && mObs.Success)
+            {
+                kendala = mObs.Groups[1].Value.Trim();
+            }
+            if (string.IsNullOrWhiteSpace(solusi) && mSol.Success)
+            {
+                solusi = mSol.Groups[1].Value.Trim();
+            }
+        }
+
+        // Ambil dari Deskripsi (bila berbeda dengan Judul), Catatan Tugas, atau Catatan Sesi Kerja untuk Solusi
+        if (string.IsNullOrWhiteSpace(solusi))
+        {
+            var desc = (t.Description ?? "").Trim();
+            if (!string.IsNullOrWhiteSpace(desc) &&
+                !string.Equals(desc, (t.Title ?? "").Trim(), StringComparison.OrdinalIgnoreCase) &&
+                !desc.StartsWith("[Kendala:", StringComparison.OrdinalIgnoreCase))
+            {
+                solusi = desc;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(solusi) && t.Notes != null && t.Notes.Count > 0)
+        {
+            var noteText = t.Notes
+                .OrderByDescending(n => n.UpdatedAt)
+                .Select(n => StripHtml(n.ContentHtml))
+                .FirstOrDefault(txt => !string.IsNullOrWhiteSpace(txt));
+            if (!string.IsNullOrWhiteSpace(noteText))
+            {
+                solusi = noteText.Length > 300 ? noteText[..300].Trim() + "..." : noteText;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(solusi) && t.Sessions != null && t.Sessions.Count > 0)
+        {
+            var sessionNote = t.Sessions
+                .OrderByDescending(s => s.StartTime)
+                .Select(s => (s.Notes ?? "").Trim())
+                .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n) &&
+                                     !n.Equals("Durasi awal saat pembuatan tugas", StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(sessionNote))
+            {
+                solusi = sessionNote;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(kendala))
+        {
+            kendala = (status == "DONE" || progress >= 100)
+                ? "Tidak ada kendala signifikan selama pelaksanaan tugas."
+                : status == "IN_REVIEW"
+                    ? "Menunggu proses review dan verifikasi hasil pengerjaan."
+                    : status == "IN_PROGRESS"
+                        ? "Pengerjaan sedang berlangsung sesuai tahapan proyek."
+                        : "Menunggu jadwal eksekusi pengerjaan tugas.";
+        }
+
+        if (string.IsNullOrWhiteSpace(solusi))
+        {
+            var cleanTitle = string.IsNullOrWhiteSpace(t.Title) ? "tugas" : t.Title.Trim();
+            solusi = (status == "DONE" || progress >= 100)
+                ? $"Pelaksanaan '{cleanTitle}' pada proyek {projectName} telah diselesaikan dan diverifikasi."
+                : status == "IN_REVIEW"
+                    ? $"Hasil pengerjaan '{cleanTitle}' telah disiapkan untuk tahap review."
+                    : status == "IN_PROGRESS"
+                        ? $"Melanjutkan implementasi dan koordinasi penyelesaian untuk '{cleanTitle}'."
+                        : $"Menyiapkan kebutuhan teknis dan rencana pengerjaan untuk '{cleanTitle}'.";
+        }
+
+        return (kendala, solusi);
+    }
+
     private static TaskSpreadsheetRow MapTaskToSpreadsheetRow(WorkTask t)
     {
-        var projectName = t.Project?.Name ?? "General";
+        var projectName = !string.IsNullOrWhiteSpace(t.Project?.Name) ? t.Project.Name.Trim() : "General";
 
-        // requirement_code: hanya diisi bila ada kode eksplisit di Tags (tidak mengarang REQ-xxxx atau memasangkan kolom Lookup yang independen)
-        string reqCode = "";
-        if (!string.IsNullOrWhiteSpace(t.Tags))
+        // requirement_code: hanya diisi bila ada kode eksplisit di Tags
+        string reqCode = ExtractTagValue(t.Tags, "req:") ?? "";
+        if (string.IsNullOrEmpty(reqCode) && !string.IsNullOrWhiteSpace(t.Tags))
         {
-            var explicitReq = Regex.Match(t.Tags, @"req:([^\s,;]+)", RegexOptions.IgnoreCase);
-            if (explicitReq.Success)
+            var codeMatch = Regex.Match(t.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase);
+            if (codeMatch.Success)
             {
-                reqCode = explicitReq.Groups[1].Value.Trim();
-            }
-            else
-            {
-                var codeMatch = Regex.Match(t.Tags, @"(REQ|BRD|DC|FR)-[^\s,;]+", RegexOptions.IgnoreCase);
-                if (codeMatch.Success)
-                {
-                    reqCode = codeMatch.Value.Trim();
-                }
+                reqCode = codeMatch.Value.Trim();
             }
         }
 
@@ -487,37 +697,16 @@ public class ClosedXmlExportService : IExcelExportService
             _ => "CRITICAL"
         };
 
-        // Jenis Task: NEW_APPLICATION, ENHANCEMENT, BUG, MAINTENANCE, MIGRATION
-        string jenisTask = "ENHANCEMENT";
-        var catName = (t.Category?.Name ?? "").ToLowerInvariant();
-        var titleLower = t.Title.ToLowerInvariant();
+        var titleLower = (t.Title ?? "").ToLowerInvariant();
         var tagsLower = (t.Tags ?? "").ToLowerInvariant();
 
-        if (catName.Contains("new") || catName.Contains("baru") || tagsLower.Contains("new_application"))
-        {
-            jenisTask = "NEW_APPLICATION";
-        }
-        else if (catName.Contains("bug") || titleLower.Contains("bug") || titleLower.Contains("fix") || tagsLower.Contains("bug"))
-        {
-            jenisTask = "BUG";
-        }
-        else if (catName.Contains("maint") || catName.Contains("sla") || tagsLower.Contains("maintenance"))
-        {
-            jenisTask = "MAINTENANCE";
-        }
-        else if (catName.Contains("migrat") || tagsLower.Contains("migration"))
-        {
-            jenisTask = "MIGRATION";
-        }
-
-        // Module Name: gunakan Milestone atau Category; kosong ("") bila keduanya tidak diisi (sesuai format ARMS)
-        string moduleName = !string.IsNullOrWhiteSpace(t.Milestone)
-            ? t.Milestone.Trim()
-            : (!string.IsNullOrWhiteSpace(t.Category?.Name) ? t.Category.Name.Trim() : "");
+        // 1. Jenis Task & Module Name (selalu terisi akurat)
+        string jenisTask = ResolveJenisTask(t);
+        string moduleName = ResolveModuleName(t, projectName);
 
         // Bug Type
-        string bugType = "";
-        if (jenisTask == "BUG")
+        string bugType = ExtractTagValue(t.Tags, "bug:") ?? "";
+        if (string.IsNullOrEmpty(bugType) && jenisTask == "BUG")
         {
             bugType = "FUNCTIONAL_BUG";
             if (tagsLower.Contains("ui_bug") || titleLower.Contains("ui")) bugType = "UI_BUG";
@@ -529,11 +718,64 @@ public class ClosedXmlExportService : IExcelExportService
 
         int progress = status == "DONE" ? 100 : Math.Clamp(t.Progress, 0, 100);
 
-        var startDateStr = (t.StartDate ?? t.CreatedAt).ToString("yyyy-MM-dd");
-        var dueDateStr = (t.DueDate ?? t.StartDate ?? t.CreatedAt).ToString("yyyy-MM-dd");
-        var completedDateStr = (status == "DONE" || progress == 100)
-            ? (t.DueDate ?? t.UpdatedAt).ToString("yyyy-MM-dd")
-            : "";
+        // 2. start_date, due_date, dan complete_date / completed_date (selalu terisi konsisten)
+        DateTimeOffset? earliestSessionStart = (t.Sessions != null && t.Sessions.Count > 0)
+            ? t.Sessions.Min(s => s.StartTime)
+            : null;
+        DateTimeOffset? latestSessionEnd = (t.Sessions != null && t.Sessions.Any(s => s.EndTime.HasValue))
+            ? t.Sessions.Where(s => s.EndTime.HasValue).Max(s => s.EndTime!.Value)
+            : null;
+
+        DateTime dueDt = t.DueDate.HasValue
+            ? ToExportDate(t.DueDate.Value)
+            : t.StartDate.HasValue
+                ? ToExportDate(t.StartDate.Value)
+                : latestSessionEnd.HasValue
+                    ? ToExportDate(latestSessionEnd.Value)
+                    : ToExportDate(t.CreatedAt);
+
+        DateTime startDt = t.StartDate.HasValue
+            ? ToExportDate(t.StartDate.Value)
+            : earliestSessionStart.HasValue
+                ? ToExportDate(earliestSessionStart.Value)
+                : t.DueDate.HasValue
+                    ? ToExportDate(t.DueDate.Value)
+                    : ToExportDate(t.CreatedAt);
+
+        if (startDt > dueDt)
+        {
+            startDt = dueDt;
+        }
+
+        DateTime completedDt;
+        var doneTagRaw = ExtractTagValue(t.Tags, "done:");
+        if (!string.IsNullOrWhiteSpace(doneTagRaw) && DateTime.TryParse(doneTagRaw, out var parsedDoneTag))
+        {
+            completedDt = parsedDoneTag.Date;
+        }
+        else if (status == "DONE" || progress >= 100)
+        {
+            completedDt = t.DueDate.HasValue
+                ? ToExportDate(t.DueDate.Value)
+                : latestSessionEnd.HasValue
+                    ? ToExportDate(latestSessionEnd.Value)
+                    : ToExportDate(t.UpdatedAt);
+        }
+        else
+        {
+            completedDt = latestSessionEnd.HasValue
+                ? ToExportDate(latestSessionEnd.Value)
+                : dueDt;
+        }
+
+        if (completedDt < startDt)
+        {
+            completedDt = dueDt >= startDt ? dueDt : startDt;
+        }
+
+        var startDateStr = startDt.ToString("yyyy-MM-dd");
+        var dueDateStr = dueDt.ToString("yyyy-MM-dd");
+        var completedDateStr = completedDt.ToString("yyyy-MM-dd");
 
         string devEmails = "";
         string baEmails = "";
@@ -567,27 +809,35 @@ public class ClosedXmlExportService : IExcelExportService
             else devEmails = assignedEmail;
         }
 
-        // task_code: hanya diisi bila ada kode eksplisit di Tags (kosongkan sel bila belum ada, sesuai format ARMS)
-        string taskCode = "";
-        if (!string.IsNullOrWhiteSpace(t.Tags))
-        {
-            var match = Regex.Match(t.Tags, @"code:([^\s,;]+)", RegexOptions.IgnoreCase);
-            if (match.Success)
+        // task_code: diambil dari tag code: bila ada
+        string taskCode = ExtractTagValue(t.Tags, "code:") ?? "";
+
+        // 3. Kendala & Solusi (selalu terisi lengkap)
+        var (kendala, solusi) = ResolveKendalaAndSolusi(t, status, progress, projectName);
+
+        string milestoneLabel = !string.IsNullOrWhiteSpace(t.Milestone) && TryNormalizeJenisTaskCode(t.Milestone) == null
+            ? t.Milestone.Trim()
+            : jenisTask switch
             {
-                taskCode = match.Groups[1].Value.Trim();
-            }
-        }
+                "MAINTENANCE" => "Maintenance",
+                "BUG" => "Testing",
+                "MIGRATION" => "Deployment",
+                _ => "Implementation"
+            };
 
         return new TaskSpreadsheetRow(
             projectName,
             reqCode,
-            t.Title,
+            t.Title ?? "",
             status,
             priority,
             jenisTask,
             moduleName,
             bugType,
             progress,
+            startDt,
+            dueDt,
+            completedDt,
             startDateStr,
             dueDateStr,
             completedDateStr,
@@ -599,10 +849,10 @@ public class ClosedXmlExportService : IExcelExportService
             twEmails,
             qaEmails,
             saEmails,
-            t.Obstacle ?? "",
-            t.Solution ?? "",
+            kendala,
+            solusi,
             taskCode,
-            t.Milestone ?? ""
+            milestoneLabel
         );
     }
 
@@ -781,19 +1031,13 @@ public class ClosedXmlExportService : IExcelExportService
                 progCell.Value = data.Progress / 100.0;
                 progCell.Style.NumberFormat.Format = "0%";
 
-                // Tanggal sebagai Excel DateTime (yyyy-mm-dd)
-                var startDt = (t.StartDate ?? t.CreatedAt).UtcDateTime.Date;
-                var dueDt = (t.DueDate ?? t.StartDate ?? t.CreatedAt).UtcDateTime.Date;
-                ws.Cell(row, 11).Value = startDt;
+                // Tanggal sebagai Excel DateTime (yyyy-mm-dd) — start_date, due_date, dan completed_date selalu terisi
+                ws.Cell(row, 11).Value = data.StartDate;
                 ws.Cell(row, 11).Style.NumberFormat.Format = "yyyy-mm-dd";
-                ws.Cell(row, 12).Value = dueDt;
+                ws.Cell(row, 12).Value = data.DueDate;
                 ws.Cell(row, 12).Style.NumberFormat.Format = "yyyy-mm-dd";
-                if (data.Status == "DONE" || data.Progress == 100)
-                {
-                    var doneDt = (t.DueDate ?? t.UpdatedAt).UtcDateTime.Date;
-                    ws.Cell(row, 13).Value = doneDt;
-                    ws.Cell(row, 13).Style.NumberFormat.Format = "yyyy-mm-dd";
-                }
+                ws.Cell(row, 13).Value = data.CompletedDate;
+                ws.Cell(row, 13).Style.NumberFormat.Format = "yyyy-mm-dd";
 
                 ws.Cell(row, 14).Value = data.DevEmails;
                 ws.Cell(row, 15).Value = data.BaEmails;

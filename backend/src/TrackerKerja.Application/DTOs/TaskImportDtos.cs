@@ -48,7 +48,11 @@ public record TaskImportRowDto(
     bool IsDuplicateInFile = false,
     int? DuplicateOfRowIndex = null,
     string? SheetName = null,
-    int ExcelRowNumber = 0
+    int ExcelRowNumber = 0,
+    string? JenisTask = null,
+    string? ModuleName = null,
+    DateTimeOffset? CompletedDate = null,
+    string? BugType = null
 );
 
 public record TaskImportPreviewDto(

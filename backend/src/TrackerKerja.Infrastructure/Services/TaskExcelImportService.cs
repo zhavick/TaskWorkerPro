@@ -443,7 +443,7 @@ public class TaskExcelImportService : ITaskExcelImportService
             int progressCol = FindCol(headers, "progres", "progress", "%", "persentase", "bobot", "persen");
             int startDateCol = FindCol(headers, "tanggal mulai", "start_date", "start date", "mulai", "tgl mulai", "start");
             int dueDateCol = FindCol(headers, "due_date", "target selesai", "due date", "selesai", "target", "deadline", "tgl selesai", "due", "tenggat waktu", "tenggat");
-            int completedDateCol = FindCol(headers, "completed_date", "completed date", "tanggal selesai", "tgl selesai");
+            int completedDateCol = FindCol(headers, "completed_date", "complete_date", "completed date", "complete date", "tanggal selesai", "tgl selesai");
             int picEmailCol = FindCol(headers, "email pic", "developer_emails", "pic email", "email user", "user email", "email");
             int picNameCol = FindCol(headers, "email / nama pic", "nama pic", "pic", "penanggung jawab", "petugas", "pelaksana", "developer", "assigned to", "assignee", "nama staf", "nama personil", "person", "nama pengguna", "nama user");
             int obstacleCol = FindCol(headers, "kendala", "obstacle", "masalah", "hambatan", "issue", "kendala & solusi", "kendala dan solusi", "kendala/solusi");
@@ -496,11 +496,30 @@ public class TaskExcelImportService : ITaskExcelImportService
                 var progress = progressCol > 0 ? ParseProgress(ws.Cell(r, progressCol)) : 0;
                 var startDate = startDateCol > 0 ? ParseDate(ws.Cell(r, startDateCol)) : null;
                 var dueDate = dueDateCol > 0 ? ParseDate(ws.Cell(r, dueDateCol)) : null;
-                if (!dueDate.HasValue && completedDateCol > 0)
+                var completedDate = completedDateCol > 0 ? ParseDate(ws.Cell(r, completedDateCol)) : null;
+                if (!dueDate.HasValue && completedDate.HasValue)
                 {
-                    dueDate = ParseDate(ws.Cell(r, completedDateCol));
+                    dueDate = completedDate;
                 }
+                if (!startDate.HasValue && dueDate.HasValue)
+                {
+                    startDate = dueDate;
+                }
+
+                var rawModuleName = moduleCol > 0 ? ws.Cell(r, moduleCol).GetString().Trim() : null;
+                var rawJenisTask = jenisTaskCol > 0 ? ws.Cell(r, jenisTaskCol).GetString().Trim() : null;
+                var rawBugType = bugTypeCol > 0 ? ws.Cell(r, bugTypeCol).GetString().Trim() : null;
+
                 var milestone = milestoneCol > 0 ? ws.Cell(r, milestoneCol).GetString().Trim() : null;
+                if (string.IsNullOrWhiteSpace(milestone) && !string.IsNullOrWhiteSpace(rawModuleName))
+                {
+                    milestone = rawModuleName;
+                }
+                else if (string.IsNullOrWhiteSpace(milestone) && !string.IsNullOrWhiteSpace(rawJenisTask))
+                {
+                    milestone = rawJenisTask;
+                }
+
                 var obstacle = obstacleCol > 0 ? ws.Cell(r, obstacleCol).GetString().Trim() : null;
                 var solution = solutionCol > 0 ? ws.Cell(r, solutionCol).GetString().Trim() : null;
 
@@ -823,7 +842,11 @@ public class TaskExcelImportService : ITaskExcelImportService
                     IsDuplicateInFile: isDuplicateInFile,
                     DuplicateOfRowIndex: duplicateOfRowIndex,
                     SheetName: ws.Name,
-                    ExcelRowNumber: r
+                    ExcelRowNumber: r,
+                    JenisTask: string.IsNullOrWhiteSpace(rawJenisTask) ? null : rawJenisTask,
+                    ModuleName: string.IsNullOrWhiteSpace(rawModuleName) ? null : rawModuleName,
+                    CompletedDate: completedDate,
+                    BugType: string.IsNullOrWhiteSpace(rawBugType) ? null : rawBugType
                 ));
             }
         }
@@ -1098,7 +1121,11 @@ public class TaskExcelImportService : ITaskExcelImportService
                         Milestone = !string.IsNullOrWhiteSpace(row.Milestone) ? row.Milestone : existingRowInBatch.Milestone,
                         Obstacle = !string.IsNullOrWhiteSpace(row.Obstacle) ? row.Obstacle : existingRowInBatch.Obstacle,
                         Solution = !string.IsNullOrWhiteSpace(row.Solution) ? row.Solution : existingRowInBatch.Solution,
-                        Notes = !string.IsNullOrWhiteSpace(row.Notes) ? row.Notes : existingRowInBatch.Notes
+                        Notes = !string.IsNullOrWhiteSpace(row.Notes) ? row.Notes : existingRowInBatch.Notes,
+                        JenisTask = !string.IsNullOrWhiteSpace(row.JenisTask) ? row.JenisTask : existingRowInBatch.JenisTask,
+                        ModuleName = !string.IsNullOrWhiteSpace(row.ModuleName) ? row.ModuleName : existingRowInBatch.ModuleName,
+                        CompletedDate = row.CompletedDate ?? existingRowInBatch.CompletedDate,
+                        BugType = !string.IsNullOrWhiteSpace(row.BugType) ? row.BugType : existingRowInBatch.BugType
                     };
                     batchIdentityMap[identityKey] = merged;
                     int idx = deduplicatedRows.IndexOf(existingRowInBatch);
@@ -1422,37 +1449,8 @@ public class TaskExcelImportService : ITaskExcelImportService
                     targetTask.CompanyId = companyId;
                 }
 
-                // Simpan kode task ke Tags untuk memudahkan pencocokan di masa mendatang
-                if (!string.IsNullOrWhiteSpace(row.TaskCode))
-                {
-                    var cleanCode = row.TaskCode.Trim();
-                    if (string.IsNullOrWhiteSpace(targetTask.Tags))
-                    {
-                        targetTask.Tags = $"code:{cleanCode},import:excel";
-                    }
-                    else
-                    {
-                        if (!targetTask.Tags.Contains(cleanCode, StringComparison.OrdinalIgnoreCase))
-                        {
-                            targetTask.Tags += $",code:{cleanCode}";
-                        }
-                        if (!targetTask.Tags.Contains("import:excel", StringComparison.OrdinalIgnoreCase))
-                        {
-                            targetTask.Tags += ",import:excel";
-                        }
-                    }
-                }
-                else
-                {
-                    if (string.IsNullOrWhiteSpace(targetTask.Tags))
-                    {
-                        targetTask.Tags = "import:excel";
-                    }
-                    else if (!targetTask.Tags.Contains("import:excel", StringComparison.OrdinalIgnoreCase))
-                    {
-                        targetTask.Tags += ",import:excel";
-                    }
-                }
+                // Simpan kode task, jenis_task, module_name, bug_type, dan completed_date ke Tags untuk round-trip akurat
+                targetTask.Tags = BuildMergedImportTags(targetTask.Tags, row);
 
                 targetTask.UpdatedAt = DateTimeOffset.UtcNow;
                 totalUpdated++;
@@ -1486,12 +1484,14 @@ public class TaskExcelImportService : ITaskExcelImportService
                     Milestone = !string.IsNullOrWhiteSpace(row.Milestone) && row.Milestone.Length > 100 ? row.Milestone[..100] : row.Milestone,
                     Obstacle = row.Obstacle,
                     Solution = row.Solution,
-                    Tags = !string.IsNullOrWhiteSpace(row.TaskCode) ? $"code:{row.TaskCode.Trim()},import:excel" : "import:excel",
+                    Tags = BuildMergedImportTags(null, row),
                     Project = project,
                     ProjectId = project?.Id,
                     AssignedToUserId = assignedUserId,
                     CompanyId = companyId,
-                    StartDate = row.StartDate.HasValue ? row.StartDate.Value.ToUniversalTime() : null,
+                    StartDate = row.StartDate.HasValue
+                        ? row.StartDate.Value.ToUniversalTime()
+                        : (row.DueDate.HasValue ? row.DueDate.Value.ToUniversalTime() : null),
                     DueDate = row.DueDate.HasValue ? row.DueDate.Value.ToUniversalTime() : null,
                     CreatedAt = DateTimeOffset.UtcNow,
                     UpdatedAt = DateTimeOffset.UtcNow
@@ -3035,6 +3035,45 @@ public class TaskExcelImportService : ITaskExcelImportService
         var stripped = System.Text.RegularExpressions.Regex.Replace(trimmed, "<.*?>", string.Empty);
         stripped = stripped.Replace("&nbsp;", " ").Trim();
         return string.IsNullOrWhiteSpace(stripped);
+    }
+
+    private static string BuildMergedImportTags(string? existingTags, TaskImportRowDto row)
+    {
+        var preserved = new List<string>();
+        if (!string.IsNullOrWhiteSpace(existingTags))
+        {
+            foreach (var raw in existingTags.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var t = raw.Trim();
+                if (string.IsNullOrWhiteSpace(t)) continue;
+                if ((!string.IsNullOrWhiteSpace(row.TaskCode) && t.StartsWith("code:", StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(row.JenisTask) && t.StartsWith("jenis:", StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(row.ModuleName) && t.StartsWith("module:", StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(row.BugType) && t.StartsWith("bug:", StringComparison.OrdinalIgnoreCase)) ||
+                    (row.CompletedDate.HasValue && t.StartsWith("done:", StringComparison.OrdinalIgnoreCase)) ||
+                    t.Equals("import:excel", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                preserved.Add(t);
+            }
+        }
+
+        static string CleanTagVal(string v) => v.Replace(',', ' ').Replace(';', ' ').Trim();
+
+        if (!string.IsNullOrWhiteSpace(row.TaskCode))
+            preserved.Add($"code:{CleanTagVal(row.TaskCode)}");
+        if (!string.IsNullOrWhiteSpace(row.JenisTask))
+            preserved.Add($"jenis:{CleanTagVal(row.JenisTask)}");
+        if (!string.IsNullOrWhiteSpace(row.ModuleName))
+            preserved.Add($"module:{CleanTagVal(row.ModuleName)}");
+        if (!string.IsNullOrWhiteSpace(row.BugType))
+            preserved.Add($"bug:{CleanTagVal(row.BugType)}");
+        if (row.CompletedDate.HasValue)
+            preserved.Add($"done:{row.CompletedDate.Value.UtcDateTime:yyyy-MM-dd}");
+
+        preserved.Add("import:excel");
+        return string.Join(",", preserved);
     }
 }
 
