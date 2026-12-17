@@ -1,5 +1,20 @@
 namespace TrackerKerja.Application.DTOs;
 
+public record CompanyPurgeOptionDto(
+    int CompanyId,
+    string CompanyName,
+    string CompanyCode,
+    string CompanyAlias,
+    string ConfirmationKeyword,
+    int TasksCount,
+    int SubtasksCount,
+    int ProjectsCount,
+    int SessionsCount,
+    int NotesCount,
+    int AttendancesCount,
+    int NonAdminUsersCount
+);
+
 public record DataMaintenanceStatsDto(
     int TotalTasks,
     int TotalSubtasks,
@@ -14,7 +29,8 @@ public record DataMaintenanceStatsDto(
     int TotalAuditLogs,
     int ProtectedAdminUsers,
     int ProtectedMasterDataItems,
-    int ProtectedAnnouncements
+    int ProtectedAnnouncements,
+    List<CompanyPurgeOptionDto>? CompaniesWithTasks = null
 )
 {
     // Backwards-compatible aliases for existing tests and API callers
@@ -41,10 +57,16 @@ public record DataPurgeRequest(
     bool PurgeNonAdminUsers,
     bool PurgeAuditAndHistories,
     string ConfirmationKeyword,
-    bool PurgeAllOperational = false
+    bool PurgeAllOperational = false,
+    int? TargetCompanyId = null,
+    bool PurgeCompanyAll = false
 )
 {
     public bool IsFullPurge => PurgeAll || PurgeAllOperational;
+    public bool IsCompanyPartialPurge =>
+        (TargetCompanyId.HasValue && TargetCompanyId.Value > 0) ||
+        (!string.IsNullOrWhiteSpace(ConfirmationKeyword) &&
+         ConfirmationKeyword.Trim().StartsWith("RESET-PARTIAL-", StringComparison.OrdinalIgnoreCase));
 }
 
 public record DataPurgeResultDto(

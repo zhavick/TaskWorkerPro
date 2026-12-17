@@ -304,5 +304,202 @@ public class DataMaintenanceTests
         Assert.Equal(1, data.GetProperty("protectedAnnouncements").GetInt32());
         Assert.True(data.GetProperty("protectedMasterDataItems").GetInt32() >= 2);
     }
+
+    private static AppDbContext CreateMultiCompanyContext()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var context = new AppDbContext(options);
+
+        var maktabit = new Company { Id = 1, Name = "MaktabIT Technology", Code = "MAKTABIT" };
+        var elistec = new Company { Id = 2, Name = "PT Elistec Indonesia", Code = "ELISTEC" };
+        var emptyCo = new Company { Id = 3, Name = "PT Tanpa Task", Code = "EMPTYCO" };
+        context.Companies.AddRange(maktabit, elistec, emptyCo);
+
+        var admin = new AppUser { Id = "admin-1", FullName = "Super Admin", Email = "admin@trackerkerja.local", JobTitle = "System Administrator", CompanyId = 1 };
+        var maktabitStaff = new AppUser { Id = "staff-maktab", FullName = "Rina Maktab", Email = "rina@maktabit.com", JobTitle = "Backend Engineer", CompanyId = 1 };
+        var elistecStaff = new AppUser { Id = "staff-elistec", FullName = "Dodi Elistec", Email = "dodi@elistec.com", JobTitle = "Frontend Engineer", CompanyId = 2 };
+        var emptyCoStaff = new AppUser { Id = "staff-empty", FullName = "Sari Empty", Email = "sari@emptyco.com", JobTitle = "Analyst", CompanyId = 3 };
+        context.Users.AddRange(admin, maktabitStaff, elistecStaff, emptyCoStaff);
+
+        // Projects for all 3 companies (note: emptyCo has a project, user, and note, STILL 0 tasks!)
+        var projMaktab = new Project { Id = 11, Name = "Portal MaktabIT", CompanyId = 1 };
+        var projElistec = new Project { Id = 22, Name = "ERP Elistec", CompanyId = 2 };
+        var projEmpty = new Project { Id = 33, Name = "Draft EmptyCo", CompanyId = 3 };
+        context.Projects.AddRange(projMaktab, projElistec, projEmpty);
+
+        // Tasks ONLY for MaktabIT (2 tasks + 1 subtask) and Elistec (1 task + 1 subtask)
+        context.Tasks.AddRange(
+            new WorkTask { Id = 1001, Title = "Maktab Task 1", CompanyId = 1, ProjectId = 11, AssignedToUserId = "staff-maktab" },
+            new WorkTask { Id = 1002, Title = "Maktab Task 2", CompanyId = 1, ProjectId = 11, AssignedToUserId = "staff-maktab" },
+            new WorkTask { Id = 1003, Title = "Maktab Subtask", ParentTaskId = 1001, AssignedToUserId = "staff-maktab" },
+            new WorkTask { Id = 2001, Title = "Elistec Task 1", CompanyId = 2, ProjectId = 22, AssignedToUserId = "staff-elistec" },
+            new WorkTask { Id = 2002, Title = "Elistec Subtask", ParentTaskId = 2001, AssignedToUserId = "staff-elistec" }
+        );
+
+        context.Sessions.AddRange(
+            new WorkSession { Id = 5001, TaskId = 1001, UserId = "staff-maktab", Duration = 1800 },
+            new WorkSession { Id = 5002, TaskId = 2001, UserId = "staff-elistec", Duration = 3600 }
+        );
+
+        context.Notes.AddRange(
+            new WorkNote { Id = 7001, Title = "Catatan Maktab", ContentHtml = "<p>Maktab</p>", CompanyId = 1, TaskId = 1001, AuthorUserId = "staff-maktab" },
+            new WorkNote { Id = 7002, Title = "Catatan Elistec", ContentHtml = "<p>Elistec</p>", CompanyId = 2, TaskId = 2001, AuthorUserId = "staff-elistec" },
+            new WorkNote { Id = 7003, Title = "Catatan Task Elistec Tanpa CompanyId", ContentHtml = "<p>Lampiran</p>", TaskId = 2001, AuthorUserId = "staff-elistec" }
+        );
+
+        context.Attendances.AddRange(
+            new Attendance { Id = 8001, UserId = "staff-maktab", Date = DateOnly.FromDateTime(DateTime.UtcNow) },
+            new Attendance { Id = 8002, UserId = "staff-elistec", Date = DateOnly.FromDateTime(DateTime.UtcNow) }
+        );
+
+        context.SaveChanges();
+        return context;
+    }
+
+    [Fact]
+    public async Task GetMaintenanceStats_OnlyIncludesCompaniesWithTasks_AndFormatsResetPartialKeyword()
+    {
+        using var context = CreateMultiCompanyContext();
+        var controller = CreateController(context);
+
+        var result = await controller.GetMaintenanceStats();
+        var okResult = Assert.IsType<OkObjectResult>(result);
+
+        var root = ToJsonElement(okResult.Value);
+        Assert.True(root.GetProperty("success").GetBoolean());
+
+        var companies = root.GetProperty("data").GetProperty("companiesWithTasks");
+        Assert.Equal(2, companies.GetArrayLength());
+
+        var aliases = new List<string>();
+        var keywords = new List<string>();
+        foreach (var item in companies.EnumerateArray())
+        {
+            aliases.Add(item.GetProperty("companyAlias").GetString()!);
+            keywords.Add(item.GetProperty("confirmationKeyword").GetString()!);
+        }
+
+        Assert.Contains("MAKTABIT", aliases);
+        Assert.Contains("ELISTEC", aliases);
+        Assert.DoesNotContain("EMPTYCO", aliases);
+        Assert.Contains("RESET-PARTIAL-MAKTABIT", keywords);
+        Assert.Contains("RESET-PARTIAL-ELISTEC", keywords);
+    }
+
+    [Fact]
+    public async Task PurgeOperationalData_CompanyPartialReset_PurgesTargetCompanyOnly_PreservingOtherCompanies()
+    {
+        using var context = CreateMultiCompanyContext();
+        var controller = CreateController(context);
+
+        var request = new DataPurgeRequest(
+            PurgeAll: false,
+            PurgeTasks: true,
+            PurgeProjects: true,
+            PurgeAttendances: true,
+            PurgeNotes: true,
+            PurgeNonAdminUsers: false,
+            PurgeAuditAndHistories: false,
+            ConfirmationKeyword: "RESET-PARTIAL-ELISTEC",
+            PurgeAllOperational: false,
+            TargetCompanyId: 2,
+            PurgeCompanyAll: false
+        );
+
+        var result = await controller.PurgeOperationalData(request);
+        var okResult = Assert.IsType<OkObjectResult>(result);
+
+        var root = ToJsonElement(okResult.Value);
+        Assert.True(root.GetProperty("success").GetBoolean());
+
+        // Target company (ELISTEC, Id=2) operational data is completely removed
+        Assert.Equal(0, await context.Tasks.CountAsync(t => t.CompanyId == 2 || t.Id == 2001 || t.Id == 2002));
+        Assert.Equal(0, await context.Projects.CountAsync(p => p.CompanyId == 2));
+        Assert.Equal(0, await context.Sessions.CountAsync(s => s.Id == 5002));
+        Assert.Equal(0, await context.Notes.CountAsync(n => n.CompanyId == 2 || n.Id == 7003));
+        Assert.Equal(0, await context.Attendances.CountAsync(a => a.UserId == "staff-elistec"));
+
+        // Master Company record itself and its user (since PurgeNonAdminUsers = false) remain intact
+        Assert.Equal(3, await context.Companies.CountAsync());
+        Assert.True(await context.Users.AnyAsync(u => u.Id == "staff-elistec"));
+
+        // Maintained company (MAKTABIT, Id=1) and EmptyCo (Id=3) remain 100% untouched!
+        Assert.Equal(3, await context.Tasks.CountAsync()); // 1001, 1002, 1003
+        Assert.Equal(1, await context.Projects.CountAsync(p => p.CompanyId == 1));
+        Assert.Equal(1, await context.Projects.CountAsync(p => p.CompanyId == 3));
+        Assert.Equal(1, await context.Sessions.CountAsync(s => s.Id == 5001));
+        Assert.Equal(1, await context.Notes.CountAsync(n => n.CompanyId == 1));
+        Assert.Equal(1, await context.Attendances.CountAsync(a => a.UserId == "staff-maktab"));
+        Assert.True(await context.Users.AnyAsync(u => u.Id == "staff-maktab"));
+    }
+
+    [Fact]
+    public async Task PurgeOperationalData_CompanyPartialReset_KeywordOnlyWithoutTargetId_WorksAndPreservesOtherCompanies()
+    {
+        using var context = CreateMultiCompanyContext();
+        var controller = CreateController(context);
+
+        var request = new DataPurgeRequest(
+            PurgeAll: false,
+            PurgeTasks: false,
+            PurgeProjects: false,
+            PurgeAttendances: false,
+            PurgeNotes: false,
+            PurgeNonAdminUsers: false,
+            PurgeAuditAndHistories: false,
+            ConfirmationKeyword: "reset-partial-elistec"
+        );
+
+        var result = await controller.PurgeOperationalData(request);
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var root = ToJsonElement(okResult.Value);
+        Assert.True(root.GetProperty("success").GetBoolean());
+
+        // ELISTEC tasks wiped, MAKTABIT tasks untouched
+        Assert.Equal(0, await context.Tasks.CountAsync(t => t.Id == 2001 || t.Id == 2002));
+        Assert.Equal(3, await context.Tasks.CountAsync());
+    }
+
+    [Fact]
+    public async Task PurgeOperationalData_CompanyPartialReset_RejectsMismatchedKeywordOrCompanyWithoutTasks()
+    {
+        using var context = CreateMultiCompanyContext();
+        var controller = CreateController(context);
+
+        // 1. Mismatched alias for TargetCompanyId = 2 (ELISTEC)
+        var wrongAliasReq = new DataPurgeRequest(
+            PurgeAll: false,
+            PurgeTasks: true,
+            PurgeProjects: false,
+            PurgeAttendances: false,
+            PurgeNotes: false,
+            PurgeNonAdminUsers: false,
+            PurgeAuditAndHistories: false,
+            ConfirmationKeyword: "RESET-PARTIAL-MAKTABIT",
+            TargetCompanyId: 2
+        );
+        var badAliasRes = await controller.PurgeOperationalData(wrongAliasReq);
+        Assert.IsType<BadRequestObjectResult>(badAliasRes);
+
+        // 2. Company without tasks (EMPTYCO, Id = 3) must be rejected
+        var zeroTaskCompanyReq = new DataPurgeRequest(
+            PurgeAll: false,
+            PurgeTasks: true,
+            PurgeProjects: true,
+            PurgeAttendances: false,
+            PurgeNotes: false,
+            PurgeNonAdminUsers: false,
+            PurgeAuditAndHistories: false,
+            ConfirmationKeyword: "RESET-PARTIAL-EMPTYCO",
+            TargetCompanyId: 3
+        );
+        var zeroTaskRes = await controller.PurgeOperationalData(zeroTaskCompanyReq);
+        Assert.IsType<BadRequestObjectResult>(zeroTaskRes);
+
+        // Verify zero tasks were deleted across the entire DB
+        Assert.Equal(5, await context.Tasks.CountAsync());
+    }
 }
 
