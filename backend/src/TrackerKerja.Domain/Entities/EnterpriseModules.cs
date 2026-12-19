@@ -264,3 +264,136 @@ public class CompanyDocument
     public AppUser? UploadedByUser { get; set; }
 }
 
+public class TaskDependency
+{
+    public int Id { get; set; }
+    public int CompanyId { get; set; }
+    public int? ProjectId { get; set; }
+    public int PredecessorTaskId { get; set; }
+    public int SuccessorTaskId { get; set; }
+
+    [Required]
+    [MaxLength(40)]
+    public string DependencyType { get; set; } = "FinishToStart"; // FinishToStart, StartToStart, FinishToFinish, Blocker
+
+    public int LagDays { get; set; } = 0;
+
+    [MaxLength(500)]
+    public string? Notes { get; set; }
+
+    [MaxLength(450)]
+    public string? CreatedByUserId { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    // Navigation properties
+    public Company? Company { get; set; }
+    public Project? Project { get; set; }
+    public WorkTask? PredecessorTask { get; set; }
+    public WorkTask? SuccessorTask { get; set; }
+    public AppUser? CreatedByUser { get; set; }
+}
+
+public enum SignOffStatus
+{
+    Draft = 0,
+    PendingClientApproval = 1,
+    RevisionRequested = 2,
+    Approved = 3,
+    Rejected = 4
+}
+
+public class DeliverableSignOff
+{
+    public int Id { get; set; }
+
+    [Required]
+    [MaxLength(60)]
+    public string DocumentNumber { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(255)]
+    public string Title { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(50)]
+    public string SignOffType { get; set; } = "UAT & BAST"; // UAT, Milestone, BAST, UAT & BAST
+
+    [MaxLength(150)]
+    public string? MilestoneName { get; set; }
+
+    public string? Description { get; set; }
+
+    public string? DeliverableItemsJson { get; set; }
+
+    [MaxLength(500)]
+    public string? AttachmentUrl { get; set; }
+
+    public SignOffStatus Status { get; set; } = SignOffStatus.Draft;
+
+    public int CompanyId { get; set; }
+    public int? ProjectId { get; set; }
+    public int? ClientCompanyId { get; set; }
+
+    [Required]
+    [MaxLength(255)]
+    public string ClientName { get; set; } = string.Empty;
+
+    [MaxLength(150)]
+    public string? ClientRepresentativeName { get; set; }
+
+    [MaxLength(150)]
+    public string? ClientRepresentativeTitle { get; set; }
+
+    [MaxLength(450)]
+    public string? SubmittedByUserId { get; set; }
+    public DateTimeOffset? SubmittedAt { get; set; }
+
+    [MaxLength(450)]
+    public string? ReviewedByUserId { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+
+    public string? DecisionNotes { get; set; }
+
+    [MaxLength(128)]
+    public string? DigitalSignatureHash { get; set; }
+
+    public int RevisionCount { get; set; } = 0;
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    // Navigation properties
+    public Company? Company { get; set; }
+    public Project? Project { get; set; }
+    public Company? ClientCompany { get; set; }
+    public AppUser? SubmittedByUser { get; set; }
+    public AppUser? ReviewedByUser { get; set; }
+    public ICollection<DeliverableSignOffHistory> Histories { get; set; } = new List<DeliverableSignOffHistory>();
+}
+
+public class DeliverableSignOffHistory
+{
+    public int Id { get; set; }
+    public int SignOffId { get; set; }
+
+    [MaxLength(450)]
+    public string? ActorUserId { get; set; }
+
+    [Required]
+    [MaxLength(150)]
+    public string ActorName { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(50)]
+    public string Action { get; set; } = "Created"; // Created, Submitted, Approved, RevisionRequested, Rejected, Resubmitted
+
+    public string? Notes { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    // Navigation properties
+    public DeliverableSignOff? SignOff { get; set; }
+    public AppUser? ActorUser { get; set; }
+}
+

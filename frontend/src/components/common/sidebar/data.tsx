@@ -21,6 +21,8 @@ import {
   Receipt,
   FolderTree,
   MessageSquare,
+  GitBranch,
+  FileCheck2,
 } from "lucide-react";
 
 export const NAV_DATA = [
@@ -54,6 +56,18 @@ export const NAV_DATA = [
           { title: "Daftar Tugas", url: "/tasks" },
           { title: "Papan Kanban", url: "/tasks/kanban" },
         ],
+      },
+      {
+        title: "Gantt & Beban Kerja",
+        icon: <GitBranch className="h-5 w-5" />,
+        url: "/workload-planner",
+        items: [],
+      },
+      {
+        title: "UAT & BAST Digital",
+        icon: <FileCheck2 className="h-5 w-5" />,
+        url: "/sign-offs",
+        items: [],
       },
       {
         title: "Tiket & Kendala",

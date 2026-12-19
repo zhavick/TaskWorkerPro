@@ -283,6 +283,8 @@ public class AuditLogActionFilter : IAsyncActionFilter
                lower.Contains("/api/profile") ||
                lower.Contains("/api/devtools") ||
                lower.Contains("/api/sync") ||
+               lower.Contains("/api/workload-planner") ||
+               lower.Contains("/api/sign-offs") ||
                lower.Contains("export") ||
                lower.Contains("import") ||
                lower.Contains("stats");
@@ -308,6 +310,8 @@ public class AuditLogActionFilter : IAsyncActionFilter
         "Invoices" => "Faktur & Invoicing",
         "Issues" => "Tiket & Bantuan",
         "Documents" => "Manajemen Dokumen (DMS)",
+        "WorkloadPlanner" => "Gantt & Beban Kerja Tim",
+        "SignOffs" => "UAT & BAST Digital",
         "Reports" => "Laporan & Rekapitulasi",
         "Companies" => "Profil & Multi-Perusahaan",
         "CompanyTimesheetConfig" => "Konfigurasi Timesheet",
@@ -497,6 +501,37 @@ public class AuditLogActionFilter : IAsyncActionFilter
             if (lowerPath.Contains("/mark-all-read")) return "Menandai seluruh notifikasi telah dibaca";
             if (lowerPath.Contains("/read")) return "Membaca notifikasi sistem";
             return "Melihat daftar notifikasi";
+        }
+
+        // 18. Workload Planner & Gantt Module
+        if (controllerName.Equals("WorkloadPlanner", StringComparison.OrdinalIgnoreCase))
+        {
+            if (lowerPath.Contains("/export-excel")) return "Mengekspor Gantt, Ketergantungan & Beban Kerja Tim ke Excel (.xlsx)";
+            if (lowerPath.Contains("/import-template")) return "Mengunduh template Excel impor ketergantungan tugas";
+            if (lowerPath.Contains("/import-excel")) return "Mengimpor ketergantungan tugas dari Excel (.xlsx)";
+            if (lowerPath.Contains("/dependencies"))
+            {
+                if (httpMethod == "POST") return "Menambahkan ketergantungan tugas (Task Dependency)";
+                if (httpMethod == "PUT") return "Memperbarui ketergantungan tugas (Task Dependency)";
+                if (httpMethod == "DELETE") return "Menghapus ketergantungan tugas (Task Dependency)";
+            }
+            if (lowerPath.Contains("/capacity")) return "Melihat perencanaan kapasitas beban kerja tim (Workload Planner)";
+            if (lowerPath.Contains("/gantt")) return "Melihat timeline Gantt Chart & ketergantungan tugas";
+            return "Mengakses modul Gantt & Beban Kerja Tim";
+        }
+
+        // 19. Client Acceptance / UAT & BAST Digital Module
+        if (controllerName.Equals("SignOffs", StringComparison.OrdinalIgnoreCase))
+        {
+            if (lowerPath.Contains("/export-excel")) return "Mengekspor dokumen UAT & BAST Digital ke Excel (.xlsx)";
+            if (lowerPath.Contains("/import-template")) return "Mengunduh template Excel impor UAT & BAST Digital";
+            if (lowerPath.Contains("/import-excel")) return "Mengimpor dokumen UAT & BAST Digital dari Excel (.xlsx)";
+            if (lowerPath.Contains("/submit")) return "Mengajukan dokumen deliverable ke Klien untuk persetujuan UAT/BAST";
+            if (lowerPath.Contains("/decision")) return "Memproses keputusan persetujuan / tanda tangan BAST Digital Klien";
+            if (httpMethod == "POST") return "Membuat dokumen Sign-Off Deliverable / UAT & BAST baru";
+            if (httpMethod == "PUT") return "Memperbarui dokumen Sign-Off Deliverable / UAT & BAST";
+            if (httpMethod == "DELETE") return "Menghapus dokumen Sign-Off Deliverable / UAT & BAST";
+            return "Melihat daftar Sign-Off Deliverable / UAT & BAST Digital";
         }
 
         return $"{httpMethod} {actionName ?? path}";

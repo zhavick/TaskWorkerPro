@@ -2,11 +2,11 @@
 # WORK TRACKER PRO (TRACKERKERJA MODERN)
 
 > **Dokumen Spesifikasi Teknis: Arsitektur Pengambilan Data, Controller, API Endpoint, Layanan Backend, Desain Basis Data Relasional, dan Otomasi Deployment**  
-> **Versi Sistem:** v4.8 Company-Scoped Partial Data Purge (`RESET-PARTIAL-<ALIAS>`), Complete 6-Column Task Excel Export, Auto-Batched Domain/Time-Window Sync, Remote Host CLI Import & Updated In-App User Guide Edition  
+> **Versi Sistem:** v4.9 Gantt Chart & Workload Planner, Digital UAT/BAST Sign-Off, Company Module Matrix Extension & Updated In-App User Manual Edition  
 > **Target Framework:** Next.js 16 (React 19, TypeScript), .NET 8.0 (C# 12 Web API), Entity Framework Core 8  
 > **Mesin Basis Data:** PostgreSQL 16 & SQLite 3 (Write-Ahead Logging / WAL Mode)  
 > **Status Dokumen:** Approved & Published  
-> **Tanggal Rilis:** 17 Desember 2026  
+> **Tanggal Rilis:** 19 Desember 2026  
 
 ---
 
@@ -60,6 +60,7 @@
    - A.1 Preferensi Notifikasi · A.2 Perbandingan Data Pra-Sinkronisasi · A.3 Durasi Tugas & Jadwal Presensi · A.4 Impor Excel & Rekonsiliasi · A.5 Dashboard PM · A.6 Profil & Karir · A.7 Ekspor/Impor & Lain-lain
 6. [LAMPIRAN B: PEMBARUAN TEKNIS v4.7](#lampiran-b-pembaruan-teknis-v47-14-desember-2026)
 7. [LAMPIRAN C: PEMBARUAN TEKNIS v4.8](#lampiran-c-pembaruan-teknis-v48-17-desember-2026)
+8. [LAMPIRAN D: PEMBARUAN TEKNIS v4.9](#lampiran-d-pembaruan-teknis-v49-19-desember-2026)
 
 ---
 
@@ -70,11 +71,11 @@
 | Properti Dokumen | Rincian Teknis |
 | :--- | :--- |
 | **Nama Dokumen** | Technical Specification Document (TSD) Work Tracker Pro (TrackerKerja Modern) |
-| **Kode Dokumen** | TSD-WTP-4.8-202612 |
+| **Kode Dokumen** | TSD-WTP-4.9-202612 |
 | **Versi Aplikasi** | v4.8 Company Partial Purge (`RESET-PARTIAL-<ALIAS>`), Complete Task Excel Export, Auto-Batched Sync & Remote CLI Import Edition |
 | **Arsitek Sistem** | Senior Systems & Software Engineering Team |
 | **Klasifikasi Akses** | Internal Development Team, Technical Leads, DevOps, & DB Administrator |
-| **Tanggal Pembaruan** | 17 Desember 2026 (v4.8, lihat Lampiran C) |
+| **Tanggal Pembaruan** | 19 Desember 2026 (v4.9, lihat Lampiran D) |
 
 ---
 
@@ -2767,3 +2768,63 @@ Dokumen TSD ini menjadi acuan teknis definitif bagi arsitektur sistem, pengemban
 
 ### C.5 Pembaruan Modul User Guide In-App (`guide/page.tsx`, `user-guide-modal.tsx`)
 - Komponen `frontend/src/app/(with-layouts)/guide/page.tsx` diperluas menjadi **19 Bab** terstruktur dan `frontend/src/components/common/user-guide-modal.tsx` diperbarui ke standar **v4.8** dengan cakupan seluruh fitur enterprise terbaru (`tsc --noEmit` **0 error**).
+
+
+---
+
+## Lampiran D: Pembaruan Teknis v4.9 (19 Desember 2026)
+
+### D.1 Entitas & Skema Basis Data
+Berkas: `EnterpriseModules.cs`, `Company.cs`, `AppDbContext.cs`, `DbInitializer.cs`, `database/init/01_init_schema.sql`.
+
+| Tabel | Entitas | Kolom Utama |
+| :--- | :--- | :--- |
+| `task_dependencies` | `TaskDependency` | `company_id`, `project_id`, `predecessor_task_id`, `successor_task_id`, `dependency_type`, `lag_days`, `notes`, `created_by_user_id`; unik `(predecessor_task_id, successor_task_id)` |
+| `deliverable_sign_offs` | `DeliverableSignOff` | `document_number`, `title`, `sign_off_type`, `milestone_name`, `deliverable_items_json`, `status` (enum `SignOffStatus`: Draft=0, PendingClientApproval=1, RevisionRequested=2, Approved=3, Rejected=4), `company_id`, `project_id`, `client_company_id`, `client_name`, `client_representative_*`, `submitted_*`, `reviewed_*`, `decision_notes`, `digital_signature_hash`, `revision_count` |
+| `deliverable_sign_off_histories` | `DeliverableSignOffHistory` | `sign_off_id` (cascade), `actor_user_id`, `actor_name`, `action`, `notes`, `created_at` |
+| `companies` (kolom baru) | `Company` | `enable_workload`, `enable_sign_off` (boolean, default `true`) |
+
+- Tabel dan kolom dibuat idempoten (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`) oleh `DbInitializer`, `WorkloadPlannerController.EnsureSchemaAsync`, dan `SignOffsController.EnsureSchemaAsync`.
+- `AppDbContext` menambahkan `DbSet`, relasi FK, serta *query filter* multi-tenant (termasuk visibilitas `ClientCompanyId` dan proyek yang dibagikan).
+
+### D.2 `WorkloadPlannerController` (`/api/workload-planner`)
+| Method | Route | Deskripsi |
+| :--- | :--- | :--- |
+| `GET` | `/gantt` | Timeline, proyek, tugas, `dependencies`, `isBlocked`, `hasScheduleConflict`, ringkasan. Filter `projectId`, `assigneeId`, `status`, `search`. |
+| `POST` | `/dependencies` | Membuat relasi; validasi diri sendiri, duplikat, dan siklus (BFS `WouldCreateCycle`). |
+| `PUT` / `DELETE` | `/dependencies/{id}` | Ubah tipe/lag/catatan; hapus relasi. |
+| `PUT` | `/tasks/{taskId}/schedule` | Ubah `StartDate`, `DueDate`, `Progress` (0–100), `AssignedToUserId`. Menolak tanggal selesai sebelum tanggal mulai. |
+| `GET` | `/capacity` | Kapasitas 40 jam/minggu, filter `skill`, `projectId`, `weekStart`; utilisasi `Available`/`Optimal`/`Overloaded`; `unassignedTasks`. |
+| `GET` | `/export-excel` | Workbook 3 sheet. |
+| `GET` / `POST` | `/import-template` · `/import-excel` | Template dan impor ketergantungan; hasil dicatat di `ImportLogs`. |
+
+Pembatasan modul: non-admin pada perusahaan dengan `EnableWorkload = false` menerima `403`.
+
+### D.3 `SignOffsController` (`/api/sign-offs`)
+| Method | Route | Deskripsi |
+| :--- | :--- | :--- |
+| `GET` | `/` · `/{id}` | Daftar (filter `projectId`, `status`, `signOffType`, `search`) beserta KPI dan flag `canEdit`/`canSubmit`/`canDecide`/`canDelete`. |
+| `POST` | `/` | Buat dokumen; nomor otomatis `BAST-`/`UAT-YYYYMM-XXXX`; opsi `SubmitImmediately`. |
+| `PUT` | `/{id}` | Ubah dokumen (ditolak bila `Approved`). |
+| `POST` | `/{id}/submit` | Ajukan / ajukan ulang (menaikkan `RevisionCount` bila status `RevisionRequested`). |
+| `POST` | `/{id}/decision` | `Approve` / `RequestRevision` / `Reject`; hanya status `PendingClientApproval`; catatan wajib untuk revisi/tolak; `Approve` menghasilkan SHA-256 dari `DocumentNumber|CompanyId|ClientName|reviewerId|reviewedAt|TRACKERKERJA-BAST-SEAL`. |
+| `DELETE` | `/{id}` | Hapus (PM/Admin, atau pembuat untuk draf). |
+| `GET` / `POST` | `/export-excel` · `/import-template` · `/import-excel` | Ekspor, template, dan impor dokumen draf. |
+
+Perusahaan klien dengan `EnableSignOff = false` tetap dapat melihat dan memutuskan dokumen yang ditujukan kepadanya; pembuatan, ubah, dan hapus dokumen tetap membutuhkan modul aktif.
+
+### D.4 Audit Trail, Sinkronisasi, dan Matriks Modul
+- `AuditLogActionFilter`: `/api/workload-planner` → `Gantt & Beban Kerja Tim`; `/api/sign-offs` → `UAT & BAST Digital`; terdaftar pada `AuditLogsController.GetAvailableModules()`.
+- Sinkronisasi: `SyncDtos`, `SyncCompareDtos`, `SyncService`, `SqlDumpImportParser`, dan `SyncBatchPlanner` memuat ketiga tabel baru dan flag `EnableWorkload`/`EnableSignOff` (ping, compare, payload, truncate/clean, merge dengan resolusi FK, SQL dump, parsing, partisi batch, sinkronisasi sequence PostgreSQL).
+- Matriks modul: `CompanyDto`, `CompanyModuleMatrixDto`, `UpdateCompanyModulesRequest`, `CompanyModuleItemRequest`, `CompaniesController` (`GET /api/companies/module-matrix`, bulk update), serta pemaparan flag pada `AuthController`, `ProfileController`, dan hook `useCurrentUser`.
+- Catatan implementasi: pada ekspresi `Select` yang diterjemahkan EF Core, seluruh argumen `CompanyModuleMatrixDto` diberikan eksplisit (C# melarang argumen opsional pada expression tree).
+
+### D.5 Frontend
+- Halaman baru: `app/(with-layouts)/workload-planner/page.tsx`, `app/(with-layouts)/sign-offs/page.tsx`.
+- Diperbarui: `sidebar/data.tsx` & `sidebar/index.tsx`, `audit-trail/page.tsx`, `company-module-matrix-manager.tsx`, `use-current-user.ts`.
+- User Manual in-app: `guide/page.tsx` (20 bab) dan `user-guide-modal.tsx` diperbarui ke v4.9.
+
+### D.6 Pengujian & Verifikasi
+- `WorkloadAndSignOffModulesTests` (6 test): dependensi & deteksi siklus, kapasitas & filter skill, impor/ekspor Excel dan guard modul, siklus persetujuan klien dengan revisi dan segel SHA-256, impor/ekspor sign-off dan guard modul, matriks modul + audit + parser SQL dump.
+- Hasil terakhir: rangkaian `WorkloadAndSignOffModulesTests`, `NewEnterpriseModulesTests`, dan `SyncServiceTests` lulus **61/61**; `dotnet build -c Release` 0 error; `tsc --noEmit` dan `next build` frontend berhasil (56 rute).
+- Build Docker (`docker compose build`) tidak dapat dijalankan pada lingkungan verifikasi ini karena daemon Docker tidak tersedia; build setara dilakukan langsung dengan `npm run build`.

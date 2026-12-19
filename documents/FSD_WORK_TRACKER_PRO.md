@@ -5,14 +5,14 @@
 
 ### INFORMASI DOKUMEN
 - **Nama Aplikasi**: Work Tracker Pro (TrackerKerja Modern)
-- **Versi Dokumen**: 4.8 (Company-Scoped Partial Purge `RESET-PARTIAL-<ALIAS>`, Complete 6-Column Task Excel Export, Auto-Batched Domain/Time-Window Sync, Remote Host CLI Import & Updated In-App User Guide Edition)
+- **Versi Dokumen**: 4.9 (Gantt Chart & Workload Planner, Digital UAT/BAST Sign-Off, Company Module Matrix Extension, Enhanced Timesheet/Invoice/DMS/Profile & Updated In-App User Manual Edition)
 - **Status**: Disetujui & Terimplementasi Penuh (Production-Ready)
 - **Target Platform**: Web Application (Next.js 16 TurboPack Frontend / ASP.NET Core 8.0 Web API / Docker Multi-Container)
 - **Basis Data**: Entity Framework Core 8.0 dengan PostgreSQL 16 & SQLite Database Engine
 - **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS Resmi, Template Standar 26-Kolom Multi-Sheet `Task Tracker v2.xlsx`, & Timesheet Personal)
 - **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (125+ Endpoints)
 - **Repositori Source Code**: [https://github.com/zhavick/TaskWorkerPro.git](https://github.com/zhavick/TaskWorkerPro.git) (Branch `modern`)
-- **Tanggal Rilis & Pembaruan**: 17 Desember 2026
+- **Tanggal Rilis & Pembaruan**: 19 Desember 2026
 
 ---
 
@@ -59,6 +59,7 @@
 8. [Lampiran A: Pembaruan Fungsional v4.6](#lampiran-a-pembaruan-fungsional-v46)
 9. [Lampiran B: Pembaruan Fungsional v4.7](#lampiran-b-pembaruan-fungsional-v47)
 10. [Lampiran C: Pembaruan Fungsional v4.8](#lampiran-c-pembaruan-fungsional-v48)
+11. [Lampiran D: Pembaruan Fungsional v4.9](#lampiran-d-pembaruan-fungsional-v49)
 
 ---
 
@@ -1291,3 +1292,44 @@ dotnet run --urls=http://localhost:5000
 
 ### C.5 Pembaruan Modul User Guide di Dalam Aplikasi (`/guide` & Modal Bantuan)
 - Halaman **Buku Panduan Pengguna** (`/guide`) dan modal **Panduan Sistem & Pusat Bantuan** (`?` di topbar) diperbarui ke versi **v4.8** (19 Bab) agar selaras penuh dengan seluruh modul enterprise, alur sinkronisasi batch/CLI, ekspor Excel, dan pembersihan parsial per perusahaan.
+
+
+---
+
+## Lampiran D: Pembaruan Fungsional v4.9
+
+> Tanggal pembaruan: 19 Desember 2026. Lampiran ini merangkum penambahan dan penyempurnaan fungsional sejak rilis v4.8.
+
+### D.1 Modul Gantt Chart, Task Dependency & Kapasitas Beban Kerja Tim (`/workload-planner`)
+- **Gantt Chart**: timeline seluruh tugas (filter proyek, PIC, status, pencarian) dengan bar progress, penanda *Blocked* (pendahulu belum selesai), dan penanda *Konflik Jadwal*.
+- **Task Dependency**: relasi pendahulu → penerus bertipe `FinishToStart`, `StartToStart`, `FinishToFinish`, dan `Blocker` dengan *lag days* dan catatan. Sistem menolak relasi diri sendiri, relasi duplikat, dan relasi melingkar (*circular dependency*, baik langsung maupun bertingkat).
+- **Workload Planner**: kapasitas standar **40 jam/minggu** per anggota, status utilisasi `Available` (< 70%), `Optimal` (70–100%), `Overloaded` (> 100%), filter keahlian (`UserSkill`), navigasi minggu, serta alokasi 1-klik tugas yang belum ditugaskan (*unassigned*).
+- **Ekspor/Impor Excel**: ekspor 3 sheet (Jadwal Gantt, Task Dependencies, Kapasitas Tim), unduh template, dan impor ketergantungan (dicatat pada `ImportLogs`).
+
+### D.2 Modul Sign-Off Deliverable / UAT & BAST Digital (`/sign-offs`)
+- **Status**: `Draft` → `PendingClientApproval` → `Approved` / `RevisionRequested` / `Rejected`.
+- **Dokumen**: nomor otomatis `BAST-YYYYMM-XXXX` atau `UAT-YYYYMM-XXXX`, judul, milestone, checklist deliverable, proyek, perusahaan klien, serta PIC klien.
+- **Keputusan**: hanya perwakilan perusahaan klien terkait (atau PM/Admin untuk dokumen internal tanpa perusahaan klien) yang dapat memutuskan. *Revisi* dan *Tolak* wajib disertai catatan. Pengajuan ulang pasca-revisi menaikkan penghitung revisi.
+- **Segel digital**: persetujuan menghasilkan hash **SHA-256** (`DigitalSignatureHash`, 64 karakter); dokumen yang telah disetujui tidak dapat diubah lagi. Tersedia pratinjau & cetak **Sertifikat BAST Digital** serta riwayat persetujuan (*approval timeline*).
+- **Ekspor/Impor Excel**: rekap dokumen, template impor, dan impor dokumen draf.
+
+### D.3 Integrasi Wajib Kedua Modul
+| Integrasi | Implementasi |
+| :--- | :--- |
+| Audit Trail | Modul `Gantt & Beban Kerja Tim` dan `UAT & BAST Digital` tercatat otomatis beserta ringkasan aksi Bahasa Indonesia dan filter modul. |
+| Import / Export | Excel per modul + paket sinkronisasi (Online Sync, ZIP, SQL Dump) memuat `task_dependencies`, `deliverable_sign_offs`, `deliverable_sign_off_histories`, serta flag modul perusahaan. |
+| Menu | Grup **OPERASIONAL KERJA**: *Gantt & Beban Kerja* dan *UAT & BAST Digital*, disaring menurut matriks modul perusahaan. |
+| Matriks Modul Perusahaan | Kolom `EnableWorkload` dan `EnableSignOff` (default aktif) pada Matriks Modul di `/configuration`; modul nonaktif ditolak `403` bagi non-admin (perusahaan klien tetap dapat memproses dokumen yang ditujukan kepadanya). |
+
+### D.4 Penyempurnaan Fungsional Lainnya
+- **Tanggal mulai tugas otomatis**: bila tidak diisi saat tugas dibuat, `StartDate` = waktu pembentukan tugas.
+- **Generate otomatis 8 jam Timesheet**: (1) satu tugas dengan tanggal akhir pada hari tersebut → 8 jam penuh; (2) dua tugas atau lebih dengan tanggal akhir sama → 8 jam dibagi di antara tugas; (3) tugas dengan irisan rentang waktu berbeda → 8 jam hari itu dibagi bersama tugas yang beririsan.
+- **Komunikasi & berbagi proyek perusahaan pembuat–klien**: user perusahaan klien dan pembuat dapat saling berkirim pesan dan melihat profil; proyek perusahaan pembuat dapat dibagikan ke klien.
+- **Hak akses Invoice, Item, dan Pembayaran**: hanya Project Manager ke atas; role lain ditolak (`403`).
+- **Pembayaran kurang bayar**: kolom nominal pada pembayaran; bila kurang dari tagihan, pembayaran tetap tercatat dan selisih ditampilkan pada kartu **Selisih** (di antara *Menunggu Pembayaran* dan *Overdue*).
+- **Repositori dokumen**: ZIP diizinkan dalam batas ukuran file perusahaan; dokumen MS Office tanpa pratinjau (tombol unduh); Markdown dirender sebagai Markdown; pengunggah dapat mengedit dokumennya, PM hingga Admin dapat mengedit dan menghapus.
+- **Profil**: jenis kelamin, agama, hobi; timeline karir; hingga 10 skill ber-progress bar; cover lebih besar; halaman profil publik (`/profile/[id]`) berisi ringkasan tugas, foto & cover, *last login*, proyek, dan chart.
+
+### D.5 Pembaruan Dokumentasi & User Manual In-App
+- `README.md`, `FSD.md`, `TSD.md`, `USER_GUIDE.md`, `POSTMAN_GUIDE.md` serta salinan di `documents/` diperbarui ke v4.9.
+- Halaman `/guide` dan modal bantuan (`?`) diperbarui ke v4.9 dengan bab baru untuk Gantt & Workload Planner, UAT & BAST Digital, dan ringkasan fitur v4.9.

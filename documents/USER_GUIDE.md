@@ -1,9 +1,9 @@
 # Buku Panduan Pengguna (User Guide)
 # Work Tracker Pro (TrackerKerja Modern)
 
-> **Versi Aplikasi**: 4.8 (Pembersihan Data Parsial per Perusahaan Ber-Task `RESET-PARTIAL-<COMPANY ALIAS>`, Kelengkapan 6 Kolom Ekspor Tugas Excel, Auto-Batching Sinkronisasi Anti-Overflow JSON, CLI Import Server Induk & Pembaruan Modul User Guide In-App)  
+> **Versi Aplikasi**: 4.9 (Gantt Chart & Workload Planner, UAT & BAST Digital, Matriks Modul Perusahaan, Profil Lengkap & Profil Publik, Selisih Pembayaran Invoice, Aturan Repositori Dokumen, Timesheet Otomatis 8 Jam)  
 > **Target Pengguna**: Seluruh Karyawan, System Analyst, Developer, QA, Technical Writer, Project Lead, dan Administrator  
-> **Terakhir Diperbarui**: 17 Desember 2026  
+> **Terakhir Diperbarui**: 19 Desember 2026  
 
 ---
 
@@ -1433,3 +1433,42 @@ Administrator dapat menjalankan impor langsung dari **Server Induk** melalui ter
 3. **Host Server Induk** (`-HostUrl` / `--host`): Alamat URL server induk (contoh: `https://tracker.saidilmuna.space`).
 4. **SSL Enable** (`-Ssl` / `--ssl`): `true` atau `false`.
 5. **Pengosongan Data** (`-Clean` / `--clean`): `true` (kosongkan data sebelum impor) atau `false` (gabungkan/*upsert*).
+
+
+---
+
+## 32. Pembaruan v4.9: Gantt & Workload Planner, UAT & BAST Digital, serta Penyempurnaan Lainnya
+
+> Terakhir diperbarui: 19 Desember 2026.
+
+### 32.1 Gantt Chart, Ketergantungan Tugas & Kapasitas Tim (`/workload-planner`)
+Menu: **OPERASIONAL KERJA → Gantt & Beban Kerja**.
+1. **Gantt Chart**: lihat bar jadwal tiap tugas. Gunakan filter proyek, PIC, status, dan pencarian. Tugas berlabel *Blocked* menunggu tugas pendahulu selesai; label *Konflik Jadwal* berarti jadwal tugas penerus bertabrakan dengan tugas pendahulunya.
+2. **Menambah ketergantungan**: klik **Tambah Ketergantungan**, pilih tugas pendahulu dan penerus, tipe (`FinishToStart`, `StartToStart`, `FinishToFinish`, `Blocker`), *lag* (hari), dan catatan. Sistem menolak relasi ke diri sendiri, relasi ganda, dan relasi melingkar.
+3. **Kapasitas Tim**: pilih minggu dengan tombol navigasi. Kapasitas standar **40 jam/minggu**. Status: **Available** (< 70%), **Optimal** (70–100%), **Overloaded** (> 100%). Saring anggota berdasarkan **skill**.
+4. **Alokasi tugas**: pada daftar *tugas belum ditugaskan*, pilih anggota untuk mengalokasikan tugas dalam satu klik.
+5. **Excel**: tombol **Ekspor Excel**, **Template**, dan **Impor Excel** (impor ketergantungan; kolom: PredecessorTaskId, PredecessorTitle, SuccessorTaskId, SuccessorTitle, DependencyType, LagDays, Notes).
+
+> Modul tampil bila diaktifkan oleh Administrator pada **Konfigurasi → Matriks Modul Perusahaan** (kolom *Gantt & Workload*).
+
+### 32.2 UAT & BAST Digital (`/sign-offs`)
+Menu: **OPERASIONAL KERJA → UAT & BAST Digital**.
+1. **Membuat dokumen**: klik **Buat Dokumen**, isi judul, tipe (UAT / BAST / UAT & BAST), proyek, perusahaan klien, milestone, PIC klien, dan checklist deliverable. Simpan sebagai **Draft** atau langsung **Ajukan ke Klien**. Nomor dokumen dibuat otomatis (`BAST-YYYYMM-XXXX` / `UAT-YYYYMM-XXXX`).
+2. **Mengajukan**: pada dokumen Draft atau *Revisi Diminta*, klik **Ajukan**.
+3. **Keputusan klien**: user perusahaan klien (atau PM/Admin untuk dokumen internal) memilih **Setujui**, **Minta Revisi**, atau **Tolak**. Revisi dan penolakan wajib diberi catatan.
+4. **Revisi**: pembuat memperbaiki dokumen lalu mengajukan ulang; jumlah revisi bertambah otomatis.
+5. **Segel digital**: dokumen yang disetujui terkunci dan mendapat hash **SHA-256**. Buka **Sertifikat BAST** untuk pratinjau dan cetak. Riwayat persetujuan ditampilkan sebagai timeline.
+6. **Excel**: **Ekspor Excel**, **Template**, dan **Impor Excel** (impor membuat dokumen berstatus Draft).
+
+### 32.3 Matriks Modul Perusahaan (Administrator)
+Di **Konfigurasi → Matriks Modul Perusahaan** tersedia sakelar per perusahaan (DMS, Ticketing, Invoicing, **Gantt & Workload**, **UAT & BAST**) beserta tombol aktif/nonaktif massal. Klik **Simpan Matriks** setelah mengubah.
+
+### 32.4 Penyempurnaan Lainnya
+- **Tanggal mulai tugas**: bila dikosongkan saat membuat tugas, otomatis diisi dengan tanggal pembuatan.
+- **Timesheet – Generate otomatis 8 jam**: (1) satu tugas dengan tanggal akhir hari itu → 8 jam penuh; (2) dua tugas atau lebih dengan tanggal akhir sama → 8 jam dibagi di antara tugas; (3) tugas beririsan dengan tanggal akhir berbeda → 8 jam hari itu dibagi bersama tugas yang beririsan.
+- **Pesan & profil lintas perusahaan**: user perusahaan pembuat dan perusahaan client dapat berkirim pesan dan melihat profil satu sama lain; proyek pembuat dapat dibagikan ke client.
+- **Invoice, Item, dan Pembayaran**: hanya dapat dibuka oleh **Project Manager ke atas**.
+- **Pembayaran kurang bayar**: isi kolom **Nominal**. Bila kurang dari tagihan, pembayaran tetap tersimpan dan selisih tampil pada kartu **Selisih** di halaman Invoice (di antara *Menunggu Pembayaran* dan *Overdue*) sampai dilunasi.
+- **Repositori Dokumen**: berkas `.zip` diizinkan selama tidak melebihi batas ukuran file perusahaan; dokumen MS Office tidak dipratinjau (tombol tengah berfungsi sebagai **Unduh**); dokumen Markdown (`.md`) dipratinjau dalam format Markdown; pengunggah dapat mengedit dokumennya, sedangkan **PM hingga Admin** dapat mengedit dan menghapus.
+- **Profil**: lengkapi **Jenis Kelamin** (Laki-laki/Perempuan), **Agama**, dan **Hobi**; tab **Karir** menampilkan riwayat pekerjaan dalam bentuk timeline (perusahaan, bulan/tahun masuk dan keluar, jabatan, posisi); **Skill** maksimal 10 dengan persentase berbentuk progress bar. Cover profil kini lebih besar.
+- **Profil publik** (`/profile/[id]`): dapat dibuka dari direktori anggota; menampilkan foto & cover, *last login*, ringkasan tugas, proyek, dan chart.

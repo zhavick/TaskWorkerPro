@@ -72,6 +72,8 @@ public class SyncService : ISyncService
         var totalMasterInvoiceItems = await _context.MasterInvoiceItems.IgnoreQueryFilters().CountAsync();
         var totalDocuments = await _context.Documents.IgnoreQueryFilters().CountAsync();
         var totalMessages = await _context.Messages.IgnoreQueryFilters().CountAsync();
+        var totalTaskDependencies = await _context.TaskDependencies.IgnoreQueryFilters().CountAsync();
+        var totalDeliverableSignOffs = await _context.DeliverableSignOffs.IgnoreQueryFilters().CountAsync();
 
         var totalUploadsSize = CalculateDirectorySize(_uploadBasePath);
 
@@ -95,6 +97,8 @@ public class SyncService : ISyncService
             TotalMasterInvoiceItems = totalMasterInvoiceItems,
             TotalDocuments = totalDocuments,
             TotalMessages = totalMessages,
+            TotalTaskDependencies = totalTaskDependencies,
+            TotalDeliverableSignOffs = totalDeliverableSignOffs,
             TotalUploadsSizeBytes = totalUploadsSize,
             Ready = true,
             ResponseLatencyMs = 0
@@ -713,6 +717,8 @@ public class SyncService : ISyncService
                 EnableDms = c.EnableDms,
                 EnableTicketing = c.EnableTicketing,
                 EnableInvoicing = c.EnableInvoicing,
+                EnableWorkload = c.EnableWorkload,
+                EnableSignOff = c.EnableSignOff,
                 MaxStorageSizeBytes = c.MaxStorageSizeBytes,
                 MaxUploadFileSizeBytes = c.MaxUploadFileSizeBytes,
                 CreatedAt = c.CreatedAt
@@ -1302,6 +1308,62 @@ public class SyncService : ISyncService
                 UpdatedAt = h.UpdatedAt
             }).ToListAsync();
 
+        var taskDependencies = await _context.TaskDependencies.IgnoreQueryFilters()
+            .Select(td => new TaskDependencySyncDto
+            {
+                Id = td.Id,
+                CompanyId = td.CompanyId,
+                ProjectId = td.ProjectId,
+                PredecessorTaskId = td.PredecessorTaskId,
+                SuccessorTaskId = td.SuccessorTaskId,
+                DependencyType = td.DependencyType,
+                LagDays = td.LagDays,
+                Notes = td.Notes,
+                CreatedByUserId = td.CreatedByUserId,
+                CreatedAt = td.CreatedAt
+            }).ToListAsync();
+
+        var deliverableSignOffs = await _context.DeliverableSignOffs.IgnoreQueryFilters()
+            .Select(s => new DeliverableSignOffSyncDto
+            {
+                Id = s.Id,
+                DocumentNumber = s.DocumentNumber,
+                Title = s.Title,
+                SignOffType = s.SignOffType,
+                MilestoneName = s.MilestoneName,
+                Description = s.Description,
+                DeliverableItemsJson = s.DeliverableItemsJson,
+                AttachmentUrl = s.AttachmentUrl,
+                Status = s.Status,
+                CompanyId = s.CompanyId,
+                ProjectId = s.ProjectId,
+                ClientCompanyId = s.ClientCompanyId,
+                ClientName = s.ClientName,
+                ClientRepresentativeName = s.ClientRepresentativeName,
+                ClientRepresentativeTitle = s.ClientRepresentativeTitle,
+                SubmittedByUserId = s.SubmittedByUserId,
+                SubmittedAt = s.SubmittedAt,
+                ReviewedByUserId = s.ReviewedByUserId,
+                ReviewedAt = s.ReviewedAt,
+                DecisionNotes = s.DecisionNotes,
+                DigitalSignatureHash = s.DigitalSignatureHash,
+                RevisionCount = s.RevisionCount,
+                CreatedAt = s.CreatedAt,
+                UpdatedAt = s.UpdatedAt
+            }).ToListAsync();
+
+        var deliverableSignOffHistories = await _context.DeliverableSignOffHistories.IgnoreQueryFilters()
+            .Select(h => new DeliverableSignOffHistorySyncDto
+            {
+                Id = h.Id,
+                SignOffId = h.SignOffId,
+                ActorUserId = h.ActorUserId,
+                ActorName = h.ActorName,
+                Action = h.Action,
+                Notes = h.Notes,
+                CreatedAt = h.CreatedAt
+            }).ToListAsync();
+
         var data = new SyncDatabaseData
         {
             Companies = companies,
@@ -1338,7 +1400,10 @@ public class SyncService : ISyncService
             MasterItemCategories = masterItemCategories,
             TimesheetPeriods = timesheetPeriods,
             CompanyTimesheetConfigs = companyTimesheetConfigs,
-            Holidays = holidays
+            Holidays = holidays,
+            TaskDependencies = taskDependencies,
+            DeliverableSignOffs = deliverableSignOffs,
+            DeliverableSignOffHistories = deliverableSignOffHistories
         };
 
         var entityCount = companies.Count + roles.Count + users.Count + userRoles.Count + categories.Count + priorities.Count +
@@ -1348,7 +1413,8 @@ public class SyncService : ISyncService
                           projects.Count + tasks.Count + sessions.Count + attendances.Count +
                           notes.Count + attachments.Count + documents.Count + messages.Count +
                           issueTickets.Count + issueTicketComments.Count + invoices.Count + invoiceItems.Count + invoicePayments.Count +
-                          masterInvoiceItems.Count + masterItemCategories.Count + timesheetPeriods.Count + companyTimesheetConfigs.Count + holidays.Count;
+                          masterInvoiceItems.Count + masterItemCategories.Count + timesheetPeriods.Count + companyTimesheetConfigs.Count + holidays.Count +
+                          taskDependencies.Count + deliverableSignOffs.Count + deliverableSignOffHistories.Count;
 
         string? filesZipBase64 = null;
         if (includeFiles)
@@ -1394,7 +1460,8 @@ public class SyncService : ISyncService
                 "email_templates", "system_settings", "announcements", "projects", "tasks",
                 "sessions", "attendances", "notes", "note_attachments", "documents",
                 "issue_tickets", "issue_ticket_comments", "invoices", "invoice_items", "invoice_payments",
-                "master_invoice_items", "master_item_categories", "user_messages", "timesheet_periods", "company_timesheet_configs", "holidays"
+                "master_invoice_items", "master_item_categories", "user_messages", "timesheet_periods", "company_timesheet_configs", "holidays",
+                "task_dependencies", "deliverable_sign_offs", "deliverable_sign_off_histories"
             }
         };
 
@@ -2357,7 +2424,10 @@ public class SyncService : ISyncService
                     audit_logs,
                     user_badge_snapshots,
                     user_badges,
-                    user_notifications
+                    user_notifications,
+                    deliverable_sign_off_histories,
+                    deliverable_sign_offs,
+                    task_dependencies
                 CASCADE;
                 DELETE FROM asp_net_users WHERE id != 'usr-superadmin' AND email != 'admin@trackerkerja.local';
                 DELETE FROM companies WHERE id != 4;
@@ -2392,6 +2462,9 @@ public class SyncService : ISyncService
             _context.UserBadgeSnapshots.RemoveRange(_context.UserBadgeSnapshots);
             _context.UserBadges.RemoveRange(_context.UserBadges);
             _context.UserNotifications.RemoveRange(_context.UserNotifications);
+            _context.DeliverableSignOffHistories.RemoveRange(_context.DeliverableSignOffHistories);
+            _context.DeliverableSignOffs.RemoveRange(_context.DeliverableSignOffs);
+            _context.TaskDependencies.RemoveRange(_context.TaskDependencies);
 
             var nonAdminUsers = await _context.Users.Where(u => u.Id != "usr-superadmin" && u.Email != "admin@trackerkerja.local").ToListAsync();
             _context.Users.RemoveRange(nonAdminUsers);
@@ -2755,6 +2828,8 @@ public class SyncService : ISyncService
                 existing.EnableDms = c.EnableDms;
                 existing.EnableTicketing = c.EnableTicketing;
                 existing.EnableInvoicing = c.EnableInvoicing;
+                existing.EnableWorkload = c.EnableWorkload;
+                existing.EnableSignOff = c.EnableSignOff;
                 if (c.MaxStorageSizeBytes > 0) existing.MaxStorageSizeBytes = c.MaxStorageSizeBytes;
                 if (c.MaxUploadFileSizeBytes > 0) existing.MaxUploadFileSizeBytes = c.MaxUploadFileSizeBytes;
             }
@@ -2771,6 +2846,8 @@ public class SyncService : ISyncService
                     EnableDms = c.EnableDms,
                     EnableTicketing = c.EnableTicketing,
                     EnableInvoicing = c.EnableInvoicing,
+                    EnableWorkload = c.EnableWorkload,
+                    EnableSignOff = c.EnableSignOff,
                     MaxStorageSizeBytes = c.MaxStorageSizeBytes > 0 ? c.MaxStorageSizeBytes : 1073741824,
                     MaxUploadFileSizeBytes = c.MaxUploadFileSizeBytes > 0 ? c.MaxUploadFileSizeBytes : 52428800,
                     CreatedAt = c.CreatedAt
@@ -5071,6 +5148,194 @@ public class SyncService : ISyncService
             }
             await _context.SaveChangesAsync();
         }
+
+        if (data.TaskDependencies != null && data.TaskDependencies.Count > 0)
+        {
+            foreach (var td in data.TaskDependencies)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(td.CompanyId, out var cid) ? cid : td.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 4;
+                }
+
+                var predId = taskIdLookup.TryGetValue(td.PredecessorTaskId, out var mappedPred) ? mappedPred : td.PredecessorTaskId;
+                var succId = taskIdLookup.TryGetValue(td.SuccessorTaskId, out var mappedSucc) ? mappedSucc : td.SuccessorTaskId;
+                if (predId == succId) continue;
+
+                var predExists = await _context.Tasks.IgnoreQueryFilters().AnyAsync(t => t.Id == predId);
+                var succExists = await _context.Tasks.IgnoreQueryFilters().AnyAsync(t => t.Id == succId);
+                if (!predExists || !succExists) continue;
+
+                int? resolvedProjId = td.ProjectId.HasValue && projectIdLookup.TryGetValue(td.ProjectId.Value, out var pid) ? pid : td.ProjectId;
+                if (resolvedProjId.HasValue && !await _context.Projects.IgnoreQueryFilters().AnyAsync(p => p.Id == resolvedProjId.Value))
+                {
+                    resolvedProjId = null;
+                }
+
+                var existing = await _context.TaskDependencies.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == td.Id || (x.PredecessorTaskId == predId && x.SuccessorTaskId == succId));
+                if (existing != null)
+                {
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.ProjectId = resolvedProjId;
+                    existing.PredecessorTaskId = predId;
+                    existing.SuccessorTaskId = succId;
+                    existing.DependencyType = string.IsNullOrWhiteSpace(td.DependencyType) ? "FinishToStart" : td.DependencyType;
+                    existing.LagDays = td.LagDays;
+                    existing.Notes = td.Notes;
+                }
+                else
+                {
+                    _context.TaskDependencies.Add(new TaskDependency
+                    {
+                        Id = td.Id,
+                        CompanyId = resolvedCompanyId,
+                        ProjectId = resolvedProjId,
+                        PredecessorTaskId = predId,
+                        SuccessorTaskId = succId,
+                        DependencyType = string.IsNullOrWhiteSpace(td.DependencyType) ? "FinishToStart" : td.DependencyType,
+                        LagDays = td.LagDays,
+                        Notes = td.Notes,
+                        CreatedByUserId = !string.IsNullOrEmpty(td.CreatedByUserId) && userLookup.TryGetValue(td.CreatedByUserId, out var uid) ? uid : td.CreatedByUserId,
+                        CreatedAt = td.CreatedAt != default ? td.CreatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        var signOffIdLookup = new Dictionary<int, int>();
+        if (data.DeliverableSignOffs != null && data.DeliverableSignOffs.Count > 0)
+        {
+            foreach (var so in data.DeliverableSignOffs)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(so.CompanyId, out var cid) ? cid : so.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 4;
+                }
+
+                int? resolvedProjId = so.ProjectId.HasValue && projectIdLookup.TryGetValue(so.ProjectId.Value, out var pid) ? pid : so.ProjectId;
+                if (resolvedProjId.HasValue && !await _context.Projects.IgnoreQueryFilters().AnyAsync(p => p.Id == resolvedProjId.Value))
+                {
+                    resolvedProjId = null;
+                }
+
+                int? resolvedClientCompId = so.ClientCompanyId.HasValue && companyIdLookup.TryGetValue(so.ClientCompanyId.Value, out var ccid) ? ccid : so.ClientCompanyId;
+                if (resolvedClientCompId.HasValue && !await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedClientCompId.Value))
+                {
+                    resolvedClientCompId = null;
+                }
+
+                var subUserId = !string.IsNullOrEmpty(so.SubmittedByUserId) && userLookup.TryGetValue(so.SubmittedByUserId, out var suid) ? suid : so.SubmittedByUserId;
+                if (!string.IsNullOrEmpty(subUserId) && !await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == subUserId)) subUserId = null;
+
+                var revUserId = !string.IsNullOrEmpty(so.ReviewedByUserId) && userLookup.TryGetValue(so.ReviewedByUserId, out var ruid) ? ruid : so.ReviewedByUserId;
+                if (!string.IsNullOrEmpty(revUserId) && !await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == revUserId)) revUserId = null;
+
+                var existing = await _context.DeliverableSignOffs.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == so.Id || (!string.IsNullOrEmpty(so.DocumentNumber) && x.DocumentNumber == so.DocumentNumber && x.CompanyId == resolvedCompanyId));
+                if (existing != null)
+                {
+                    existing.DocumentNumber = so.DocumentNumber;
+                    existing.Title = so.Title;
+                    existing.SignOffType = so.SignOffType;
+                    existing.MilestoneName = so.MilestoneName;
+                    existing.Description = so.Description;
+                    existing.DeliverableItemsJson = so.DeliverableItemsJson;
+                    existing.AttachmentUrl = so.AttachmentUrl;
+                    existing.Status = so.Status;
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.ProjectId = resolvedProjId;
+                    existing.ClientCompanyId = resolvedClientCompId;
+                    existing.ClientName = so.ClientName;
+                    existing.ClientRepresentativeName = so.ClientRepresentativeName;
+                    existing.ClientRepresentativeTitle = so.ClientRepresentativeTitle;
+                    existing.SubmittedByUserId = subUserId;
+                    existing.SubmittedAt = so.SubmittedAt;
+                    existing.ReviewedByUserId = revUserId;
+                    existing.ReviewedAt = so.ReviewedAt;
+                    existing.DecisionNotes = so.DecisionNotes;
+                    existing.DigitalSignatureHash = so.DigitalSignatureHash;
+                    existing.RevisionCount = so.RevisionCount;
+                    existing.UpdatedAt = so.UpdatedAt != default ? so.UpdatedAt : DateTimeOffset.UtcNow;
+                    signOffIdLookup[so.Id] = existing.Id;
+                }
+                else
+                {
+                    var created = new DeliverableSignOff
+                    {
+                        Id = so.Id,
+                        DocumentNumber = so.DocumentNumber,
+                        Title = so.Title,
+                        SignOffType = so.SignOffType,
+                        MilestoneName = so.MilestoneName,
+                        Description = so.Description,
+                        DeliverableItemsJson = so.DeliverableItemsJson,
+                        AttachmentUrl = so.AttachmentUrl,
+                        Status = so.Status,
+                        CompanyId = resolvedCompanyId,
+                        ProjectId = resolvedProjId,
+                        ClientCompanyId = resolvedClientCompId,
+                        ClientName = so.ClientName,
+                        ClientRepresentativeName = so.ClientRepresentativeName,
+                        ClientRepresentativeTitle = so.ClientRepresentativeTitle,
+                        SubmittedByUserId = subUserId,
+                        SubmittedAt = so.SubmittedAt,
+                        ReviewedByUserId = revUserId,
+                        ReviewedAt = so.ReviewedAt,
+                        DecisionNotes = so.DecisionNotes,
+                        DigitalSignatureHash = so.DigitalSignatureHash,
+                        RevisionCount = so.RevisionCount,
+                        CreatedAt = so.CreatedAt != default ? so.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = so.UpdatedAt != default ? so.UpdatedAt : DateTimeOffset.UtcNow
+                    };
+                    _context.DeliverableSignOffs.Add(created);
+                    signOffIdLookup[so.Id] = created.Id;
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        if (data.DeliverableSignOffHistories != null && data.DeliverableSignOffHistories.Count > 0)
+        {
+            foreach (var h in data.DeliverableSignOffHistories)
+            {
+                var targetSignOffId = signOffIdLookup.TryGetValue(h.SignOffId, out var mappedSid) ? mappedSid : h.SignOffId;
+                if (!await _context.DeliverableSignOffs.IgnoreQueryFilters().AnyAsync(s => s.Id == targetSignOffId)) continue;
+
+                var actorId = !string.IsNullOrEmpty(h.ActorUserId) && userLookup.TryGetValue(h.ActorUserId, out var auid) ? auid : h.ActorUserId;
+                if (!string.IsNullOrEmpty(actorId) && !await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == actorId)) actorId = null;
+
+                var existing = await _context.DeliverableSignOffHistories.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == h.Id);
+                if (existing != null)
+                {
+                    existing.SignOffId = targetSignOffId;
+                    existing.ActorUserId = actorId;
+                    existing.ActorName = h.ActorName;
+                    existing.Action = h.Action;
+                    existing.Notes = h.Notes;
+                }
+                else
+                {
+                    _context.DeliverableSignOffHistories.Add(new DeliverableSignOffHistory
+                    {
+                        Id = h.Id,
+                        SignOffId = targetSignOffId,
+                        ActorUserId = actorId,
+                        ActorName = h.ActorName,
+                        Action = h.Action,
+                        Notes = h.Notes,
+                        CreatedAt = h.CreatedAt != default ? h.CreatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
         if (isPostgres)
         {
             await UpdatePostgresSequencesAsync();
@@ -5148,9 +5413,9 @@ public class SyncService : ISyncService
                 AppendUpsert(
                     sb,
                     "companies",
-                    "id, name, code, description, address, contact_email, enable_dms, enable_ticketing, enable_invoicing, max_storage_size_bytes, max_upload_file_size_bytes, created_at",
-                    $"{c.Id}, {SqlEscape(c.Name)}, {SqlEscape(c.Code)}, {SqlEscape(c.Description)}, {SqlEscape(c.Address)}, {SqlEscape(c.ContactEmail)}, {SqlBool(c.EnableDms, isPostgres)}, {SqlBool(c.EnableTicketing, isPostgres)}, {SqlBool(c.EnableInvoicing, isPostgres)}, {c.MaxStorageSizeBytes}, {c.MaxUploadFileSizeBytes}, {SqlDate(c.CreatedAt)}",
-                    new[] { "name", "code", "description", "address", "contact_email", "enable_dms", "enable_ticketing", "enable_invoicing", "max_storage_size_bytes", "max_upload_file_size_bytes", "created_at" },
+                    "id, name, code, description, address, contact_email, enable_dms, enable_ticketing, enable_invoicing, enable_workload, enable_sign_off, max_storage_size_bytes, max_upload_file_size_bytes, created_at",
+                    $"{c.Id}, {SqlEscape(c.Name)}, {SqlEscape(c.Code)}, {SqlEscape(c.Description)}, {SqlEscape(c.Address)}, {SqlEscape(c.ContactEmail)}, {SqlBool(c.EnableDms, isPostgres)}, {SqlBool(c.EnableTicketing, isPostgres)}, {SqlBool(c.EnableInvoicing, isPostgres)}, {SqlBool(c.EnableWorkload, isPostgres)}, {SqlBool(c.EnableSignOff, isPostgres)}, {c.MaxStorageSizeBytes}, {c.MaxUploadFileSizeBytes}, {SqlDate(c.CreatedAt)}",
+                    new[] { "name", "code", "description", "address", "contact_email", "enable_dms", "enable_ticketing", "enable_invoicing", "enable_workload", "enable_sign_off", "max_storage_size_bytes", "max_upload_file_size_bytes", "created_at" },
                     isPostgres);
             }
             sb.AppendLine();
@@ -5728,6 +5993,55 @@ public class SyncService : ISyncService
             sb.AppendLine();
         }
 
+        // 22. Task Dependencies & Deliverable Sign-Offs (UAT & BAST Digital)
+        if (data.TaskDependencies != null && data.TaskDependencies.Count > 0)
+        {
+            sb.AppendLine("-- 22. Task Dependencies");
+            foreach (var td in data.TaskDependencies)
+            {
+                AppendUpsert(
+                    sb,
+                    "task_dependencies",
+                    "id, company_id, project_id, predecessor_task_id, successor_task_id, dependency_type, lag_days, notes, created_by_user_id, created_at",
+                    $"{td.Id}, {td.CompanyId}, {SqlNullableInt(td.ProjectId)}, {td.PredecessorTaskId}, {td.SuccessorTaskId}, {SqlEscape(td.DependencyType)}, {td.LagDays}, {SqlEscape(td.Notes)}, {SqlEscape(td.CreatedByUserId)}, {SqlDate(td.CreatedAt)}",
+                    new[] { "company_id", "project_id", "predecessor_task_id", "successor_task_id", "dependency_type", "lag_days", "notes", "created_by_user_id" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.DeliverableSignOffs != null && data.DeliverableSignOffs.Count > 0)
+        {
+            sb.AppendLine("-- 23. Deliverable Sign-Offs (UAT & BAST Digital)");
+            foreach (var so in data.DeliverableSignOffs)
+            {
+                AppendUpsert(
+                    sb,
+                    "deliverable_sign_offs",
+                    "id, document_number, title, sign_off_type, milestone_name, description, deliverable_items_json, attachment_url, status, company_id, project_id, client_company_id, client_name, client_representative_name, client_representative_title, submitted_by_user_id, submitted_at, reviewed_by_user_id, reviewed_at, decision_notes, digital_signature_hash, revision_count, created_at, updated_at",
+                    $"{so.Id}, {SqlEscape(so.DocumentNumber)}, {SqlEscape(so.Title)}, {SqlEscape(so.SignOffType)}, {SqlEscape(so.MilestoneName)}, {SqlEscape(so.Description)}, {SqlEscape(so.DeliverableItemsJson)}, {SqlEscape(so.AttachmentUrl)}, {(int)so.Status}, {so.CompanyId}, {SqlNullableInt(so.ProjectId)}, {SqlNullableInt(so.ClientCompanyId)}, {SqlEscape(so.ClientName)}, {SqlEscape(so.ClientRepresentativeName)}, {SqlEscape(so.ClientRepresentativeTitle)}, {SqlEscape(so.SubmittedByUserId)}, {SqlDate(so.SubmittedAt)}, {SqlEscape(so.ReviewedByUserId)}, {SqlDate(so.ReviewedAt)}, {SqlEscape(so.DecisionNotes)}, {SqlEscape(so.DigitalSignatureHash)}, {so.RevisionCount}, {SqlDate(so.CreatedAt)}, {SqlDate(so.UpdatedAt)}",
+                    new[] { "document_number", "title", "sign_off_type", "milestone_name", "description", "deliverable_items_json", "attachment_url", "status", "company_id", "project_id", "client_company_id", "client_name", "client_representative_name", "client_representative_title", "submitted_by_user_id", "submitted_at", "reviewed_by_user_id", "reviewed_at", "decision_notes", "digital_signature_hash", "revision_count", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.DeliverableSignOffHistories != null && data.DeliverableSignOffHistories.Count > 0)
+        {
+            sb.AppendLine("-- 23b. Deliverable Sign-Off Histories");
+            foreach (var h in data.DeliverableSignOffHistories)
+            {
+                AppendUpsert(
+                    sb,
+                    "deliverable_sign_off_histories",
+                    "id, sign_off_id, actor_user_id, actor_name, action, notes, created_at",
+                    $"{h.Id}, {h.SignOffId}, {SqlEscape(h.ActorUserId)}, {SqlEscape(h.ActorName)}, {SqlEscape(h.Action)}, {SqlEscape(h.Notes)}, {SqlDate(h.CreatedAt)}",
+                    new[] { "sign_off_id", "actor_user_id", "actor_name", "action", "notes" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
         return sb.ToString();
     }
 
@@ -5981,6 +6295,9 @@ public class SyncService : ISyncService
             "masterinvoiceitems" => "master_invoice_items",
             "invoicepayments" => "invoice_payments",
             "masteritemcategories" => "master_item_categories",
+            "taskdependencies" => "task_dependencies",
+            "deliverablesignoffs" => "deliverable_sign_offs",
+            "deliverablesignoffhistories" => "deliverable_sign_off_histories",
             _ => ToSnakeCase(clean)
         };
     }
@@ -6075,6 +6392,62 @@ BEGIN
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
+
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'companies') THEN
+        ALTER TABLE companies ADD COLUMN IF NOT EXISTS enable_workload BOOLEAN NOT NULL DEFAULT TRUE;
+        ALTER TABLE companies ADD COLUMN IF NOT EXISTS enable_sign_off BOOLEAN NOT NULL DEFAULT TRUE;
+    END IF;
+
+    CREATE TABLE IF NOT EXISTS task_dependencies (
+        id SERIAL PRIMARY KEY,
+        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+        predecessor_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        successor_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        dependency_type VARCHAR(40) NOT NULL DEFAULT 'FinishToStart',
+        lag_days INTEGER NOT NULL DEFAULT 0,
+        notes VARCHAR(500),
+        created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_task_dependency_pair UNIQUE (predecessor_task_id, successor_task_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS deliverable_sign_offs (
+        id SERIAL PRIMARY KEY,
+        document_number VARCHAR(60) NOT NULL,
+        title VARCHAR(255) NOT NULL,
+        sign_off_type VARCHAR(50) NOT NULL DEFAULT 'UAT & BAST',
+        milestone_name VARCHAR(150),
+        description TEXT,
+        deliverable_items_json TEXT,
+        attachment_url VARCHAR(500),
+        status INTEGER NOT NULL DEFAULT 0,
+        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+        client_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+        client_name VARCHAR(255) NOT NULL,
+        client_representative_name VARCHAR(150),
+        client_representative_title VARCHAR(150),
+        submitted_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        submitted_at TIMESTAMPTZ,
+        reviewed_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        reviewed_at TIMESTAMPTZ,
+        decision_notes TEXT,
+        digital_signature_hash VARCHAR(128),
+        revision_count INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS deliverable_sign_off_histories (
+        id SERIAL PRIMARY KEY,
+        sign_off_id INTEGER NOT NULL REFERENCES deliverable_sign_offs(id) ON DELETE CASCADE,
+        actor_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        actor_name VARCHAR(150) NOT NULL,
+        action VARCHAR(50) NOT NULL DEFAULT 'Created',
+        notes TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
 END $$;
 ";
             await _context.Database.ExecuteSqlRawAsync(sql);
@@ -6095,7 +6468,8 @@ END $$;
             "announcements", "projects", "tasks", "sessions", "attendances",
             "notes", "note_attachments", "documents", "issue_tickets", "issue_ticket_comments",
             "invoices", "invoice_items", "master_invoice_items", "invoice_payments", "master_item_categories", "user_messages", "timesheet_periods",
-            "company_timesheet_configs", "holidays", "sync_histories", "audit_logs"
+            "company_timesheet_configs", "holidays", "sync_histories", "audit_logs",
+            "task_dependencies", "deliverable_sign_offs", "deliverable_sign_off_histories"
         };
 
         foreach (var tbl in tables)

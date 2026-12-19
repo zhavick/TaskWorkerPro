@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS companies (
     enable_dms BOOLEAN NOT NULL DEFAULT TRUE,
     enable_ticketing BOOLEAN NOT NULL DEFAULT TRUE,
     enable_invoicing BOOLEAN NOT NULL DEFAULT TRUE,
+    enable_workload BOOLEAN NOT NULL DEFAULT TRUE,
+    enable_sign_off BOOLEAN NOT NULL DEFAULT TRUE,
     created_by_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
     created_by_user_id VARCHAR(450),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -813,3 +815,64 @@ CREATE TABLE IF NOT EXISTS user_notification_preferences (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_user_notification_preferences_user_key ON user_notification_preferences(user_id, key);
+
+-- F. Gantt Task Dependencies & Client Acceptance (UAT & BAST Digital)
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS enable_workload BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS enable_sign_off BOOLEAN NOT NULL DEFAULT TRUE;
+
+CREATE TABLE IF NOT EXISTS task_dependencies (
+    id SERIAL PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+    predecessor_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    successor_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    dependency_type VARCHAR(40) NOT NULL DEFAULT 'FinishToStart',
+    lag_days INTEGER NOT NULL DEFAULT 0,
+    notes VARCHAR(500),
+    created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_task_dependency_pair UNIQUE (predecessor_task_id, successor_task_id)
+);
+CREATE INDEX IF NOT EXISTS ix_task_dependencies_company_id ON task_dependencies(company_id);
+CREATE INDEX IF NOT EXISTS ix_task_dependencies_project_id ON task_dependencies(project_id);
+
+CREATE TABLE IF NOT EXISTS deliverable_sign_offs (
+    id SERIAL PRIMARY KEY,
+    document_number VARCHAR(60) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    sign_off_type VARCHAR(50) NOT NULL DEFAULT 'UAT & BAST',
+    milestone_name VARCHAR(150),
+    description TEXT,
+    deliverable_items_json TEXT,
+    attachment_url VARCHAR(500),
+    status INTEGER NOT NULL DEFAULT 0,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+    client_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    client_name VARCHAR(255) NOT NULL,
+    client_representative_name VARCHAR(150),
+    client_representative_title VARCHAR(150),
+    submitted_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+    submitted_at TIMESTAMPTZ,
+    reviewed_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+    reviewed_at TIMESTAMPTZ,
+    decision_notes TEXT,
+    digital_signature_hash VARCHAR(128),
+    revision_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_deliverable_sign_offs_company_id ON deliverable_sign_offs(company_id);
+CREATE INDEX IF NOT EXISTS ix_deliverable_sign_offs_project_id ON deliverable_sign_offs(project_id);
+CREATE INDEX IF NOT EXISTS ix_deliverable_sign_offs_client_company_id ON deliverable_sign_offs(client_company_id);
+
+CREATE TABLE IF NOT EXISTS deliverable_sign_off_histories (
+    id SERIAL PRIMARY KEY,
+    sign_off_id INTEGER NOT NULL REFERENCES deliverable_sign_offs(id) ON DELETE CASCADE,
+    actor_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+    actor_name VARCHAR(150) NOT NULL,
+    action VARCHAR(50) NOT NULL DEFAULT 'Created',
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_deliverable_sign_off_histories_sign_off_id ON deliverable_sign_off_histories(sign_off_id);

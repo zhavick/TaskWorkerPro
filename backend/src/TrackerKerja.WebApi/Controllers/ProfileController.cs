@@ -303,7 +303,9 @@ public class ProfileController : ControllerBase
             user.Hobby,
             careers,
             skills,
-            user.LastLoginAt
+            user.LastLoginAt,
+            user.Company?.EnableWorkload ?? true,
+            user.Company?.EnableSignOff ?? true
         );
 
         return Ok(new { success = true, data = profile });

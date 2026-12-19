@@ -151,10 +151,10 @@ export function UserGuideModal({
             <div className="space-y-6">
               <div className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-5 dark:border-indigo-900/40 dark:bg-indigo-950/20">
                 <h3 className="font-bold text-indigo-900 dark:text-indigo-300 text-base">
-                  Selamat Datang di Work Tracker Pro Modern (v4.8)
+                  Selamat Datang di Work Tracker Pro Modern (v4.9)
                 </h3>
                 <p className="mt-1 text-xs text-indigo-800/80 dark:text-indigo-300/80 leading-relaxed">
-                  Platform enterprise manajemen tugas & multi-tenancy yang memadukan multi-timer jam kerja, presensi fleksibel, kolaborasi proyek lintas perusahaan client, penagihan invoice & pembayaran kas masuk, DMS & ticketing, utilitas SQL/JSON, sinkronisasi multi-batch/CLI, serta pembersihan data terisolasi per perusahaan.
+                  Platform enterprise manajemen tugas & multi-tenancy yang memadukan multi-timer jam kerja, presensi fleksibel, kolaborasi proyek lintas perusahaan client, Gantt Chart & Workload Planner, UAT & BAST Digital bersegel SHA-256, penagihan invoice & pembayaran kas masuk, DMS & ticketing, utilitas SQL/JSON, sinkronisasi multi-batch/CLI, serta pembersihan data terisolasi per perusahaan.
                 </p>
               </div>
 
@@ -266,6 +266,24 @@ export function UserGuideModal({
                   Perbandingan data pre-sync, background ZIP restore ber-toast progres, auto-split &gt; 200 MB, CLI import dari server induk, serta purge RESET-TOTAL atau RESET-PARTIAL-&lt;COMPANY ALIAS&gt;.
                 </p>
               </div>
+
+              <div className="border-l-4 border-violet-500 pl-4 py-1">
+                <h4 className="font-bold text-gray-900 dark:text-white text-sm">
+                  8. Gantt Chart, Ketergantungan Tugas & Kapasitas Tim
+                </h4>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Timeline Gantt, relasi ketergantungan anti-melingkar, kapasitas 40 jam/minggu per anggota, filter skill, dan alokasi tugas 1-klik di menu Gantt & Beban Kerja.
+                </p>
+              </div>
+
+              <div className="border-l-4 border-teal-500 pl-4 py-1">
+                <h4 className="font-bold text-gray-900 dark:text-white text-sm">
+                  9. UAT & BAST Digital (Client Acceptance)
+                </h4>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Dokumen serah terima dengan checklist, persetujuan/revisi/penolakan perusahaan client, segel digital SHA-256, dan sertifikat BAST siap cetak.
+                </p>
+              </div>
             </div>
           )}
 
@@ -371,7 +389,7 @@ export function UserGuideModal({
         <div className="flex items-center justify-between border-t border-gray-100 bg-gray-50/50 px-6 py-4 dark:border-gray-800 dark:bg-gray-900/60">
           <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
             <Check className="h-3.5 w-3.5 text-emerald-500" />
-            TrackerKerja Modern v4.8 Production Ready
+            TrackerKerja Modern v4.9 Production Ready
           </div>
 
           <div className="flex items-center gap-2">

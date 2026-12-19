@@ -141,7 +141,8 @@ public static class SqlDumpImportParser
         "announcements", "projects", "tasks", "sessions", "attendances", "notes", "noteattachments",
         "documents", "companydocuments", "issuetickets", "issueticketcomments",
         "invoices", "invoiceitems", "invoicepayments", "invoice_payments", "masterinvoiceitems", "masteritemcategories", "master_item_categories", "usermessages", "timesheetperiods",
-        "companytimesheetconfigs", "holidays"
+        "companytimesheetconfigs", "holidays", "taskdependencies", "task_dependencies",
+        "deliverablesignoffs", "deliverable_sign_offs", "deliverablesignoffhistories", "deliverable_sign_off_histories"
     };
 
     /// <summary>
@@ -445,6 +446,8 @@ public static class SqlDumpImportParser
                 EnableDms = r.Bool(true, "EnableDms"),
                 EnableTicketing = r.Bool(true, "EnableTicketing"),
                 EnableInvoicing = r.Bool(true, "EnableInvoicing"),
+                EnableWorkload = r.Bool(true, "EnableWorkload"),
+                EnableSignOff = r.Bool(true, "EnableSignOff"),
                 MaxStorageSizeBytes = r.Long(1073741824, "MaxStorageSizeBytes"),
                 MaxUploadFileSizeBytes = r.Long(52428800, "MaxUploadFileSizeBytes"),
                 CreatedAt = r.Date("CreatedAt") ?? now
@@ -1206,6 +1209,80 @@ public static class SqlDumpImportParser
                 UpdatedAt = r.Date("UpdatedAt") ?? now
             });
             Count("Holidays", 1);
+        }
+
+        foreach (var r in Rows("taskdependencies").Concat(Rows("task_dependencies")))
+        {
+            var id = r.IntN("Id");
+            var predId = r.IntN("PredecessorTaskId");
+            var succId = r.IntN("SuccessorTaskId");
+            if (!id.HasValue || !predId.HasValue || !succId.HasValue) continue;
+            d.TaskDependencies.Add(new TaskDependencySyncDto
+            {
+                Id = id.Value,
+                CompanyId = r.Int(1, "CompanyId"),
+                ProjectId = r.IntN("ProjectId"),
+                PredecessorTaskId = predId.Value,
+                SuccessorTaskId = succId.Value,
+                DependencyType = r.Str("DependencyType") ?? "FinishToStart",
+                LagDays = r.Int(0, "LagDays"),
+                Notes = r.Str("Notes"),
+                CreatedByUserId = r.Str("CreatedByUserId"),
+                CreatedAt = r.Date("CreatedAt") ?? now
+            });
+            Count("TaskDependencies", 1);
+        }
+
+        foreach (var r in Rows("deliverablesignoffs").Concat(Rows("deliverable_sign_offs")))
+        {
+            var id = r.IntN("Id");
+            if (!id.HasValue) continue;
+            d.DeliverableSignOffs.Add(new DeliverableSignOffSyncDto
+            {
+                Id = id.Value,
+                DocumentNumber = r.Str("DocumentNumber") ?? $"BAST-{id.Value:D4}",
+                Title = r.Str("Title") ?? $"Deliverable #{id.Value}",
+                SignOffType = r.Str("SignOffType") ?? "UAT & BAST",
+                MilestoneName = r.Str("MilestoneName"),
+                Description = r.Str("Description"),
+                DeliverableItemsJson = r.Str("DeliverableItemsJson"),
+                AttachmentUrl = r.Str("AttachmentUrl"),
+                Status = r.EnumVal(Domain.Entities.SignOffStatus.Draft, "Status"),
+                CompanyId = r.Int(1, "CompanyId"),
+                ProjectId = r.IntN("ProjectId"),
+                ClientCompanyId = r.IntN("ClientCompanyId"),
+                ClientName = r.Str("ClientName") ?? "Klien",
+                ClientRepresentativeName = r.Str("ClientRepresentativeName"),
+                ClientRepresentativeTitle = r.Str("ClientRepresentativeTitle"),
+                SubmittedByUserId = r.Str("SubmittedByUserId"),
+                SubmittedAt = r.Date("SubmittedAt"),
+                ReviewedByUserId = r.Str("ReviewedByUserId"),
+                ReviewedAt = r.Date("ReviewedAt"),
+                DecisionNotes = r.Str("DecisionNotes"),
+                DigitalSignatureHash = r.Str("DigitalSignatureHash"),
+                RevisionCount = r.Int(0, "RevisionCount"),
+                CreatedAt = r.Date("CreatedAt") ?? now,
+                UpdatedAt = r.Date("UpdatedAt") ?? now
+            });
+            Count("DeliverableSignOffs", 1);
+        }
+
+        foreach (var r in Rows("deliverablesignoffhistories").Concat(Rows("deliverable_sign_off_histories")))
+        {
+            var id = r.IntN("Id");
+            var signOffId = r.IntN("SignOffId");
+            if (!id.HasValue || !signOffId.HasValue) continue;
+            d.DeliverableSignOffHistories.Add(new DeliverableSignOffHistorySyncDto
+            {
+                Id = id.Value,
+                SignOffId = signOffId.Value,
+                ActorUserId = r.Str("ActorUserId"),
+                ActorName = r.Str("ActorName") ?? "Pengguna",
+                Action = r.Str("Action") ?? "Created",
+                Notes = r.Str("Notes"),
+                CreatedAt = r.Date("CreatedAt") ?? now
+            });
+            Count("DeliverableSignOffHistories", 1);
         }
     }
 }
