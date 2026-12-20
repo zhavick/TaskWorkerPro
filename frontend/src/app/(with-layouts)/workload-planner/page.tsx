@@ -166,6 +166,91 @@ const DEPENDENCY_LABELS: Record<string, string> = {
   Blocker: "Hard Blocker",
 };
 
+const INDONESIAN_MONTHS = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+const INDONESIAN_MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+];
+
+type GanttTimeScale = "daily" | "weekly" | "monthly";
+
+interface GanttMonthGroup {
+  key: string;
+  label: string;
+  shortLabel: string;
+  year: number;
+  monthIndex: number;
+  dayCount: number;
+}
+
+interface GanttTimelineUnit {
+  key: string;
+  topLabel: string;
+  mainLabel: string;
+  tooltip: string;
+  startDate: Date;
+  endDate: Date;
+  dayCount: number;
+  isWeekend: boolean;
+  containsToday: boolean;
+}
+
+function formatYm(year: number, monthIndex0: number): string {
+  return `${year}-${String(monthIndex0 + 1).padStart(2, "0")}`;
+}
+
+function parseYm(ym: string): { year: number; monthIndex: number } {
+  const [yStr, mStr] = ym.split("-");
+  const year = Number(yStr) || new Date().getFullYear();
+  const monthIndex = Math.min(11, Math.max(0, (Number(mStr) || 1) - 1));
+  return { year, monthIndex };
+}
+
+function addMonthsYm(ym: string, deltaMonths: number): string {
+  const { year, monthIndex } = parseYm(ym);
+  const d = new Date(year, monthIndex + deltaMonths, 1);
+  return formatYm(d.getFullYear(), d.getMonth());
+}
+
+function monthDiffYm(startYm: string, endYm: string): number {
+  const s = parseYm(startYm);
+  const e = parseYm(endYm);
+  return (e.year - s.year) * 12 + (e.monthIndex - s.monthIndex);
+}
+
+function toLocalDay(dateInput: string | Date): Date {
+  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function toUtcDayMs(d: Date): number {
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
 function getMondayIso(offsetWeeks = 0): string {
   const now = new Date();
   const day = now.getDay();
@@ -186,6 +271,19 @@ export default function WorkloadPlannerPage() {
   const [search, setSearch] = useState("");
   const [skillFilter, setSkillFilter] = useState<string>("");
   const [weekOffset, setWeekOffset] = useState<number>(0);
+
+  // Gantt Time Scale & Month Range (Bulan X ke Bulan Y)
+  const [timeScale, setTimeScale] = useState<GanttTimeScale>("daily");
+  const [startYm, setStartYm] = useState<string>(() => {
+    const now = new Date();
+    return formatYm(now.getFullYear(), now.getMonth());
+  });
+  const [endYm, setEndYm] = useState<string>(() => {
+    const now = new Date();
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return formatYm(end.getFullYear(), end.getMonth());
+  });
+  const hasAutoInitializedRange = useRef(false);
 
   // Add Dependency Modal
   const [isDepModalOpen, setIsDepModalOpen] = useState(false);
@@ -338,47 +436,267 @@ export default function WorkloadPlannerPage() {
     }
   };
 
-  // Compute Gantt Timeline Days (clamped to 45 days window for crisp rendering, centered on tasks)
-  const ganttTimeline = useMemo(() => {
-    const tasks = ganttData?.tasks || [];
+  // Auto-initialize month range once from loaded tasks so existing schedules are immediately visible
+  React.useEffect(() => {
+    const tasks = ganttData?.tasks;
+    if (!tasks || tasks.length === 0 || hasAutoInitializedRange.current) return;
+    hasAutoInitializedRange.current = true;
+
+    const startDates = tasks.map((t) => toLocalDay(t.startDate).getTime());
+    const endDates = tasks.map((t) => toLocalDay(t.dueDate).getTime());
+    const earliest = new Date(Math.min(...startDates));
+    const latest = new Date(Math.max(...endDates));
+
+    const minTaskYm = formatYm(earliest.getFullYear(), earliest.getMonth());
+    const maxTaskYm = formatYm(latest.getFullYear(), latest.getMonth());
+    const spanMonths = monthDiffYm(minTaskYm, maxTaskYm) + 1;
+
+    if (spanMonths <= 12) {
+      setStartYm(minTaskYm);
+      setEndYm(maxTaskYm);
+      setTimeScale(spanMonths <= 2 ? "daily" : spanMonths <= 6 ? "weekly" : "monthly");
+    } else {
+      // Focus on latest 6 months when tasks span multiple years
+      setEndYm(maxTaskYm);
+      setStartYm(addMonthsYm(maxTaskYm, -5));
+      setTimeScale("weekly");
+    }
+  }, [ganttData?.tasks]);
+
+  const availableYears = useMemo(() => {
+    const curYear = new Date().getFullYear();
+    let minYear = curYear - 2;
+    let maxYear = curYear + 3;
+    for (const t of ganttData?.tasks || []) {
+      const sy = toLocalDay(t.startDate).getFullYear();
+      const ey = toLocalDay(t.dueDate).getFullYear();
+      if (sy < minYear) minYear = sy;
+      if (ey > maxYear) maxYear = ey;
+    }
+    const sY = parseYm(startYm).year;
+    const eY = parseYm(endYm).year;
+    if (sY < minYear) minYear = sY;
+    if (eY > maxYear) maxYear = eY;
+
+    const years: number[] = [];
+    for (let y = minYear; y <= maxYear; y++) {
+      years.push(y);
+    }
+    return years;
+  }, [ganttData?.tasks, startYm, endYm]);
+
+  const handleStartYmChange = (nextStartYm: string) => {
+    hasAutoInitializedRange.current = true;
+    setStartYm(nextStartYm);
+    if (monthDiffYm(nextStartYm, endYm) < 0) {
+      setEndYm(nextStartYm);
+    }
+  };
+
+  const handleEndYmChange = (nextEndYm: string) => {
+    hasAutoInitializedRange.current = true;
+    setEndYm(nextEndYm);
+    if (monthDiffYm(startYm, nextEndYm) < 0) {
+      setStartYm(nextEndYm);
+    }
+  };
+
+  const applyMonthPreset = (preset: "1m" | "3m" | "6m" | "12m" | "all") => {
+    hasAutoInitializedRange.current = true;
     const now = new Date();
-    now.setHours(0, 0, 0, 0);
+    const curYm = formatYm(now.getFullYear(), now.getMonth());
 
-    let minDate = new Date(now);
-    minDate.setDate(minDate.getDate() - 4);
-    let maxDate = new Date(now);
-    maxDate.setDate(maxDate.getDate() + 25);
-
-    if (tasks.length > 0) {
-      const starts = tasks.map((t) => new Date(t.startDate).getTime());
-      const ends = tasks.map((t) => new Date(t.dueDate).getTime());
-      minDate = new Date(Math.min(...starts));
-      minDate.setHours(0, 0, 0, 0);
-      minDate.setDate(minDate.getDate() - 2);
-
-      maxDate = new Date(Math.max(...ends));
-      maxDate.setHours(0, 0, 0, 0);
-      maxDate.setDate(maxDate.getDate() + 3);
-
-      const diffDays = Math.round((maxDate.getTime() - minDate.getTime()) / 86400000);
-      if (diffDays < 14) {
-        maxDate = new Date(minDate);
-        maxDate.setDate(minDate.getDate() + 14);
-      } else if (diffDays > 60) {
-        maxDate = new Date(minDate);
-        maxDate.setDate(minDate.getDate() + 60);
+    if (preset === "all") {
+      const tasks = ganttData?.tasks || [];
+      if (tasks.length > 0) {
+        const startDates = tasks.map((t) => toLocalDay(t.startDate).getTime());
+        const endDates = tasks.map((t) => toLocalDay(t.dueDate).getTime());
+        const earliest = new Date(Math.min(...startDates));
+        const latest = new Date(Math.max(...endDates));
+        const minTaskYm = formatYm(earliest.getFullYear(), earliest.getMonth());
+        const maxTaskYm = formatYm(latest.getFullYear(), latest.getMonth());
+        const span = monthDiffYm(minTaskYm, maxTaskYm) + 1;
+        setStartYm(minTaskYm);
+        setEndYm(maxTaskYm);
+        setTimeScale(span <= 2 ? "daily" : span <= 6 ? "weekly" : "monthly");
+        return;
       }
     }
 
-    const days: Date[] = [];
-    const cursor = new Date(minDate);
-    while (cursor <= maxDate) {
-      days.push(new Date(cursor));
-      cursor.setDate(cursor.getDate() + 1);
+    if (preset === "1m") {
+      setStartYm(curYm);
+      setEndYm(curYm);
+      setTimeScale("daily");
+    } else if (preset === "3m") {
+      setStartYm(curYm);
+      setEndYm(addMonthsYm(curYm, 2));
+      setTimeScale("weekly");
+    } else if (preset === "6m") {
+      setStartYm(curYm);
+      setEndYm(addMonthsYm(curYm, 5));
+      setTimeScale("weekly");
+    } else if (preset === "12m") {
+      const janYm = formatYm(now.getFullYear(), 0);
+      const decYm = formatYm(now.getFullYear(), 11);
+      setStartYm(janYm);
+      setEndYm(decYm);
+      setTimeScale("monthly");
+    }
+  };
+
+  const shiftMonthWindow = (deltaMonths: number) => {
+    hasAutoInitializedRange.current = true;
+    setStartYm((prev) => addMonthsYm(prev, deltaMonths));
+    setEndYm((prev) => addMonthsYm(prev, deltaMonths));
+  };
+
+  // Compute Gantt Timeline based on selected Month X -> Month Y and Time Scale (Harian / Mingguan / Bulanan)
+  const ganttTimeline = useMemo(() => {
+    const s = parseYm(startYm);
+    const e = monthDiffYm(startYm, endYm) >= 0 ? parseYm(endYm) : s;
+
+    const minDate = new Date(s.year, s.monthIndex, 1);
+    const maxDate = new Date(e.year, e.monthIndex + 1, 0);
+    const today = toLocalDay(new Date());
+    const todayUtc = toUtcDayMs(today);
+
+    const monthGroups: GanttMonthGroup[] = [];
+    const units: GanttTimelineUnit[] = [];
+    let totalDays = 0;
+
+    let curY = s.year;
+    let curM = s.monthIndex;
+
+    while (curY < e.year || (curY === e.year && curM <= e.monthIndex)) {
+      const daysInMonth = new Date(curY, curM + 1, 0).getDate();
+      const monthKey = formatYm(curY, curM);
+      const monthLabel = `${INDONESIAN_MONTHS[curM]} ${curY}`;
+      const shortMonthLabel = `${INDONESIAN_MONTHS_SHORT[curM]} ${curY}`;
+
+      monthGroups.push({
+        key: monthKey,
+        label: monthLabel,
+        shortLabel: shortMonthLabel,
+        year: curY,
+        monthIndex: curM,
+        dayCount: daysInMonth,
+      });
+      totalDays += daysInMonth;
+
+      if (timeScale === "daily") {
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dayDate = new Date(curY, curM, d);
+          const dow = dayDate.getDay();
+          units.push({
+            key: `${monthKey}-D${d}`,
+            topLabel: INDONESIAN_MONTHS_SHORT[curM],
+            mainLabel: String(d),
+            tooltip: dayDate.toLocaleDateString("id-ID", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            }),
+            startDate: dayDate,
+            endDate: dayDate,
+            dayCount: 1,
+            isWeekend: dow === 0 || dow === 6,
+            containsToday: toUtcDayMs(dayDate) === todayUtc,
+          });
+        }
+      } else if (timeScale === "weekly") {
+        // 4 pekan terstruktur per bulan (1-7, 8-14, 15-21, 22-akhir bulan) agar sejajar presisi dengan batas bulan
+        const weekRanges: [number, number][] = [
+          [1, Math.min(7, daysInMonth)],
+          [8, Math.min(14, daysInMonth)],
+          [15, Math.min(21, daysInMonth)],
+          [22, daysInMonth],
+        ];
+        weekRanges.forEach(([wStart, wEnd], wIdx) => {
+          if (wStart > daysInMonth) return;
+          const wsDate = new Date(curY, curM, wStart);
+          const weDate = new Date(curY, curM, wEnd);
+          const span = wEnd - wStart + 1;
+          const hasToday =
+            todayUtc >= toUtcDayMs(wsDate) && todayUtc <= toUtcDayMs(weDate);
+
+          units.push({
+            key: `${monthKey}-W${wIdx + 1}`,
+            topLabel: `Pekan ${wIdx + 1}`,
+            mainLabel: `${wStart}–${wEnd}`,
+            tooltip: `${monthLabel} • Pekan ${wIdx + 1} (${wStart}–${wEnd} ${INDONESIAN_MONTHS_SHORT[curM]} ${curY})`,
+            startDate: wsDate,
+            endDate: weDate,
+            dayCount: span,
+            isWeekend: false,
+            containsToday: hasToday,
+          });
+        });
+      } else {
+        // Monthly scale
+        const msDate = new Date(curY, curM, 1);
+        const meDate = new Date(curY, curM, daysInMonth);
+        const hasToday =
+          todayUtc >= toUtcDayMs(msDate) && todayUtc <= toUtcDayMs(meDate);
+
+        units.push({
+          key: `${monthKey}-M`,
+          topLabel: String(curY),
+          mainLabel: INDONESIAN_MONTHS_SHORT[curM],
+          tooltip: `${monthLabel} (${daysInMonth} hari)`,
+          startDate: msDate,
+          endDate: meDate,
+          dayCount: daysInMonth,
+          isWeekend: false,
+          containsToday: hasToday,
+        });
+      }
+
+      curM++;
+      if (curM > 11) {
+        curM = 0;
+        curY++;
+      }
     }
 
-    return { minDate, maxDate, days, totalDays: Math.max(1, days.length) };
-  }, [ganttData?.tasks]);
+    const minTrackWidthPx =
+      timeScale === "daily"
+        ? Math.max(640, totalDays * 34)
+        : timeScale === "weekly"
+        ? Math.max(640, units.length * 74)
+        : Math.max(640, units.length * 105);
+
+    const minUtc = toUtcDayMs(minDate);
+    const maxUtc = toUtcDayMs(maxDate);
+    const todayOffsetPct =
+      todayUtc >= minUtc && todayUtc <= maxUtc
+        ? (((todayUtc - minUtc) / 86400000 + 0.5) / Math.max(1, totalDays)) * 100
+        : null;
+
+    return {
+      minDate,
+      maxDate,
+      monthGroups,
+      units,
+      totalDays: Math.max(1, totalDays),
+      totalMonths: monthGroups.length,
+      minTrackWidthPx,
+      todayOffsetPct,
+    };
+  }, [startYm, endYm, timeScale]);
+
+  const visibleGanttTasks = useMemo(() => {
+    const all = ganttData?.tasks || [];
+    const minUtc = toUtcDayMs(ganttTimeline.minDate);
+    const maxUtc = toUtcDayMs(ganttTimeline.maxDate);
+
+    return all.filter((task) => {
+      const tStart = toLocalDay(task.startDate);
+      const rawEnd = toLocalDay(task.dueDate);
+      const tEnd = rawEnd < tStart ? tStart : rawEnd;
+      return toUtcDayMs(tEnd) >= minUtc && toUtcDayMs(tStart) <= maxUtc;
+    });
+  }, [ganttData?.tasks, ganttTimeline.minDate, ganttTimeline.maxDate]);
 
   if (!isAdmin && !enableWorkload) {
     return (
@@ -649,6 +967,207 @@ export default function WorkloadPlannerPage() {
       {/* TAB 1: GANTT CHART */}
       {activeTab === "gantt" && (
         <div className="rounded-2xl border border-card-border bg-card-background shadow-2xs overflow-hidden">
+          {/* Pengaturan Skala Waktu & Rentang Bulan (Dari Bulan X ke Bulan Y) */}
+          <div className="border-b border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/40 px-4 py-3.5 space-y-3">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+              {/* Pemilih Rentang Bulan X ke Bulan Y */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 dark:text-gray-200 mr-1">
+                  <Sliders className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
+                  <span>Rentang Waktu:</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => shiftMonthWindow(-1)}
+                  title="Geser mundur 1 bulan"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+
+                {/* Dari Bulan X */}
+                <div className="inline-flex items-center gap-1 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1">
+                  <span className="text-[10px] font-bold uppercase text-gray-400 mr-0.5">
+                    Dari
+                  </span>
+                  <select
+                    aria-label="Bulan Mulai"
+                    value={parseYm(startYm).monthIndex}
+                    onChange={(e) =>
+                      handleStartYmChange(
+                        formatYm(parseYm(startYm).year, Number(e.target.value))
+                      )
+                    }
+                    className="bg-transparent text-xs font-bold text-gray-800 dark:text-gray-100 focus:outline-none cursor-pointer"
+                  >
+                    {INDONESIAN_MONTHS.map((mName, idx) => (
+                      <option key={mName} value={idx} className="dark:bg-gray-800">
+                        {mName}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Tahun Mulai"
+                    value={parseYm(startYm).year}
+                    onChange={(e) =>
+                      handleStartYmChange(
+                        formatYm(Number(e.target.value), parseYm(startYm).monthIndex)
+                      )
+                    }
+                    className="bg-transparent text-xs font-bold text-violet-600 dark:text-violet-400 focus:outline-none cursor-pointer"
+                  >
+                    {availableYears.map((yr) => (
+                      <option key={yr} value={yr} className="dark:bg-gray-800">
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <ArrowRight className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+
+                {/* Ke Bulan Y */}
+                <div className="inline-flex items-center gap-1 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1">
+                  <span className="text-[10px] font-bold uppercase text-gray-400 mr-0.5">
+                    Ke
+                  </span>
+                  <select
+                    aria-label="Bulan Akhir"
+                    value={parseYm(endYm).monthIndex}
+                    onChange={(e) =>
+                      handleEndYmChange(
+                        formatYm(parseYm(endYm).year, Number(e.target.value))
+                      )
+                    }
+                    className="bg-transparent text-xs font-bold text-gray-800 dark:text-gray-100 focus:outline-none cursor-pointer"
+                  >
+                    {INDONESIAN_MONTHS.map((mName, idx) => (
+                      <option key={mName} value={idx} className="dark:bg-gray-800">
+                        {mName}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Tahun Akhir"
+                    value={parseYm(endYm).year}
+                    onChange={(e) =>
+                      handleEndYmChange(
+                        formatYm(Number(e.target.value), parseYm(endYm).monthIndex)
+                      )
+                    }
+                    className="bg-transparent text-xs font-bold text-violet-600 dark:text-violet-400 focus:outline-none cursor-pointer"
+                  >
+                    {availableYears.map((yr) => (
+                      <option key={yr} value={yr} className="dark:bg-gray-800">
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => shiftMonthWindow(1)}
+                  title="Geser maju 1 bulan"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+
+                {/* Preset Rentang Cepat */}
+                <div className="flex flex-wrap items-center gap-1 ml-1">
+                  <button
+                    type="button"
+                    onClick={() => applyMonthPreset("1m")}
+                    className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:border-violet-400 hover:text-violet-600 transition"
+                  >
+                    Bulan Ini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyMonthPreset("3m")}
+                    className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:border-violet-400 hover:text-violet-600 transition"
+                  >
+                    3 Bulan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyMonthPreset("6m")}
+                    className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:border-violet-400 hover:text-violet-600 transition"
+                  >
+                    6 Bulan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyMonthPreset("12m")}
+                    className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:border-violet-400 hover:text-violet-600 transition"
+                  >
+                    1 Tahun
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyMonthPreset("all")}
+                    className="rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/50 px-2.5 py-1 text-[11px] font-bold text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/60 transition"
+                  >
+                    Semua Tugas
+                  </button>
+                </div>
+              </div>
+
+              {/* Pengaturan Skala Waktu (Harian / Mingguan / Bulanan) */}
+              <div className="flex items-center gap-2 self-start xl:self-auto">
+                <span className="text-[11px] font-bold text-gray-500 dark:text-gray-400">
+                  Skala Waktu:
+                </span>
+                <div className="inline-flex items-center rounded-xl bg-gray-200/70 dark:bg-gray-800 p-1">
+                  {(
+                    [
+                      { id: "daily", label: "Harian" },
+                      { id: "weekly", label: "Mingguan" },
+                      { id: "monthly", label: "Bulanan" },
+                    ] as { id: GanttTimeScale; label: string }[]
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTimeScale(opt.id)}
+                      className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                        timeScale === opt.id
+                          ? "bg-violet-600 text-white shadow-xs"
+                          : "text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Info Ringkas Rentang Aktif */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+              <div>
+                Periode aktif:{" "}
+                <span className="font-bold text-gray-800 dark:text-gray-200">
+                  {INDONESIAN_MONTHS[parseYm(startYm).monthIndex]} {parseYm(startYm).year}
+                </span>{" "}
+                s/d{" "}
+                <span className="font-bold text-gray-800 dark:text-gray-200">
+                  {INDONESIAN_MONTHS[parseYm(endYm).monthIndex]} {parseYm(endYm).year}
+                </span>{" "}
+                ({ganttTimeline.totalMonths} bulan • {ganttTimeline.totalDays} hari)
+              </div>
+              <div>
+                Menampilkan{" "}
+                <span className="font-bold text-violet-600 dark:text-violet-400">
+                  {visibleGanttTasks.length}
+                </span>{" "}
+                dari {ganttData?.tasks.length ?? 0} tugas
+              </div>
+            </div>
+          </div>
+
           {loadingGantt ? (
             <div className="py-20 text-center">
               <Loader2 className="mx-auto h-7 w-7 animate-spin text-violet-600" />
@@ -658,71 +1177,141 @@ export default function WorkloadPlannerPage() {
             <div className="py-20 text-center text-xs text-gray-400">
               Belum ada jadwal tugas untuk filter proyek ini.
             </div>
+          ) : visibleGanttTasks.length === 0 ? (
+            <div className="py-16 px-4 text-center space-y-3">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Tidak ada tugas yang dijadwalkan pada rentang{" "}
+                <span className="font-bold text-gray-800 dark:text-gray-200">
+                  {INDONESIAN_MONTHS[parseYm(startYm).monthIndex]} {parseYm(startYm).year} –{" "}
+                  {INDONESIAN_MONTHS[parseYm(endYm).monthIndex]} {parseYm(endYm).year}
+                </span>
+                .
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => applyMonthPreset("all")}
+                className="text-xs"
+              >
+                Tampilkan Rentang Semua Tugas ({ganttData?.tasks.length ?? 0})
+              </Button>
+            </div>
           ) : (
             <div className="overflow-x-auto">
-              <div className="min-w-[980px]">
-                {/* Timeline Header */}
-                <div className="grid grid-cols-12 border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/60 text-[11px] font-bold text-gray-500">
-                  <div className="col-span-4 py-3 px-4 border-r border-gray-200 dark:border-gray-800">
-                    Tugas, Proyek & Penanggung Jawab (Klik baris untuk ubah jadwal)
+              <div
+                className="inline-block min-w-full align-top"
+                style={{ minWidth: `${340 + ganttTimeline.minTrackWidthPx}px` }}
+              >
+                {/* Timeline Header (Sticky Left Task Column + Two-Level Month & Scale Unit Header) */}
+                <div className="flex border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/60 text-[11px] font-bold text-gray-500">
+                  <div className="sticky left-0 z-20 w-[340px] shrink-0 py-3 px-4 border-r border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 flex flex-col justify-center">
+                    <span className="text-gray-800 dark:text-gray-100">
+                      Tugas, Proyek & Penanggung Jawab
+                    </span>
+                    <span className="text-[10px] font-normal text-gray-400 mt-0.5">
+                      Klik baris untuk ubah jadwal • Skala{" "}
+                      {timeScale === "daily"
+                        ? "Harian"
+                        : timeScale === "weekly"
+                        ? "Mingguan"
+                        : "Bulanan"}
+                    </span>
                   </div>
-                  <div className="col-span-8 flex">
-                    {ganttTimeline.days.map((d, idx) => {
-                      const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-                      const isToday = d.toDateString() === new Date().toDateString();
-                      return (
+
+                  <div
+                    className="flex-1"
+                    style={{ minWidth: `${ganttTimeline.minTrackWidthPx}px` }}
+                  >
+                    {/* Top Row: Month & Year Group Headers */}
+                    {timeScale !== "monthly" && (
+                      <div className="flex border-b border-gray-200/80 dark:border-gray-800">
+                        {ganttTimeline.monthGroups.map((mg) => (
+                          <div
+                            key={mg.key}
+                            style={{
+                              width: `${(mg.dayCount / ganttTimeline.totalDays) * 100}%`,
+                            }}
+                            className="py-1.5 px-2 text-center text-[10px] font-extrabold uppercase tracking-wide text-violet-700 dark:text-violet-300 border-r border-gray-200 dark:border-gray-700/80 bg-violet-50/50 dark:bg-violet-950/25 truncate"
+                            title={`${mg.label} (${mg.dayCount} hari)`}
+                          >
+                            {mg.label}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Second Row: Scale Units (Daily / Weekly / Monthly) */}
+                    <div className="flex">
+                      {ganttTimeline.units.map((u) => (
                         <div
-                          key={idx}
-                          style={{ width: `${100 / ganttTimeline.totalDays}%` }}
-                          className={`py-2 text-center border-r border-gray-100 dark:border-gray-800/80 ${
-                            isToday
+                          key={u.key}
+                          title={u.tooltip}
+                          style={{
+                            width: `${(u.dayCount / ganttTimeline.totalDays) * 100}%`,
+                          }}
+                          className={`py-1.5 text-center border-r border-gray-100 dark:border-gray-800/80 overflow-hidden ${
+                            u.containsToday
                               ? "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300"
-                              : isWeekend
+                              : u.isWeekend
                               ? "bg-gray-100/70 text-gray-400 dark:bg-gray-900/40"
                               : ""
                           }`}
                         >
-                          <div className="text-[9px] uppercase">
-                            {d.toLocaleDateString("id-ID", { month: "short" })}
+                          <div className="text-[9px] uppercase opacity-75 truncate px-0.5">
+                            {u.topLabel}
                           </div>
-                          <div className="text-[11px] font-extrabold">{d.getDate()}</div>
+                          <div className="text-[11px] font-extrabold truncate px-0.5">
+                            {u.mainLabel}
+                          </div>
                         </div>
-                      );
-                    })}
+                      ))}
+                    </div>
                   </div>
                 </div>
 
                 {/* Gantt Rows */}
                 <div className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {ganttData!.tasks.map((task) => {
-                    const tStart = new Date(task.startDate);
-                    tStart.setHours(0, 0, 0, 0);
-                    const tEnd = new Date(task.dueDate);
-                    tEnd.setHours(0, 0, 0, 0);
+                  {visibleGanttTasks.map((task) => {
+                    const tStart = toLocalDay(task.startDate);
+                    const rawEnd = toLocalDay(task.dueDate);
+                    const tEnd = rawEnd < tStart ? tStart : rawEnd;
 
-                    const minMs = ganttTimeline.minDate.getTime();
-                    const totalSpanMs = Math.max(
-                      86400000,
-                      ganttTimeline.totalDays * 86400000
+                    const minUtc = toUtcDayMs(ganttTimeline.minDate);
+                    const maxUtc = toUtcDayMs(ganttTimeline.maxDate);
+                    const tStartUtc = toUtcDayMs(tStart);
+                    const tEndUtc = toUtcDayMs(tEnd);
+
+                    const clippedLeft = tStartUtc < minUtc;
+                    const clippedRight = tEndUtc > maxUtc;
+                    const visStartUtc = Math.max(minUtc, tStartUtc);
+                    const visEndUtc = Math.min(maxUtc, tEndUtc);
+
+                    const startOffsetDays = (visStartUtc - minUtc) / 86400000;
+                    const visibleSpanDays = Math.max(
+                      1,
+                      (visEndUtc - visStartUtc) / 86400000 + 1
                     );
 
-                    const rawLeftPct = ((tStart.getTime() - minMs) / totalSpanMs) * 100;
-                    const rawWidthPct =
-                      ((Math.max(86400000, tEnd.getTime() - tStart.getTime() + 86400000)) /
-                        totalSpanMs) *
-                      100;
-
-                    const leftPct = Math.max(0, Math.min(96, rawLeftPct));
-                    const widthPct = Math.max(3, Math.min(100 - leftPct, rawWidthPct));
+                    const leftPct = Math.max(
+                      0,
+                      Math.min(99, (startOffsetDays / ganttTimeline.totalDays) * 100)
+                    );
+                    const widthPct = Math.max(
+                      0.8,
+                      Math.min(
+                        100 - leftPct,
+                        (visibleSpanDays / ganttTimeline.totalDays) * 100
+                      )
+                    );
 
                     return (
                       <div
                         key={task.id}
                         onClick={() => openTaskScheduleModal(task)}
-                        className="grid grid-cols-12 items-center hover:bg-gray-50/80 dark:hover:bg-gray-800/40 cursor-pointer transition"
+                        className="group flex items-stretch hover:bg-gray-50/80 dark:hover:bg-gray-800/40 cursor-pointer transition"
                       >
-                        {/* Left Info Column */}
-                        <div className="col-span-4 py-3 px-4 border-r border-gray-200 dark:border-gray-800 space-y-1">
+                        {/* Left Sticky Info Column */}
+                        <div className="sticky left-0 z-10 w-[340px] shrink-0 py-3 px-4 border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 group-hover:bg-gray-50 dark:group-hover:bg-gray-800/90 space-y-1 transition-colors">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-mono text-[10px] text-gray-400">
                               #{task.id}
@@ -754,33 +1343,59 @@ export default function WorkloadPlannerPage() {
                             {task.title}
                           </p>
                           <div className="flex items-center justify-between text-[11px] text-gray-500">
-                            <span>{task.assignedToName}</span>
-                            <span className="font-mono font-semibold">
-                              {task.progress}%
+                            <span className="truncate max-w-[180px]">
+                              {task.assignedToName}
+                            </span>
+                            <span className="font-mono text-[10px] text-gray-400">
+                              {tStart.toLocaleDateString("id-ID", {
+                                day: "2-digit",
+                                month: "short",
+                              })}{" "}
+                              –{" "}
+                              {tEnd.toLocaleDateString("id-ID", {
+                                day: "2-digit",
+                                month: "short",
+                              })}{" "}
+                              •{" "}
+                              <strong className="text-gray-700 dark:text-gray-200">
+                                {task.progress}%
+                              </strong>
                             </span>
                           </div>
                         </div>
 
                         {/* Right Bar Area */}
-                        <div className="col-span-8 relative h-14 flex items-center">
+                        <div
+                          className="flex-1 relative min-h-[58px] flex items-center"
+                          style={{ minWidth: `${ganttTimeline.minTrackWidthPx}px` }}
+                        >
                           {/* Vertical Grid Lines */}
                           <div className="absolute inset-0 flex pointer-events-none">
-                            {ganttTimeline.days.map((d, idx) => {
-                              const isToday =
-                                d.toDateString() === new Date().toDateString();
-                              return (
-                                <div
-                                  key={idx}
-                                  style={{ width: `${100 / ganttTimeline.totalDays}%` }}
-                                  className={`h-full border-r border-gray-100/80 dark:border-gray-800/50 ${
-                                    isToday
-                                      ? "bg-violet-500/10 border-r-violet-500"
-                                      : ""
-                                  }`}
-                                />
-                              );
-                            })}
+                            {ganttTimeline.units.map((u) => (
+                              <div
+                                key={u.key}
+                                style={{
+                                  width: `${(u.dayCount / ganttTimeline.totalDays) * 100}%`,
+                                }}
+                                className={`h-full border-r border-gray-100/80 dark:border-gray-800/50 ${
+                                  u.containsToday
+                                    ? "bg-violet-500/5"
+                                    : u.isWeekend
+                                    ? "bg-gray-50/60 dark:bg-gray-900/30"
+                                    : ""
+                                }`}
+                              />
+                            ))}
                           </div>
+
+                          {/* Precise Today Marker Line */}
+                          {ganttTimeline.todayOffsetPct !== null && (
+                            <div
+                              style={{ left: `${ganttTimeline.todayOffsetPct}%` }}
+                              className="absolute inset-y-0 w-0.5 bg-violet-500/60 pointer-events-none z-[5]"
+                              title="Hari Ini"
+                            />
+                          )}
 
                           {/* Task Bar */}
                           <div
@@ -794,21 +1409,29 @@ export default function WorkloadPlannerPage() {
                                   ? "#F43F5E"
                                   : task.projectColor || "#6366F1",
                             }}
-                            className="relative z-10 h-7 rounded-lg shadow-xs overflow-hidden flex items-center px-2 text-[10px] font-bold text-white"
-                            title={`${task.title} (${new Date(
-                              task.startDate
-                            ).toLocaleDateString("id-ID")} - ${new Date(
-                              task.dueDate
-                            ).toLocaleDateString("id-ID")})`}
+                            className={`relative z-10 h-7 shadow-xs overflow-hidden flex items-center px-2 text-[10px] font-bold text-white ${
+                              clippedLeft && clippedRight
+                                ? "rounded-none"
+                                : clippedLeft
+                                ? "rounded-r-lg"
+                                : clippedRight
+                                ? "rounded-l-lg"
+                                : "rounded-lg"
+                            }`}
+                            title={`${task.title} (${tStart.toLocaleDateString(
+                              "id-ID"
+                            )} - ${tEnd.toLocaleDateString("id-ID")})`}
                           >
                             <div
                               className="absolute inset-y-0 left-0 bg-black/20"
                               style={{ width: `${task.progress}%` }}
                             />
                             <span className="relative z-10 truncate">
+                              {clippedLeft ? "◀ " : ""}
                               {task.predecessorIds.length > 0 &&
                                 `←#${task.predecessorIds.join(",")} `}
                               {task.title} ({task.progress}%)
+                              {clippedRight ? " ▶" : ""}
                             </span>
                           </div>
                         </div>
