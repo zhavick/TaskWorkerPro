@@ -18,7 +18,9 @@ public record CompanyDto(
     long MaxUploadFileSizeBytes = 52428800,
     int? CreatedByCompanyId = null,
     string? CreatedByCompanyName = null,
-    string? RelationshipRole = null
+    string? RelationshipRole = null,
+    bool EnableWorkload = true,
+    bool EnableSignOff = true
 );
 
 public record CreateCompanyRequest(
@@ -40,7 +42,9 @@ public record CreateCompanyRequest(
     string? NewProjectName = null,
     string? NewProjectDescription = null,
     decimal? NewProjectBudget = null,
-    DateTimeOffset? NewProjectDeadline = null
+    DateTimeOffset? NewProjectDeadline = null,
+    bool EnableWorkload = true,
+    bool EnableSignOff = true
 );
 
 public record UpdateCompanyRequest(
@@ -53,7 +57,9 @@ public record UpdateCompanyRequest(
     bool EnableTicketing = true,
     bool EnableInvoicing = true,
     long? MaxStorageSizeBytes = null,
-    long? MaxUploadFileSizeBytes = null
+    long? MaxUploadFileSizeBytes = null,
+    bool EnableWorkload = true,
+    bool EnableSignOff = true
 );
 
 public record CompanyModuleMatrixDto(
@@ -64,20 +70,26 @@ public record CompanyModuleMatrixDto(
     bool EnableTicketing,
     bool EnableInvoicing,
     int TotalMembers = 0,
-    int TotalProjects = 0
+    int TotalProjects = 0,
+    bool EnableWorkload = true,
+    bool EnableSignOff = true
 );
 
 public record UpdateCompanyModulesRequest(
     bool EnableDms,
     bool EnableTicketing,
-    bool EnableInvoicing
+    bool EnableInvoicing,
+    bool EnableWorkload = true,
+    bool EnableSignOff = true
 );
 
 public record CompanyModuleItemRequest(
     int CompanyId,
     bool EnableDms,
     bool EnableTicketing,
-    bool EnableInvoicing
+    bool EnableInvoicing,
+    bool EnableWorkload = true,
+    bool EnableSignOff = true
 );
 
 public record BulkUpdateCompanyModuleMatrixRequest(

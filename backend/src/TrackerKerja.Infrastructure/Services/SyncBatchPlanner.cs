@@ -75,7 +75,8 @@ public static class SyncBatchPlanner
                d.Messages.Count + d.IssueTickets.Count + d.IssueTicketComments.Count +
                d.Invoices.Count + d.InvoiceItems.Count + d.InvoicePayments.Count +
                d.MasterInvoiceItems.Count + d.MasterItemCategories.Count +
-               d.TimesheetPeriods.Count + d.CompanyTimesheetConfigs.Count + d.Holidays.Count;
+               d.TimesheetPeriods.Count + d.CompanyTimesheetConfigs.Count + d.Holidays.Count +
+               d.TaskDependencies.Count + d.DeliverableSignOffs.Count + d.DeliverableSignOffHistories.Count;
     }
 
     public static IReadOnlyList<SyncDataBatchSlice> PartitionDataByDomainAndTime(
@@ -552,6 +553,17 @@ public static class SyncBatchPlanner
         {
             var sd = new SyncDatabaseData { InvoiceItems = orphanItems };
             slices.Add(new SyncDataBatchSlice("Rincian Item Invoice", "Global", orphanItems.Count, sd));
+        }
+
+        if (fullData.TaskDependencies.Count > 0 || fullData.DeliverableSignOffs.Count > 0 || fullData.DeliverableSignOffHistories.Count > 0)
+        {
+            var planningSignOffData = new SyncDatabaseData
+            {
+                TaskDependencies = fullData.TaskDependencies,
+                DeliverableSignOffs = fullData.DeliverableSignOffs,
+                DeliverableSignOffHistories = fullData.DeliverableSignOffHistories
+            };
+            slices.Add(new SyncDataBatchSlice("Gantt Dependencies & UAT/BAST Digital", "Global", CountTotalRecords(planningSignOffData), planningSignOffData));
         }
     }
 

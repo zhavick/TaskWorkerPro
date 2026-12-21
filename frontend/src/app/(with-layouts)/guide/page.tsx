@@ -39,6 +39,8 @@ import {
   Mail,
   Zap,
   Building,
+  GitBranch,
+  FileCheck2,
 } from "lucide-react";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useIsMobileDevice } from "@/hooks/use-is-mobile";
@@ -1210,6 +1212,142 @@ export default function UserGuidePage() {
           },
         ],
       },
+      {
+        id: "bab-19",
+        chapterNumber: 19,
+        title: "Gantt Chart, Ketergantungan Tugas & Kapasitas Beban Kerja Tim",
+        shortTitle: "Gantt & Workload",
+        icon: <GitBranch className="h-4 w-4 text-violet-500" />,
+        category: "Operasional Tugas",
+        targetRole: "all",
+        summary:
+          "Timeline Gantt, relasi ketergantungan tugas anti-melingkar, perencana kapasitas tim 40 jam/minggu, alokasi tugas 1-klik, serta ekspor/impor Excel.",
+        quickActionUrl: "/workload-planner",
+        quickActionLabel: "Buka Gantt & Beban Kerja",
+        subsections: [
+          {
+            id: "sub-19-1",
+            title: "19.1 Gantt Chart & Ketergantungan Tugas (Task Dependency)",
+            targetRole: "all",
+            content: (
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <p>
+                  Buka menu <strong>Gantt &amp; Beban Kerja</strong> (<code>/workload-planner</code>) untuk melihat bar jadwal seluruh tugas. Saring berdasarkan proyek, PIC, status, atau kata kunci.
+                </p>
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li><strong>Tambah Ketergantungan:</strong> pilih tugas pendahulu &amp; penerus, tipe (<code>FinishToStart</code>, <code>StartToStart</code>, <code>FinishToFinish</code>, <code>Blocker</code>), <em>lag</em> hari, dan catatan.</li>
+                  <li><strong>Proteksi:</strong> relasi ke diri sendiri, relasi ganda, dan relasi melingkar (langsung maupun bertingkat) otomatis ditolak.</li>
+                  <li><strong>Penanda:</strong> <em>Blocked</em> bila tugas pendahulu belum selesai; <em>Konflik Jadwal</em> bila jadwal penerus bertabrakan dengan pendahulunya.</li>
+                </ul>
+              </div>
+            ),
+          },
+          {
+            id: "sub-19-2",
+            title: "19.2 Perencana Kapasitas Beban Kerja Tim & Ekspor/Impor Excel",
+            targetRole: "all",
+            content: (
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li>Kapasitas standar <strong>40 jam/minggu</strong>; status <strong>Available</strong> (&lt; 70%), <strong>Optimal</strong> (70–100%), <strong>Overloaded</strong> (&gt; 100%).</li>
+                  <li>Saring anggota berdasarkan <strong>skill</strong>, pindah minggu dengan tombol navigasi, dan alokasikan <em>tugas belum ditugaskan</em> dalam satu klik.</li>
+                  <li>Tombol <strong>Ekspor Excel</strong>, <strong>Template</strong>, dan <strong>Impor Excel</strong> tersedia di header halaman (impor ketergantungan tugas).</li>
+                  <li>Modul diaktifkan Administrator pada <strong>Konfigurasi &rarr; Matriks Modul Perusahaan</strong>.</li>
+                </ul>
+              </div>
+            ),
+          },
+        ],
+      },
+      {
+        id: "bab-20",
+        chapterNumber: 20,
+        title: "UAT & BAST Digital (Sign-Off Deliverable Klien)",
+        shortTitle: "UAT & BAST Digital",
+        icon: <FileCheck2 className="h-4 w-4 text-emerald-500" />,
+        category: "Finansial & Enterprise",
+        targetRole: "all",
+        summary:
+          "Dokumen serah terima UAT/BAST dengan checklist, persetujuan perusahaan klien, alur revisi, segel digital SHA-256, dan sertifikat cetak.",
+        quickActionUrl: "/sign-offs",
+        quickActionLabel: "Buka UAT & BAST",
+        subsections: [
+          {
+            id: "sub-20-1",
+            title: "20.1 Membuat, Mengajukan & Memutuskan Dokumen Sign-Off",
+            targetRole: "all",
+            content: (
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <ol className="list-decimal pl-5 space-y-1.5">
+                  <li><strong>Buat Dokumen</strong> di <code>/sign-offs</code>: judul, tipe, proyek, perusahaan klien, milestone, PIC klien, dan checklist deliverable. Nomor <code>BAST-YYYYMM-XXXX</code> / <code>UAT-YYYYMM-XXXX</code> dibuat otomatis.</li>
+                  <li><strong>Ajukan</strong> ke klien (dari status Draft atau Revisi Diminta).</li>
+                  <li>Perwakilan perusahaan klien memilih <strong>Setujui</strong>, <strong>Minta Revisi</strong>, atau <strong>Tolak</strong>; revisi dan penolakan wajib disertai catatan.</li>
+                  <li>Setelah direvisi, ajukan ulang; hitungan revisi bertambah otomatis.</li>
+                </ol>
+              </div>
+            ),
+          },
+          {
+            id: "sub-20-2",
+            title: "20.2 Segel Digital SHA-256, Sertifikat BAST & Ekspor/Impor Excel",
+            targetRole: "all",
+            content: (
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li>Dokumen yang disetujui <strong>terkunci</strong> dan disegel hash <strong>SHA-256</strong>; buka <em>Sertifikat BAST</em> untuk pratinjau &amp; cetak.</li>
+                  <li>Riwayat persetujuan tampil sebagai timeline (dibuat, diajukan, revisi, disetujui/ditolak).</li>
+                  <li><strong>Ekspor Excel</strong>, <strong>Template</strong>, dan <strong>Impor Excel</strong> (impor membuat dokumen berstatus Draft).</li>
+                  <li>Seluruh aktivitas tercatat di <strong>Audit Trail</strong> pada modul <em>UAT &amp; BAST Digital</em>.</li>
+                </ul>
+              </div>
+            ),
+          },
+        ],
+      },
+      {
+        id: "bab-21",
+        chapterNumber: 21,
+        title: "Ringkasan Pembaruan v4.9 (Timesheet, Invoice, Dokumen & Profil)",
+        shortTitle: "Pembaruan v4.9",
+        icon: <Sparkles className="h-4 w-4 text-amber-500" />,
+        category: "Dasar & Navigasi",
+        targetRole: "all",
+        summary:
+          "Tanggal mulai tugas otomatis, generate 8 jam timesheet, akses invoice PM+, selisih pembayaran, aturan repositori dokumen, profil lengkap & profil publik.",
+        quickActionUrl: "/profile",
+        quickActionLabel: "Buka Profil",
+        subsections: [
+          {
+            id: "sub-21-1",
+            title: "21.1 Tugas, Timesheet Otomatis 8 Jam & Invoice",
+            targetRole: "all",
+            content: (
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li><strong>Tanggal mulai tugas</strong> otomatis terisi tanggal pembuatan bila tidak diisi.</li>
+                  <li><strong>Generate 8 jam:</strong> satu tugas dengan tanggal akhir hari itu = 8 jam penuh; dua tugas atau lebih dengan tanggal akhir sama dibagi hingga 8 jam; tugas beririsan dibagi bersama tugas hari itu hingga 8 jam.</li>
+                  <li><strong>Invoice, Item &amp; Pembayaran</strong> hanya untuk Project Manager ke atas.</li>
+                  <li><strong>Pembayaran kurang bayar</strong> tetap tersimpan; selisih tampil pada kartu <em>Selisih</em> di halaman Invoice.</li>
+                </ul>
+              </div>
+            ),
+          },
+          {
+            id: "sub-21-2",
+            title: "21.2 Repositori Dokumen, Pesan Lintas Perusahaan & Profil",
+            targetRole: "all",
+            content: (
+              <div className="space-y-2.5 text-xs text-gray-600 dark:text-gray-300">
+                <ul className="list-disc pl-5 space-y-1.5">
+                  <li><strong>Dokumen:</strong> ZIP diizinkan dalam batas ukuran perusahaan; MS Office tanpa pratinjau (tombol unduh); Markdown dipratinjau terformat; pengunggah dapat mengedit, PM hingga Admin dapat mengedit &amp; menghapus.</li>
+                  <li><strong>Pesan &amp; profil:</strong> user perusahaan pembuat dan client dapat berkirim pesan dan melihat profil; proyek dapat dibagikan ke client.</li>
+                  <li><strong>Profil:</strong> jenis kelamin, agama, hobi; timeline karir; maksimal 10 skill ber-progress bar; cover lebih besar; profil publik <code>/profile/[id]</code> berisi ringkasan tugas, <em>last login</em>, proyek, dan chart.</li>
+                </ul>
+              </div>
+            ),
+          },
+        ],
+      },
     ],
     []
   );
@@ -1282,13 +1420,13 @@ export default function UserGuidePage() {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/50">
               <BookOpen className="h-3.5 w-3.5" />
-              Pusat Panduan &amp; Dokumentasi Resmi Aplikasi (v4.8)
+              Pusat Panduan &amp; Dokumentasi Resmi Aplikasi (v4.9)
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-gray-900 dark:text-white">
               Buku Panduan Pengguna (User Guide)
             </h1>
             <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 max-w-2xl leading-relaxed">
-              Panduan interaktif lengkap 18 Bab mencakup operasional tugas, kolaborasi proyek client, invoice &amp; kas masuk, DMS/ticketing, sinkronisasi auto-batch &amp; CLI, serta pembersihan data parsial TrackerKerja Modern v4.8.
+              Panduan interaktif lengkap 21 Bab mencakup operasional tugas, Gantt &amp; Workload Planner, UAT &amp; BAST Digital, kolaborasi proyek client, invoice &amp; kas masuk, DMS/ticketing, sinkronisasi auto-batch &amp; CLI, serta pembersihan data parsial TrackerKerja Modern v4.9.
             </p>
           </div>
 

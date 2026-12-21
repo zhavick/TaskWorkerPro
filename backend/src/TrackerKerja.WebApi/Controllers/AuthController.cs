@@ -261,7 +261,12 @@ public class AuthController : ControllerBase
             Gender: user.Gender,
             Religion: user.Religion,
             Hobby: user.Hobby,
-            LastLoginAt: user.LastLoginAt
+            LastLoginAt: user.LastLoginAt,
+            EnableDms: user.Company?.EnableDms ?? true,
+            EnableTicketing: user.Company?.EnableTicketing ?? true,
+            EnableInvoicing: user.Company?.EnableInvoicing ?? true,
+            EnableWorkload: user.Company?.EnableWorkload ?? true,
+            EnableSignOff: user.Company?.EnableSignOff ?? true
         );
 
         return Ok(new AuthResponse(true, "Login berhasil.", accessToken, profile));
@@ -551,7 +556,12 @@ public class AuthController : ControllerBase
             Gender: user.Gender,
             Religion: user.Religion,
             Hobby: user.Hobby,
-            LastLoginAt: user.LastLoginAt
+            LastLoginAt: user.LastLoginAt,
+            EnableDms: user.Company?.EnableDms ?? true,
+            EnableTicketing: user.Company?.EnableTicketing ?? true,
+            EnableInvoicing: user.Company?.EnableInvoicing ?? true,
+            EnableWorkload: user.Company?.EnableWorkload ?? true,
+            EnableSignOff: user.Company?.EnableSignOff ?? true
         );
 
         return Ok(new { success = true, data = profile });

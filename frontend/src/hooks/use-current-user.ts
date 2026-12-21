@@ -25,6 +25,8 @@ export interface UserProfileInfo {
   enableDms?: boolean;
   enableTicketing?: boolean;
   enableInvoicing?: boolean;
+  enableWorkload?: boolean;
+  enableSignOff?: boolean;
   enableGamification?: boolean;
   consecutiveTaskDays?: number;
 }
@@ -98,6 +100,8 @@ export function useCurrentUser() {
     enableDms: user?.enableDms ?? true,
     enableTicketing: user?.enableTicketing ?? true,
     enableInvoicing: user?.enableInvoicing ?? true,
+    enableWorkload: user?.enableWorkload ?? true,
+    enableSignOff: user?.enableSignOff ?? true,
     enableGamification: isStaff ? Boolean(user?.enableGamification === true) : true,
     consecutiveTaskDays: user?.consecutiveTaskDays ?? 0,
     isLoading: isLoading && !user,

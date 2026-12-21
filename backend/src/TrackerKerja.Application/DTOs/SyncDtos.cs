@@ -23,6 +23,8 @@ public record SyncPingResponse
     public int TotalMasterInvoiceItems { get; init; }
     public int TotalDocuments { get; init; }
     public int TotalMessages { get; init; }
+    public int TotalTaskDependencies { get; init; }
+    public int TotalDeliverableSignOffs { get; init; }
     public long TotalUploadsSizeBytes { get; init; }
     public bool Ready { get; init; } = true;
     public long ResponseLatencyMs { get; init; }
@@ -67,6 +69,8 @@ public record CompanySyncDto
     public bool EnableDms { get; init; } = true;
     public bool EnableTicketing { get; init; } = true;
     public bool EnableInvoicing { get; init; } = true;
+    public bool EnableWorkload { get; init; } = true;
+    public bool EnableSignOff { get; init; } = true;
     public long MaxStorageSizeBytes { get; init; } = 1073741824;
     public long MaxUploadFileSizeBytes { get; init; } = 52428800;
     public DateTimeOffset CreatedAt { get; init; }
@@ -582,6 +586,59 @@ public record AnnouncementSyncDto
     public DateTimeOffset UpdatedAt { get; init; }
 }
 
+public record TaskDependencySyncDto
+{
+    public int Id { get; init; }
+    public int CompanyId { get; init; }
+    public int? ProjectId { get; init; }
+    public int PredecessorTaskId { get; init; }
+    public int SuccessorTaskId { get; init; }
+    public string DependencyType { get; init; } = "FinishToStart";
+    public int LagDays { get; init; }
+    public string? Notes { get; init; }
+    public string? CreatedByUserId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
+public record DeliverableSignOffSyncDto
+{
+    public int Id { get; init; }
+    public string DocumentNumber { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public string SignOffType { get; init; } = "UAT & BAST";
+    public string? MilestoneName { get; init; }
+    public string? Description { get; init; }
+    public string? DeliverableItemsJson { get; init; }
+    public string? AttachmentUrl { get; init; }
+    public SignOffStatus Status { get; init; } = SignOffStatus.Draft;
+    public int CompanyId { get; init; }
+    public int? ProjectId { get; init; }
+    public int? ClientCompanyId { get; init; }
+    public string ClientName { get; init; } = string.Empty;
+    public string? ClientRepresentativeName { get; init; }
+    public string? ClientRepresentativeTitle { get; init; }
+    public string? SubmittedByUserId { get; init; }
+    public DateTimeOffset? SubmittedAt { get; init; }
+    public string? ReviewedByUserId { get; init; }
+    public DateTimeOffset? ReviewedAt { get; init; }
+    public string? DecisionNotes { get; init; }
+    public string? DigitalSignatureHash { get; init; }
+    public int RevisionCount { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; }
+}
+
+public record DeliverableSignOffHistorySyncDto
+{
+    public int Id { get; init; }
+    public int SignOffId { get; init; }
+    public string? ActorUserId { get; init; }
+    public string ActorName { get; init; } = string.Empty;
+    public string Action { get; init; } = "Created";
+    public string? Notes { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
 public record SyncDatabaseData
 {
     public List<CompanySyncDto> Companies { get; init; } = new();
@@ -619,6 +676,9 @@ public record SyncDatabaseData
     public List<TimesheetPeriodSyncDto> TimesheetPeriods { get; init; } = new();
     public List<CompanyTimesheetConfigSyncDto> CompanyTimesheetConfigs { get; init; } = new();
     public List<HolidaySyncDto> Holidays { get; init; } = new();
+    public List<TaskDependencySyncDto> TaskDependencies { get; init; } = new();
+    public List<DeliverableSignOffSyncDto> DeliverableSignOffs { get; init; } = new();
+    public List<DeliverableSignOffHistorySyncDto> DeliverableSignOffHistories { get; init; } = new();
 }
 
 public record SyncPayload

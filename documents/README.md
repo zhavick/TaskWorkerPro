@@ -1,23 +1,45 @@
 # 🚀 Work Tracker Pro (TrackerKerja Modern)
 
-> **Enterprise Work Task Management, Multi-Timer Timesheet Tracking, Attendance Management, Master Client & Invoice Billing, Cross-Company Project Client Sharing, Company-Scoped Partial Data Purge (`RESET-PARTIAL-<ALIAS>`), Auto-Batched & Auto-Split Sync, Server-Side Remote CLI Import, & MaktabIT Multi-Tenancy Platform (v4.8 Company Partial Purge, Complete Task Excel Export, Batched Sync & Remote Host CLI Import Edition)**
+> **Enterprise Work Task Management, Gantt Chart & Workload Capacity Planner, Digital UAT & BAST Deliverable Sign-Off (SHA-256 Seal), Multi-Timer & Auto-8h Timesheet Tracking, Attendance Management, Master Client & Invoice Shortfall Billing (PM+ Guard), Cross-Company Client Sharing & Messaging, Company Module Matrix, Auto-Batched Sync, Remote CLI Import, & MaktabIT Multi-Tenancy Platform (v4.9 Gantt & Workload Planner, Digital UAT/BAST Sign-Off, Enhanced DMS/Invoice/Profile & Updated In-App User Manual Edition)**
 
 [![Next.js 16](https://img.shields.io/badge/Next.js-16%20TurboPack-black?logo=next.js&logoColor=white)](https://nextjs.org/)
 [![ASP.NET Core 8.0](https://img.shields.io/badge/ASP.NET%20Core-8.0%20Web%20API-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![Tests Passing](https://img.shields.io/badge/Tests-330%2B%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
+[![Tests Passing](https://img.shields.io/badge/Tests-380%2B%20Passed-brightgreen?logo=dotnet&logoColor=white)](backend/tests/TrackerKerja.Tests)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2016%20%7C%20SQLite-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![ClosedXML](https://img.shields.io/badge/ClosedXML-0.104.2-emerald?logo=microsoft-excel&logoColor=white)](https://github.com/ClosedXML/ClosedXML)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Container-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![REST API](https://img.shields.io/badge/REST%20API-125%2B%20Endpoints-85EA2D?logo=swagger&logoColor=black)](http://localhost:5010/swagger)
+[![REST API](https://img.shields.io/badge/REST%20API-140%2B%20Endpoints-85EA2D?logo=swagger&logoColor=black)](http://localhost:5010/swagger)
 [![JWT Bearer](https://img.shields.io/badge/Auth-JWT%20Bearer-orange?logo=jsonwebtokens&logoColor=white)](http://localhost:5010/swagger)
 [![Themes & Fonts](https://img.shields.io/badge/Themes%20%26%20Fonts-40%20Themes%20%7C%205%20Fonts-pink)](http://localhost:3005)
 [![GitHub](https://img.shields.io/badge/GitHub-zhavick%2FTaskWorkerPro-181717?logo=github&logoColor=white)](https://github.com/zhavick/TaskWorkerPro.git)
 
 ---
 
-## 🌟 Fitur Unggulan Sistem (v4.8 Modern)
+## 🌟 Fitur Unggulan Sistem (v4.9 Modern)
 
-### 🆕 Pembaruan v4.8 (17 Desember 2026)
+### 🆕 Pembaruan v4.9 (19 Desember 2026)
+- **Modul Gantt Chart, Task Dependency & Kapasitas Beban Kerja Tim (`/workload-planner`)**:
+  - **Visualisasi Timeline Gantt Interaktif**: Pemetaan jadwal seluruh tugas proyek secara kronologis lengkap dengan indikator kemajuan (`0–100%`), penanda *Blocked Task* (tugas tertahan karena pendahulu belum selesai), serta deteksi otomatis **Konflik Jadwal** (*Schedule Conflict*).
+  - **Manajemen Relasi Ketergantungan Tugas (`Task Dependencies`)**: Mendukung tipe ketergantungan `FinishToStart (FS)`, `StartToStart (SS)`, `FinishToFinish (FF)`, dan `Blocker` dengan pengaturan *Lag Days* serta proteksi algoritma BFS pencegah *Circular Dependency* (ketergantungan melingkar).
+  - **Perencana Kapasitas Beban Kerja Tim (*Workload Planner*)**: Kalkulasi beban kerja mingguan berbasis standar kapasitas **40 jam/minggu**, indikator utilisasi (`Available`, `Optimal`, `Overloaded`), penyaringan anggota berdasarkan keahlian teknis (`UserSkill`), serta alokasi 1-klik untuk *Unassigned Tasks*.
+- **Modul Sign-Off Deliverable / UAT & BAST Digital (`/sign-offs`)**:
+  - **Otomasi Dokumen Serah Terima Digital**: Penomoran otomatis `BAST-YYYYMM-XXXX` dan `UAT-YYYYMM-XXXX`, builder daftar periksa (*checklist*) skenario pengujian UAT, serta penautan langsung ke proyek dan perusahaan klien (`ClientCompanyId`).
+  - **Alur Persetujuan Klien & Segel Kriptografi SHA-256**: Perwakilan perusahaan klien (atau Project Manager berwenang) dapat memberikan keputusan **Approve**, **Request Revision** (otomatis menaikkan penghitung revisi saat diajukan ulang), atau **Reject**. Dokumen yang disetujui otomatis dikunci dari perubahan dan disegel dengan hash tanda tangan digital **SHA-256** (`DigitalSignatureHash`) beserta **Sertifikat BAST Digital** siap cetak.
+- **Empat Integrasi Platform Menyeluruh untuk Kedua Modul Baru**:
+  - **Audit Trail (`/audit-trail`)**: Pencatatan otomatis aktivitas modul `"Gantt & Beban Kerja Tim"` dan `"UAT & BAST Digital"`.
+  - **Import / Export Penuh**: Mendukung **Ekspor Excel, Unduh Template, & Impor Excel (`.xlsx`)** di masing-masing modul, sekaligus terintegrasi penuh dalam paket sinkronisasi sistem **Online Sync / ZIP / SQL Dump** (`task_dependencies`, `deliverable_sign_offs`, `deliverable_sign_off_histories`).
+  - **Menu Navigasi Sidebar**: Terpasang pada grup **OPERASIONAL KERJA** dan menyesuaikan hak akses modul perusahaan secara dinamis.
+  - **Matriks Modul Perusahaan (`/configuration`)**: Sakelar aktivasi per perusahaan maupun *bulk toggle* untuk **Gantt & Workload (`EnableWorkload`)** dan **UAT & BAST (`EnableSignOff`)**.
+- **Penyempurnaan Operasional Lintas Modul (Tugas, Timesheet, Invoice, DMS, Pesan & Profil Publik)**:
+  - **Otomatisasi Tanggal Mulai Tugas**: Saat membuat tugas baru tanpa mengisi tanggal mulai manual, sistem otomatis menetapkan `StartDate` sesuai waktu pembentukan tugas.
+  - **Generate Otomatis 8 Jam pada Timesheet (`/timesheets`)**: Pembagian cerdas 8 jam kerja harian — (1) 1 tugas penuh menjadi 8 jam; (2) $\ge 2$ tugas dengan *due date* sama dibagi proporsional menjadi total 8 jam; (3) tugas dengan irisan rentang *due date* berbeda dibagi proporsional bersama tugas beririsan menjadi 8 jam pada hari kerja tersebut.
+  - **Otorisasi PM+ & Kartu Selisih Pembayaran Invoice (`/invoices`)**: Halaman Invoice, Master Item, dan Pembayaran dibatasi khusus untuk role **Project Manager ke atas** (PM & Admin). Pencatatan pembayaran dengan nominal kurang bayar tetap diproses dan otomatis menampilkan nilai kekurangan pada kartu KPI **Selisih** (di antara *Menunggu Pembayaran* dan *Overdue*) hingga dilunasi.
+  - **Aturan Baru Repositori Dokumen / DMS (`/documents`)**: Mengizinkan berkas arsip `.zip` sesuai batas `MaxUploadFileSizeBytes` perusahaan; dokumen MS Office menampilkan tombol izin unduh langsung tanpa pratinjau berat; berkas **Markdown (`.md`)** dirender secara visual terformat Markdown pada modal pratinjau; pengunggah asli dapat mengedit dokumennya, sedangkan role **PM hingga Admin** berhak mengedit dan menghapus.
+  - **Profil Pribadi Lengkap, Karir/Skill & Halaman Profil Publik (`/profile`, `/profile/career`, `/profile/[id]`)**: Penambahan atribut **Jenis Kelamin**, **Agama**, dan **Hobi**, banner cover profil ekstra besar, timeline riwayat karir kerja, daftar maksimal **10 Skill** ber-*progress bar*, komunikasi pesan lintas perusahaan pembuat-client (`/messages`), serta halaman **Profil Publik** (`/profile/[id]`) yang menampilkan ringkasan tugas, proyek aktif, *last login*, dan grafik kinerja anggota.
+- **Pembaruan Dokumen Proyek & Buku Panduan Pengguna In-App (`/guide` & Modal `?`)**:
+  - Seluruh dokumen spesifikasi (`README.md`, `FSD.md`, `TSD.md`, `USER_GUIDE.md`, `POSTMAN_GUIDE.md`, serta salinan di `documents/`) dan panduan interaktif di dalam aplikasi (**20 Bab** pada `/guide` & modal bantuan) diperbarui penuh ke standar **v4.9**.
+
+### 🔄 Pembaruan v4.8 (17 Desember 2026)
 - **Pembersihan Data (Purge) Parsial per Perusahaan Ber-Task (`RESET-PARTIAL-<COMPANY ALIAS>`) & Reset Total (`RESET-TOTAL`)**:
   - Pada `/configuration` → tab **Pemeliharaan Data**, Administrator kini dapat memilih antara **Reset Total (`RESET-TOTAL`)**, **Reset Parsial per Perusahaan (`RESET-PARTIAL-<COMPANY ALIAS>`)**, atau **Pembersihan Modular Global (`KONFIRMASI`)**.
   - Dropdown **Reset Parsial per Perusahaan** secara otomatis **hanya menampilkan perusahaan yang memiliki data tugas (task)** aktif (`GET /api/settings/maintenance/stats` → `companiesWithTasks`).
@@ -349,9 +371,9 @@ Seluruh akun pengguna demo berikut menggunakan kata sandi bawaan yang seragam: *
 ## 📚 Referensi Dokumentasi Lengkap
 
 ### Format Markdown (.md)
-- 📐 **[`FSD.md`](FSD.md)** (atau [`documents/FSD_WORK_TRACKER_PRO.md`](documents/FSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Fungsional (FSD)**, arsitektur modul, diagram Mermaid, tata letak studio bentang penuh, dan alur bisnis v4.5.
-- 📘 **[`TSD.md`](TSD.md)** (atau [`documents/TSD_WORK_TRACKER_PRO.md`](documents/TSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Teknis (TSD)**, controller & API retrieval procedures, arsitektur basis data relasional, katalog tabel, ERD lengkap, dan sample data v4.5.
-- 📖 **[`USER_GUIDE.md`](USER_GUIDE.md)** (atau [`documents/USER_GUIDE.md`](documents/USER_GUIDE.md)): **Buku Panduan Pengguna (User Guide)** terpadu untuk Member, Leader, dan Administrator.
+- 📐 **[`FSD.md`](FSD.md)** (atau [`documents/FSD_WORK_TRACKER_PRO.md`](documents/FSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Fungsional (FSD)**, arsitektur modul, diagram Mermaid, tata letak studio bentang penuh, dan alur bisnis v4.9.
+- 📘 **[`TSD.md`](TSD.md)** (atau [`documents/TSD_WORK_TRACKER_PRO.md`](documents/TSD_WORK_TRACKER_PRO.md)): **Dokumen Spesifikasi Teknis (TSD)**, controller & API retrieval procedures, arsitektur basis data relasional, katalog tabel, ERD lengkap, dan sample data v4.9.
+- 📖 **[`USER_GUIDE.md`](USER_GUIDE.md)** (atau [`documents/USER_GUIDE.md`](documents/USER_GUIDE.md)): **Buku Panduan Pengguna (User Guide)** terpadu edisi v4.9 untuk Member, Client, Project Manager, dan Administrator.
 - 🐳 **[`DOCKER_GUIDE.md`](DOCKER_GUIDE.md)**: Panduan lengkap Docker multi-container, persistent volumes, backup data, dan otomatisasi deployment v4.6.
 - 🧪 **[`QA/README.md`](QA/README.md)**: Panduan pengujian mutu (QA), konvensi penamaan test case, prosedur rilis, dan standar pengujian end-to-end.
 - 📊 **[`QA/Tracking_Test_Case_E2E_TrackerKerja.xlsx`](QA/Tracking_Test_Case_E2E_TrackerKerja.xlsx)**: Workbook spreadsheet pelacakan eksekutif 72 E2E Test Case dengan formula dinamis dan status tracking.

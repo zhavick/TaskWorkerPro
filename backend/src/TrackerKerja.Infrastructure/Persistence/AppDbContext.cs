@@ -63,6 +63,9 @@ public class AppDbContext : DbContext
     public DbSet<MasterInvoiceItem> MasterInvoiceItems => Set<MasterInvoiceItem>();
     public DbSet<MasterItemCategory> MasterItemCategories => Set<MasterItemCategory>();
     public DbSet<UserMessage> Messages => Set<UserMessage>();
+    public DbSet<TaskDependency> TaskDependencies => Set<TaskDependency>();
+    public DbSet<DeliverableSignOff> DeliverableSignOffs => Set<DeliverableSignOff>();
+    public DbSet<DeliverableSignOffHistory> DeliverableSignOffHistories => Set<DeliverableSignOffHistory>();
 
     public int? CurrentCompanyId => _tenantService?.CompanyId;
     public bool IsCurrentUserAdmin => _tenantService?.IsAdmin ?? false;
@@ -476,6 +479,81 @@ public class AppDbContext : DbContext
             .HasOne(m => m.ReceiverCompany)
             .WithMany()
             .HasForeignKey(m => m.ReceiverCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<TaskDependency>().ToTable("task_dependencies");
+        modelBuilder.Entity<TaskDependency>()
+            .HasIndex(td => new { td.PredecessorTaskId, td.SuccessorTaskId })
+            .IsUnique();
+        modelBuilder.Entity<TaskDependency>()
+            .HasOne(td => td.Company)
+            .WithMany()
+            .HasForeignKey(td => td.CompanyId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<TaskDependency>()
+            .HasOne(td => td.Project)
+            .WithMany()
+            .HasForeignKey(td => td.ProjectId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<TaskDependency>()
+            .HasOne(td => td.PredecessorTask)
+            .WithMany()
+            .HasForeignKey(td => td.PredecessorTaskId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<TaskDependency>()
+            .HasOne(td => td.SuccessorTask)
+            .WithMany()
+            .HasForeignKey(td => td.SuccessorTaskId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<TaskDependency>()
+            .HasOne(td => td.CreatedByUser)
+            .WithMany()
+            .HasForeignKey(td => td.CreatedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<TaskDependency>().HasQueryFilter(td =>
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || td.CompanyId == CurrentCompanyId ||
+            (td.Project != null && ((td.Project.IsSharedWithClient && td.Project.ClientCompanyId == CurrentCompanyId) || td.Project.SharedCompanies.Any(sc => sc.CompanyId == CurrentCompanyId))));
+
+        modelBuilder.Entity<DeliverableSignOff>().ToTable("deliverable_sign_offs");
+        modelBuilder.Entity<DeliverableSignOff>()
+            .HasOne(s => s.Company)
+            .WithMany()
+            .HasForeignKey(s => s.CompanyId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<DeliverableSignOff>()
+            .HasOne(s => s.Project)
+            .WithMany()
+            .HasForeignKey(s => s.ProjectId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<DeliverableSignOff>()
+            .HasOne(s => s.ClientCompany)
+            .WithMany()
+            .HasForeignKey(s => s.ClientCompanyId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<DeliverableSignOff>()
+            .HasOne(s => s.SubmittedByUser)
+            .WithMany()
+            .HasForeignKey(s => s.SubmittedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<DeliverableSignOff>()
+            .HasOne(s => s.ReviewedByUser)
+            .WithMany()
+            .HasForeignKey(s => s.ReviewedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<DeliverableSignOff>()
+            .HasMany(s => s.Histories)
+            .WithOne(h => h.SignOff)
+            .HasForeignKey(h => h.SignOffId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<DeliverableSignOff>().HasQueryFilter(s =>
+            IsCurrentUserSuperAdmin || CurrentCompanyId == null || s.CompanyId == CurrentCompanyId || s.ClientCompanyId == CurrentCompanyId ||
+            (s.Project != null && ((s.Project.IsSharedWithClient && s.Project.ClientCompanyId == CurrentCompanyId) || s.Project.SharedCompanies.Any(sc => sc.CompanyId == CurrentCompanyId))));
+
+        modelBuilder.Entity<DeliverableSignOffHistory>().ToTable("deliverable_sign_off_histories");
+        modelBuilder.Entity<DeliverableSignOffHistory>()
+            .HasOne(h => h.ActorUser)
+            .WithMany()
+            .HasForeignKey(h => h.ActorUserId)
             .OnDelete(DeleteBehavior.SetNull);
     }
 

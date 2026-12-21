@@ -14,6 +14,8 @@ public class Company
     public bool EnableDms { get; set; } = true;
     public bool EnableTicketing { get; set; } = true;
     public bool EnableInvoicing { get; set; } = true;
+    public bool EnableWorkload { get; set; } = true;
+    public bool EnableSignOff { get; set; } = true;
 
     // Storage Quota & File Limits
     public long MaxStorageSizeBytes { get; set; } = 1073741824; // Default 1 GB

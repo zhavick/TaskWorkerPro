@@ -49,6 +49,8 @@ public record SyncCompareResult
             new("master_invoice_items", "Master Item Invoice", local.TotalMasterInvoiceItems, host.TotalMasterInvoiceItems),
             new("documents", "Dokumen", local.TotalDocuments, host.TotalDocuments),
             new("messages", "Pesan", local.TotalMessages, host.TotalMessages),
+            new("task_dependencies", "Ketergantungan Tugas (Gantt)", local.TotalTaskDependencies, host.TotalTaskDependencies),
+            new("deliverable_sign_offs", "UAT & BAST Digital", local.TotalDeliverableSignOffs, host.TotalDeliverableSignOffs),
         };
 
         return new SyncCompareResult

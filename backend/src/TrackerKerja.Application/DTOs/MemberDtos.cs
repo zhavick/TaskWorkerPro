@@ -66,7 +66,9 @@ public record UserProfileDto(
     string? Hobby = null,
     List<UserCareerDto>? Careers = null,
     List<UserSkillDto>? Skills = null,
-    DateTimeOffset? LastLoginAt = null
+    DateTimeOffset? LastLoginAt = null,
+    bool EnableWorkload = true,
+    bool EnableSignOff = true
 );
 
 public record MemberListItemDto(
