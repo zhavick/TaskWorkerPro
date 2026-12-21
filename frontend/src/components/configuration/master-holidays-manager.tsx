@@ -72,6 +72,7 @@ export function MasterHolidaysManager() {
   const [selectedYear, setSelectedYear] = useState<number>(2026);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const availableYears = Array.from(new Set([2025, 2026, 2027, selectedYear])).sort((a, b) => a - b);
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -134,21 +135,89 @@ export function MasterHolidaysManager() {
         return res.data;
       }
     },
-    onSuccess: () => {
+    onSuccess: async (res: any) => {
+      const savedItem: HolidayItem | undefined = res?.data;
+      const savedDateStr = savedItem?.date || formDate;
+      const savedYear = Number(savedDateStr?.slice(0, 4));
+      const targetYear =
+        Number.isFinite(savedYear) && savedYear >= 2000 && savedYear <= 2100
+          ? savedYear
+          : selectedYear;
+
+      const targetCompanyId =
+        !formIsNational &&
+        selectedCompanyId !== "all" &&
+        String(formCompanyId ?? "") !== selectedCompanyId
+          ? "all"
+          : selectedCompanyId;
+
+      if (targetYear !== selectedYear) {
+        setSelectedYear(targetYear);
+      }
+      if (targetCompanyId !== selectedCompanyId) {
+        setSelectedCompanyId(targetCompanyId);
+      }
+      if (
+        searchQuery &&
+        !formName.toLowerCase().includes(searchQuery.toLowerCase())
+      ) {
+        setSearchQuery("");
+      }
+
+      if (savedItem && savedItem.id) {
+        queryClient.setQueryData<HolidayItem[]>(
+          ["masterHolidays", targetYear, targetCompanyId],
+          (old = []) => {
+            const exists = old.some((h) => h.id === savedItem.id);
+            const next = exists
+              ? old.map((h) => (h.id === savedItem.id ? savedItem : h))
+              : [...old, savedItem];
+            return next.sort((a, b) => a.date.localeCompare(b.date));
+          }
+        );
+      }
+
       toast.success(
         modalMode === "create"
           ? "Hari libur berhasil ditambahkan!"
           : "Hari libur berhasil diperbarui!"
       );
-      queryClient.invalidateQueries({ queryKey: ["masterHolidays"] });
       setModalOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ["masterHolidays"] });
+      await queryClient.refetchQueries({ queryKey: ["masterHolidays"] });
     },
     onError: (err: any) => {
-      toast.error(
-        err.response?.data?.message || "Gagal menyimpan data hari libur."
-      );
+      const apiErrors = err?.response?.data?.errors;
+      const firstValidationError =
+        apiErrors && typeof apiErrors === "object"
+          ? Object.values(apiErrors).flat().filter(Boolean)[0]
+          : null;
+      const msg =
+        err?.response?.data?.message ||
+        (typeof firstValidationError === "string" ? firstValidationError : null) ||
+        err?.response?.data?.title ||
+        "Gagal menyimpan data hari libur.";
+      toast.error(msg);
     },
   });
+
+  const handleSaveSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (saveMutation.isPending) return;
+    if (!formDate) {
+      toast.error("Tanggal hari libur wajib diisi.");
+      return;
+    }
+    if (!formName.trim()) {
+      toast.error("Nama hari libur wajib diisi.");
+      return;
+    }
+    if (!formIsNational && !formCompanyId) {
+      toast.error("Silakan pilih perusahaan untuk hari libur khusus perusahaan.");
+      return;
+    }
+    saveMutation.mutate();
+  };
 
   // Delete Mutation
   const deleteMutation = useMutation({
@@ -361,9 +430,11 @@ export function MasterHolidaysManager() {
               onChange={(e) => setSelectedYear(Number(e.target.value))}
               className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs text-gray-800 shadow-2xs focus:border-indigo-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
             >
-              <option value={2025}>Tahun 2025</option>
-              <option value={2026}>Tahun 2026</option>
-              <option value={2027}>Tahun 2027</option>
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  Tahun {yr}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -510,7 +581,7 @@ export function MasterHolidaysManager() {
       </div>
 
       {/* Add / Edit Holiday Modal */}
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+      <Dialog isOpen={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="max-w-md p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-gray-900 dark:text-white">
@@ -521,10 +592,7 @@ export function MasterHolidaysManager() {
           </DialogHeader>
 
           <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveMutation.mutate();
-            }}
+            onSubmit={handleSaveSubmit}
             className="mt-4 space-y-4"
           >
             <div>
@@ -628,9 +696,10 @@ export function MasterHolidaysManager() {
                 Batal
               </Button>
               <Button
-                type="submit"
+                type="button"
                 size="sm"
                 disabled={saveMutation.isPending}
+                onClick={() => handleSaveSubmit()}
                 className="bg-indigo-600 text-white hover:bg-indigo-700"
               >
                 {saveMutation.isPending ? "Menyimpan..." : "Simpan"}
@@ -641,7 +710,7 @@ export function MasterHolidaysManager() {
       </Dialog>
 
       {/* Delete Confirmation Modal */}
-      <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+      <Dialog isOpen={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
         <DialogContent className="max-w-sm p-6">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-gray-900 dark:text-white">

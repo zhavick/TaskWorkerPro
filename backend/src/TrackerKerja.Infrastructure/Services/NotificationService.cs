@@ -19,6 +19,23 @@ public class NotificationService : INotificationService
         _hubContext = hubContext;
     }
 
+    private async Task SyncSequenceAsync()
+    {
+        if (!_context.Database.IsRelational()) return;
+        var providerName = _context.Database.ProviderName ?? string.Empty;
+        if (!providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase)) return;
+
+        try
+        {
+            await _context.Database.ExecuteSqlRawAsync(
+                "SELECT setval(pg_get_serial_sequence('user_notifications', 'id'), COALESCE((SELECT MAX(id) FROM user_notifications), 1), (SELECT COUNT(*) > 0 FROM user_notifications));");
+        }
+        catch
+        {
+            // Ignore
+        }
+    }
+
     public async Task<NotificationDto> SendNotificationAsync(
         string userId,
         int companyId,
@@ -28,6 +45,16 @@ public class NotificationService : INotificationService
         string? actionUrl = null,
         string? createdByUserId = null)
     {
+        // Hormati preferensi notifikasi pengguna (enable / disable)
+        var prefKey = NotificationPreferenceHelper.KeyForCategory(category);
+        if (prefKey != null && !await NotificationPreferenceHelper.IsEnabledAsync(_context, userId, prefKey))
+        {
+            return new NotificationDto(
+                0, userId, companyId, title.Trim(), message.Trim(),
+                string.IsNullOrWhiteSpace(category) ? "Task" : category.Trim(),
+                actionUrl, true, null, DateTimeOffset.UtcNow, null);
+        }
+
         var notification = new UserNotification
         {
             UserId = userId,
@@ -42,7 +69,15 @@ public class NotificationService : INotificationService
         };
 
         _context.UserNotifications.Add(notification);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            await SyncSequenceAsync();
+            await _context.SaveChangesAsync();
+        }
 
         string? creatorName = null;
         if (!string.IsNullOrEmpty(createdByUserId))
@@ -80,8 +115,9 @@ public class NotificationService : INotificationService
         string? createdByUserId = null)
     {
         var activeUsers = await _context.Users
+            .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(u => u.CompanyId == companyId && u.IsApproved)
+            .Where(u => u.CompanyId == companyId && u.IsApproved && u.IsActive)
             .ToListAsync();
 
         if (activeUsers.Count == 0) return 0;
@@ -98,6 +134,19 @@ public class NotificationService : INotificationService
         var cleanTitle = title.Trim();
         var cleanMessage = message.Trim();
 
+        var broadcastKey = NotificationPreferenceHelper.KeyForCategory(cleanCategory);
+        if (broadcastKey != null)
+        {
+            await NotificationPreferenceHelper.EnsureSchemaAsync(_context);
+            var disabledIds = (await _context.UserNotificationPreferences.AsNoTracking()
+                .Where(p => p.Key == broadcastKey && !p.IsEnabled)
+                .Select(p => p.UserId)
+                .ToListAsync()).ToHashSet();
+            if (disabledIds.Count > 0)
+                activeUsers = activeUsers.Where(u => !disabledIds.Contains(u.Id)).ToList();
+            if (activeUsers.Count == 0) return 0;
+        }
+
         var notifications = activeUsers.Select(u => new UserNotification
         {
             UserId = u.Id,
@@ -112,7 +161,15 @@ public class NotificationService : INotificationService
         }).ToList();
 
         _context.UserNotifications.AddRange(notifications);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            await SyncSequenceAsync();
+            await _context.SaveChangesAsync();
+        }
 
         // Broadcast to company group
         var sampleDto = new NotificationDto(
@@ -129,7 +186,14 @@ public class NotificationService : INotificationService
             creatorName
         );
 
-        await _hubContext.Clients.Group($"company_{companyId}").SendAsync("ReceiveNotification", sampleDto);
+        if (broadcastKey != null)
+        {
+            await _hubContext.Clients.Users(activeUsers.Select(u => u.Id).ToList()).SendAsync("ReceiveNotification", sampleDto);
+        }
+        else
+        {
+            await _hubContext.Clients.Group($"company_{companyId}").SendAsync("ReceiveNotification", sampleDto);
+        }
 
         return notifications.Count;
     }

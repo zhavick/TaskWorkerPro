@@ -89,7 +89,9 @@ public class CompaniesController : ControllerBase
                 c.CreatedByCompany?.Name,
                 userCompanyId.HasValue
                     ? (c.Id == userCompanyId.Value ? "Own" : CompanyRelationshipHelper.GetRelationshipLabel(userCompanyId, c.Id, rel))
-                    : "Own"
+                    : "Own",
+                c.EnableWorkload,
+                c.EnableSignOff
             ))
             .ToList();
 
@@ -143,7 +145,9 @@ public class CompaniesController : ControllerBase
             company.CreatedByCompany?.Name,
             userCompanyId.HasValue
                 ? (company.Id == userCompanyId.Value ? "Own" : CompanyRelationshipHelper.GetRelationshipLabel(userCompanyId, company.Id, rel))
-                : "Own"
+                : "Own",
+            company.EnableWorkload,
+            company.EnableSignOff
         );
 
         return Ok(new { success = true, data = dto });
@@ -188,6 +192,8 @@ public class CompaniesController : ControllerBase
             EnableDms = request.EnableDms,
             EnableTicketing = request.EnableTicketing,
             EnableInvoicing = request.EnableInvoicing,
+            EnableWorkload = request.EnableWorkload,
+            EnableSignOff = request.EnableSignOff,
             MaxStorageSizeBytes = request.MaxStorageSizeBytes ?? 1073741824,
             MaxUploadFileSizeBytes = request.MaxUploadFileSizeBytes ?? 52428800,
             CreatedByCompanyId = creatorCompanyId,
@@ -411,7 +417,9 @@ public class CompaniesController : ControllerBase
             company.MaxUploadFileSizeBytes,
             company.CreatedByCompanyId,
             creatorCompanyId.HasValue ? (await _context.Companies.AsNoTracking().Where(x => x.Id == creatorCompanyId.Value).Select(x => x.Name).FirstOrDefaultAsync()) : null,
-            creatorCompanyId.HasValue && company.Id != creatorCompanyId.Value ? "Perusahaan Client" : "Own"
+            creatorCompanyId.HasValue && company.Id != creatorCompanyId.Value ? "Perusahaan Client" : "Own",
+            company.EnableWorkload,
+            company.EnableSignOff
         );
 
         return CreatedAtAction(nameof(GetCompanyById), new { id = company.Id }, new
@@ -432,6 +440,8 @@ public class CompaniesController : ControllerBase
                 dto.EnableDms,
                 dto.EnableTicketing,
                 dto.EnableInvoicing,
+                dto.EnableWorkload,
+                dto.EnableSignOff,
                 dto.MaxStorageSizeBytes,
                 dto.MaxUploadFileSizeBytes,
                 associatedProjectId = targetProject?.Id,
@@ -506,7 +516,9 @@ public class CompaniesController : ControllerBase
                 : null,
             company.CreatedByCompanyId.HasValue && _tenantService.CompanyId == company.CreatedByCompanyId.Value
                 ? "Perusahaan Client"
-                : (company.CreatedByCompanyId.HasValue && _tenantService.CompanyId == company.Id ? "Perusahaan Pembuat" : "Own")
+                : (company.CreatedByCompanyId.HasValue && _tenantService.CompanyId == company.Id ? "Perusahaan Pembuat" : "Own"),
+            company.EnableWorkload,
+            company.EnableSignOff
         );
 
         return Ok(new { success = true, data = dto, message = "Data perusahaan berhasil diperbarui." });
@@ -573,7 +585,9 @@ public class CompaniesController : ControllerBase
                 c.EnableTicketing,
                 c.EnableInvoicing,
                 c.Users.Count(u => u.IsApproved),
-                c.Projects.Count()
+                c.Projects.Count(),
+                c.EnableWorkload,
+                c.EnableSignOff
             ))
             .ToListAsync();
 
@@ -602,6 +616,8 @@ public class CompaniesController : ControllerBase
         company.EnableDms = request.EnableDms;
         company.EnableTicketing = request.EnableTicketing;
         company.EnableInvoicing = request.EnableInvoicing;
+        company.EnableWorkload = request.EnableWorkload;
+        company.EnableSignOff = request.EnableSignOff;
 
         await _context.SaveChangesAsync();
 
@@ -615,7 +631,11 @@ public class CompaniesController : ControllerBase
                 company.Code,
                 company.EnableDms,
                 company.EnableTicketing,
-                company.EnableInvoicing
+                company.EnableInvoicing,
+                0,
+                0,
+                company.EnableWorkload,
+                company.EnableSignOff
             )
         });
     }
@@ -644,6 +664,8 @@ public class CompaniesController : ControllerBase
                 company.EnableDms = item.EnableDms;
                 company.EnableTicketing = item.EnableTicketing;
                 company.EnableInvoicing = item.EnableInvoicing;
+                company.EnableWorkload = item.EnableWorkload;
+                company.EnableSignOff = item.EnableSignOff;
             }
         }
 

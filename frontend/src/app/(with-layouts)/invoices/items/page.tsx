@@ -260,8 +260,8 @@ export default function MasterInvoiceItemsPage() {
   });
 
   // Save handler
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!formName.trim()) {
       toast.error("Nama item jasa / produk wajib diisi");
       return;
@@ -835,9 +835,10 @@ export default function MasterInvoiceItemsPage() {
                 Batal
               </Button>
               <Button
-                type="submit"
+                type="button"
                 size="sm"
                 disabled={createMutation.isPending || updateMutation.isPending}
+                onClick={() => handleSave()}
                 className="bg-indigo-600 text-white hover:bg-indigo-700"
               >
                 {createMutation.isPending || updateMutation.isPending
@@ -852,7 +853,7 @@ export default function MasterInvoiceItemsPage() {
       </Dialog>
 
       {/* DIALOG: Konfirmasi Hapus */}
-      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+      <Dialog isOpen={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
         <DialogContent className="max-w-md bg-white p-6 dark:bg-gray-900 shadow-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-rose-600">

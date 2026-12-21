@@ -5,14 +5,14 @@
 
 ### INFORMASI DOKUMEN
 - **Nama Aplikasi**: Work Tracker Pro (TrackerKerja Modern)
-- **Versi Dokumen**: 4.5 (Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition)
+- **Versi Dokumen**: 4.9 (Gantt Chart & Workload Planner, Digital UAT/BAST Sign-Off, Company Module Matrix Extension, Enhanced Timesheet/Invoice/DMS/Profile & Updated In-App User Manual Edition)
 - **Status**: Disetujui & Terimplementasi Penuh (Production-Ready)
 - **Target Platform**: Web Application (Next.js 16 TurboPack Frontend / ASP.NET Core 8.0 Web API / Docker Multi-Container)
 - **Basis Data**: Entity Framework Core 8.0 dengan PostgreSQL 16 & SQLite Database Engine
-- **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS 21-kolom, Template Standar 9-kolom, & Timesheet Personal)
-- **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (120+ Endpoints)
+- **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS Resmi, Template Standar 26-Kolom Multi-Sheet `Task Tracker v2.xlsx`, & Timesheet Personal)
+- **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (125+ Endpoints)
 - **Repositori Source Code**: [https://github.com/zhavick/TaskWorkerPro.git](https://github.com/zhavick/TaskWorkerPro.git) (Branch `modern`)
-- **Tanggal Rilis & Pembaruan**: 26 November 2026
+- **Tanggal Rilis & Pembaruan**: 19 Desember 2026
 
 ---
 
@@ -56,6 +56,10 @@
    - [5.28 Modul Pembayaran Invoice & Kas Masuk (Invoice Payments & Incoming Cash Ledger)](#528-modul-pembayaran-invoice--kas-masuk-invoice-payments--incoming-cash-ledger)
 6. [Spesifikasi Non-Fungsional, Keamanan & Privasi Data](#6-spesifikasi-non-fungsional-keamanan--privasi-data)
 7. [Panduan Docker Containerization, Git Repository & Deployment](#7-panduan-docker-containerization-git-repository--deployment)
+8. [Lampiran A: Pembaruan Fungsional v4.6](#lampiran-a-pembaruan-fungsional-v46)
+9. [Lampiran B: Pembaruan Fungsional v4.7](#lampiran-b-pembaruan-fungsional-v47)
+10. [Lampiran C: Pembaruan Fungsional v4.8](#lampiran-c-pembaruan-fungsional-v48)
+11. [Lampiran D: Pembaruan Fungsional v4.9](#lampiran-d-pembaruan-fungsional-v49)
 
 ---
 
@@ -1175,3 +1179,157 @@ dotnet run --urls=http://localhost:5000
 - **Spreadsheet Pelacakan QA**: [Tracking_Test_Case_E2E_TrackerKerja.xlsx](QA/Tracking_Test_Case_E2E_TrackerKerja.xlsx)
 - **Postman Collection**: [TrackerKerja_Postman_Collection.json](TrackerKerja_Postman_Collection.json)
 - **Postman Environment**: [TrackerKerja_Postman_Environment.json](TrackerKerja_Postman_Environment.json)
+
+
+---
+
+## Lampiran A: Pembaruan Fungsional v4.6
+
+> Tanggal pembaruan: 10 Desember 2026. Lampiran ini merangkum perubahan fungsional sejak rilis v4.5.
+
+### A.1 Preferensi Notifikasi Pengguna (`/profile/notification`)
+- **Tujuan**: pengguna dapat mengaktifkan / menonaktifkan jenis notifikasi dan preferensi tersimpan permanen per akun.
+- **Aturan bisnis**: default seluruh preferensi **aktif**. Notifikasi yang dinonaktifkan **tidak dibuat dan tidak dikirim real-time**.
+
+| Toggle | Kategori Notifikasi | Efek Saat Dinonaktifkan |
+| :--- | :--- | :--- |
+| Penugasan & Perubahan Tugas | `Task`, `Project` | Notifikasi tugas/proyek tidak dikirim ke pengguna. |
+| Pengingat Batas Waktu (Due Date) | `Deadline` | Pengingat 24 jam sebelum tenggat tidak dikirim. |
+| Pengumuman Resmi Manajemen | `Announcement` | Popup pengumuman saat login tidak tampil dan notifikasi pengumuman tidak dikirim. |
+| Peringatan Keamanan & Sesi | `Security` | Notifikasi login baru / percobaan login gagal tidak dikirim. |
+
+- **Pengingat tenggat otomatis**: tugas yang belum selesai dengan `DueDate` dalam 24 jam ke depan diingatkan satu kali per 48 jam.
+- **Peringatan keamanan**: dikirim ke pemilik akun pada login berhasil dan pada setiap percobaan login gagal.
+- **Catatan**: saluran email belum tersedia; preferensi hanya mengatur notifikasi di dalam aplikasi (lonceng, toast real-time, popup).
+
+### A.2 Perbandingan Jumlah Data Sebelum Sinkronisasi
+- Sebelum **Push** (child → host) atau **Pull** (host → child), sistem membandingkan total data pada 12 entitas (perusahaan, pengguna, proyek, tugas, catatan, lampiran, sesi/timesheet, presensi, badge, invoice, dokumen, pesan).
+- Dialog menampilkan kolom *Lokal (Child)*, *Host Induk*, dan *Selisih*.
+- **Peringatan risiko tertimpa**: bila tujuan sinkronisasi memiliki data lebih banyak daripada sumber (host untuk Push, lokal untuk Pull), entitas terkait disebutkan dan tombol berubah menjadi *"Tetap Lanjutkan"*.
+- Bila opsi *Kosongkan data sebelum sinkronisasi* aktif pada Pull, ditampilkan peringatan bahwa seluruh data lokal akan dihapus.
+- Bila perbandingan gagal (host tidak terjangkau), sinkronisasi **dibatalkan** demi keamanan data.
+- **Batasan**: perbandingan hanya pada jumlah baris, bukan kesamaan isi data.
+
+### A.3 Durasi Pekerjaan Sesuai Jam Kerja & Jadwal Presensi
+- Pengaturan baru pada `/configuration`: **"Sesuaikan dengan waktu kerja"** (checkbox).
+  - **Dicentang**: durasi pekerjaan yang diinput pada Task ditempatkan di dalam jam kerja pengguna (mis. 08:00–17:00).
+  - **Tidak dicentang**: durasi dimulai dari waktu saat ini.
+- Pada `/attendance`: jadwal default **clock-in 08:00** dan **clock-out 17:00**; pengguna dapat mengubah jadwal dan mengaktifkan **randomisasi** jam presensi dalam rentang menit tertentu. Presensi otomatis dari tugas memakai jadwal ini.
+
+### A.4 Impor Excel dengan Rekonsiliasi Jumlah Data
+- **Preview**: kartu & filter *Duplikat File*, badge `Duplikat #Baris`, banner rekonsiliasi (baru vs diperbarui vs sudah ada vs duplikat dalam file vs error vs baris kosong vs sheet diabaikan).
+- **Hasil**: ringkasan *Baris Diproses, Tugas Baru Masuk, Diperbarui, Duplikat di File, Dilewati/Error, Proyek/User Baru* dan daftar **Rincian Selisih** (nomor baris Excel, sheet, judul, kategori, alasan).
+- **Perbaikan**: tugas berjudul sama pada **proyek berbeda** tidak lagi saling menimpa.
+
+### A.5 Perbaikan & Penyempurnaan Lain
+- **Cek Duplikasi Tugas** (`/tasks`): tombol yang menampilkan popup daftar nama tugas yang terduplikasi.
+- **Kanban**: warna kartu tugas mengikuti palet tema aktif (terbaca baik pada mode terang & gelap).
+- **Dashboard (Project Manager)**: chart *Pencapaian Pengerjaan Tim (Timesheet)* menampilkan seluruh anggota tim, bukan hanya PM.
+- **Profil**: riwayat karir & skill (`/profile/career`); *Posisi/Status Kerja* kini opsional dan penyimpanan diperbaiki; foto profil tidak bertabrakan dengan cover panoramik; galeri cover bertema awan, gunung, perkebunan, pantai, kota modern, dan gurun.
+- **Impor paket ZIP** berjalan di latar belakang dengan toast progres persisten di bawah layar (pengguna dapat tetap bekerja; jangan reload paksa halaman).
+- **Ekspor ZIP / SQL** memuat seluruh tabel data (termasuk `invoice_payments` dan `master_item_categories`) **kecuali audit trail**.
+- **Reward Store**: Administrator dapat menghapus katalog hadiah.
+- **Ekspor Excel** pada halaman Tugas, Timesheet, dan Laporan diperbaiki.
+- Tab *Jejak Audit* dihapus dari halaman Konfigurasi (Audit Trail tetap tersedia pada menu `/audit-trail`).
+
+---
+
+## Lampiran B: Pembaruan Fungsional v4.7
+
+> Tanggal pembaruan: 14 Desember 2026. Lampiran ini merangkum perubahan fungsional sejak rilis v4.6.
+
+### B.1 Kolaborasi & Sharing Proyek dengan Perusahaan Client (`/projects/[id]` & `/projects`)
+- **Daftar Perusahaan Client & User Login**: Kartu *Kolaborasi & Sharing Client* pada halaman detail proyek (serta dropdown Perusahaan Client pada modal tambah/edit proyek) kini memuat **seluruh perusahaan terdaftar** beserta daftar user pada perusahaan tersebut dan status kesiapan loginnya (`Dapat Login` vs `Belum Disetujui` / `Nonaktif`).
+- **Sharing & Target Notifikasi User Client**: Administrator atau Project Manager perusahaan pemilik proyek dapat langsung membagikan proyek ke perusahaan client terdaftar mana pun, memilih user client yang dituju untuk menerima notifikasi langsung, dan menyimpan pengaturan sharing tanpa terhalang syarat relasi awal.
+- **Visibilitas Proyek bagi User Client yang Login**: User perusahaan client yang telah login otomatis melihat proyek yang dibagikan pada halaman `/projects` dan dapat membuka informasi lengkap proyek beserta daftar & progres tugas di `/projects/[id]` dalam mode baca (*read-only*). Pengguna dari perusahaan lain yang tidak dibagikan tetap menerima penolakan akses (`403 Forbidden`).
+
+### B.2 Perbaikan Pusat Notifikasi & Riwayat Aktivitas (`/notifications`)
+- **Penghapusan & Status Dibaca Akurat**: Menghapus mekanisme *auto-re-seeding* notifikasi contoh yang sebelumnya membuat notifikasi yang sudah dihapus atau dibaca muncul kembali sebagai *belum dibaca*.
+- **Broadcast & Penghapusan Administrator**: Administrator dapat mengirim notifikasi broadcast (resolusi `CompanyId` otomatis tanpa fallback hardcoded ID `1`), menandai dibaca, dan menghapus notifikasi lintas perusahaan dengan pembaruan tampilan secara instan dan umpan balik error yang jelas.
+
+### B.3 Auto-Split Download Paket Sinkronisasi > 200 MB
+- Ketika paket ekspor sinkronisasi offline (`.ZIP` atau `.SQL`) berukuran **melebihi 200 MB**, sistem secara otomatis memecah file unduhan menjadi beberapa bagian (*part*) berukuran masing-masing **100 MB** (`part01`, `part02`, dst.) dan menampilkan daftar tombol unduh per bagian pada halaman Konfigurasi.
+
+### B.4 Server-Side CLI Import Runner (`.ZIP` / `.SQL`)
+- Administrator server dapat melakukan impor paket `.zip` atau `.sql` secara langsung melalui terminal server menggunakan perintah `--import-cli` atau skrip pendamping `import-cli.ps1` (Windows) dan `import-cli.sh` (Linux/macOS/Docker) tanpa batasan timeout HTTP browser.
+
+### B.5 Perbandingan Pre-Sync Modul Invoice & Master Item Invoice
+- Dialog perbandingan jumlah data Host vs Child sebelum sinkronisasi (`POST /api/sync/compare`) kini wajib menampilkan baris hitungan untuk **Invoice**, **Item Invoice**, **Pembayaran Invoice**, dan **Master Item Invoice**.
+- Modul **Master Data Rincian Item Invoice** tersedia di halaman Konfigurasi (`/configuration`) dan `/invoices/items` agar rincian item penagihan mudah dikelola lintas proyek.
+- Halaman `/invoices` mendukung akses URL langsung untuk kemudahan peninjauan data tagihan.
+
+### B.6 Progress Bar Impor Excel & Penyelarasan Format Ekspor Excel
+- **Progress Bar Impor Excel**: Modal *Impor Tugas dari Excel* menampilkan bilah progres langsung (*real-time*) saat fase unggah/analisis file maupun fase penyimpanan (*commit*) batch tugas.
+- **Format Standar (`Task Tracker v2.xlsx`)**: Output ekspor Excel standar disesuaikan penuh ke struktur multi-sheet 26 kolom beserta perbaikan parsing nama berkas `Content-Disposition` UTF-8.
+- **Format ARMS**: Output ekspor Excel format ARMS diselaraskan dengan struktur resmi `task_tracker_company_export`.
+
+### B.7 Penyempurnaan Developer Tools & Master Data Hari Libur
+- **JSON & SQL Beautifier → Catatan Kerja**: Hasil pemformatan pada Developer Tools dapat langsung disimpan ke modul **Catatan (`WorkNote`)**.
+- **Master Data Hari Libur**: Perbaikan submit modal penambahan hari libur, filter lintas perusahaan, sinkronisasi sequence PostgreSQL, dan pembaruan grid otomatis setelah penyimpanan.
+- **Integrasi Data Seed & Deployment Terbaru**: Paket ekspor terbaru telah terintegrasi ke `database/init/sync_data.sql` & `sync_data.json` berikut 161 berkas upload bawaan dan sinkronisasi sequence di `01_init_schema.sql`.
+
+---
+
+## Lampiran C: Pembaruan Fungsional v4.8
+
+> Tanggal pembaruan: 17 Desember 2026. Lampiran ini merangkum penambahan dan penyempurnaan fungsional sejak rilis v4.7.
+
+### C.1 Pembersihan Data (Purge) Parsial per Perusahaan Ber-Task (`RESET-PARTIAL-<COMPANY ALIAS>`)
+- Pada menu **Konfigurasi → Pemeliharaan Data** (`/configuration`), Administrator memiliki tiga opsi pembersihan operasional:
+  1. **Reset Total (`RESET-TOTAL`)**: menghapus seluruh data operasional lintas perusahaan (dengan mempertahankan akun Administrator, Master Data, dan Pengumuman).
+  2. **Reset Parsial per Perusahaan (`RESET-PARTIAL-<COMPANY ALIAS>`)**: hanya menampilkan dan mengizinkan pembersihan pada **perusahaan yang saat ini memiliki data tugas (task)**. Administrator memilih perusahaan target dan cakupan data operasional di perusahaan tersebut (Tugas & Sesi Kerja wajib, serta opsional Proyek, Catatan Kerja, Presensi Karyawan, dan User Non-Admin perusahaan tersebut), lalu mengetik kata kunci `RESET-PARTIAL-<COMPANY ALIAS>` (mis. `RESET-PARTIAL-ELISTEC`).
+  3. **Pembersihan Modular Global (`KONFIRMASI`)**: membersihkan kategori operasional terpilih lintas sistem.
+- **Jaminan Isolasi Multi-Perusahaan**: pada mode `RESET-PARTIAL-<COMPANY ALIAS>`, data seluruh perusahaan lain yang sedang di-*maintain* tetap 100% utuh sehingga Administrator tidak perlu melakukan eksport dan import ulang.
+
+### C.2 Kelengkapan Kolom Hasil Ekspor Tugas Excel
+- Ekspor tugas ke Excel pada seluruh mode (Format Standar `Task Tracker v2.xlsx`, Format `ARMS`, serta halaman **Laporan** `/reports`) melengkapi pengisian keenam kolom operasional: `start_date`, `jenis_task`, `module_name`, `complete_date` (`completed_date`), `kendala`, dan `solusi`, serta mempertahankan nilai-nilai tersebut saat berkas diimpor kembali.
+
+### C.3 Pembagian Batch Otomatis Sinkronisasi & Impor Skala Besar
+- Untuk mencegah kegagalan serialisasi payload besar (`The JSON value of length ... is too large and not supported`), proses sinkronisasi dan impor data berskala besar secara otomatis dipecah ke dalam beberapa batch berdasarkan **pembagian domain data** dan **periode waktu bulanan (`yyyy-MM`)**, dilengkapi pengiriman berkas lampiran terpartisi (`20 MB` per chunk) serta mekanisme *auto-fallback*.
+
+### C.4 CLI Import melalui Server Induk dengan 5 Informasi Otorisasi
+- Utilitas CLI Import (`import-cli.ps1` / `import-cli.sh` / `--import-cli`) mengizinkan Administrator menarik dan mengimpor data langsung dari **Server Induk** melalui terminal dengan memasukkan 5 informasi: **1. Token**, **2. Password Admin** (divalidasi terhadap akun Administrator sistem), **3. Host Server Induk**, **4. SSL Enable (`true`/`false`)**, dan **5. Pengosongan Data (`true`/`false`)**.
+
+### C.5 Pembaruan Modul User Guide di Dalam Aplikasi (`/guide` & Modal Bantuan)
+- Halaman **Buku Panduan Pengguna** (`/guide`) dan modal **Panduan Sistem & Pusat Bantuan** (`?` di topbar) diperbarui ke versi **v4.8** (19 Bab) agar selaras penuh dengan seluruh modul enterprise, alur sinkronisasi batch/CLI, ekspor Excel, dan pembersihan parsial per perusahaan.
+
+
+---
+
+## Lampiran D: Pembaruan Fungsional v4.9
+
+> Tanggal pembaruan: 19 Desember 2026. Lampiran ini merangkum penambahan dan penyempurnaan fungsional sejak rilis v4.8.
+
+### D.1 Modul Gantt Chart, Task Dependency & Kapasitas Beban Kerja Tim (`/workload-planner`)
+- **Gantt Chart**: timeline seluruh tugas (filter proyek, PIC, status, pencarian) dengan bar progress, penanda *Blocked* (pendahulu belum selesai), dan penanda *Konflik Jadwal*.
+- **Task Dependency**: relasi pendahulu → penerus bertipe `FinishToStart`, `StartToStart`, `FinishToFinish`, dan `Blocker` dengan *lag days* dan catatan. Sistem menolak relasi diri sendiri, relasi duplikat, dan relasi melingkar (*circular dependency*, baik langsung maupun bertingkat).
+- **Workload Planner**: kapasitas standar **40 jam/minggu** per anggota, status utilisasi `Available` (< 70%), `Optimal` (70–100%), `Overloaded` (> 100%), filter keahlian (`UserSkill`), navigasi minggu, serta alokasi 1-klik tugas yang belum ditugaskan (*unassigned*).
+- **Ekspor/Impor Excel**: ekspor 3 sheet (Jadwal Gantt, Task Dependencies, Kapasitas Tim), unduh template, dan impor ketergantungan (dicatat pada `ImportLogs`).
+
+### D.2 Modul Sign-Off Deliverable / UAT & BAST Digital (`/sign-offs`)
+- **Status**: `Draft` → `PendingClientApproval` → `Approved` / `RevisionRequested` / `Rejected`.
+- **Dokumen**: nomor otomatis `BAST-YYYYMM-XXXX` atau `UAT-YYYYMM-XXXX`, judul, milestone, checklist deliverable, proyek, perusahaan klien, serta PIC klien.
+- **Keputusan**: hanya perwakilan perusahaan klien terkait (atau PM/Admin untuk dokumen internal tanpa perusahaan klien) yang dapat memutuskan. *Revisi* dan *Tolak* wajib disertai catatan. Pengajuan ulang pasca-revisi menaikkan penghitung revisi.
+- **Segel digital**: persetujuan menghasilkan hash **SHA-256** (`DigitalSignatureHash`, 64 karakter); dokumen yang telah disetujui tidak dapat diubah lagi. Tersedia pratinjau & cetak **Sertifikat BAST Digital** serta riwayat persetujuan (*approval timeline*).
+- **Ekspor/Impor Excel**: rekap dokumen, template impor, dan impor dokumen draf.
+
+### D.3 Integrasi Wajib Kedua Modul
+| Integrasi | Implementasi |
+| :--- | :--- |
+| Audit Trail | Modul `Gantt & Beban Kerja Tim` dan `UAT & BAST Digital` tercatat otomatis beserta ringkasan aksi Bahasa Indonesia dan filter modul. |
+| Import / Export | Excel per modul + paket sinkronisasi (Online Sync, ZIP, SQL Dump) memuat `task_dependencies`, `deliverable_sign_offs`, `deliverable_sign_off_histories`, serta flag modul perusahaan. |
+| Menu | Grup **OPERASIONAL KERJA**: *Gantt & Beban Kerja* dan *UAT & BAST Digital*, disaring menurut matriks modul perusahaan. |
+| Matriks Modul Perusahaan | Kolom `EnableWorkload` dan `EnableSignOff` (default aktif) pada Matriks Modul di `/configuration`; modul nonaktif ditolak `403` bagi non-admin (perusahaan klien tetap dapat memproses dokumen yang ditujukan kepadanya). |
+
+### D.4 Penyempurnaan Fungsional Lainnya
+- **Tanggal mulai tugas otomatis**: bila tidak diisi saat tugas dibuat, `StartDate` = waktu pembentukan tugas.
+- **Generate otomatis 8 jam Timesheet**: (1) satu tugas dengan tanggal akhir pada hari tersebut → 8 jam penuh; (2) dua tugas atau lebih dengan tanggal akhir sama → 8 jam dibagi di antara tugas; (3) tugas dengan irisan rentang waktu berbeda → 8 jam hari itu dibagi bersama tugas yang beririsan.
+- **Komunikasi & berbagi proyek perusahaan pembuat–klien**: user perusahaan klien dan pembuat dapat saling berkirim pesan dan melihat profil; proyek perusahaan pembuat dapat dibagikan ke klien.
+- **Hak akses Invoice, Item, dan Pembayaran**: hanya Project Manager ke atas; role lain ditolak (`403`).
+- **Pembayaran kurang bayar**: kolom nominal pada pembayaran; bila kurang dari tagihan, pembayaran tetap tercatat dan selisih ditampilkan pada kartu **Selisih** (di antara *Menunggu Pembayaran* dan *Overdue*).
+- **Repositori dokumen**: ZIP diizinkan dalam batas ukuran file perusahaan; dokumen MS Office tanpa pratinjau (tombol unduh); Markdown dirender sebagai Markdown; pengunggah dapat mengedit dokumennya, PM hingga Admin dapat mengedit dan menghapus.
+- **Profil**: jenis kelamin, agama, hobi; timeline karir; hingga 10 skill ber-progress bar; cover lebih besar; halaman profil publik (`/profile/[id]`) berisi ringkasan tugas, foto & cover, *last login*, proyek, dan chart.
+
+### D.5 Pembaruan Dokumentasi & User Manual In-App
+- `README.md`, `FSD.md`, `TSD.md`, `USER_GUIDE.md`, `POSTMAN_GUIDE.md` serta salinan di `documents/` diperbarui ke v4.9.
+- Halaman `/guide` dan modal bantuan (`?`) diperbarui ke v4.9 dengan bab baru untuk Gantt & Workload Planner, UAT & BAST Digital, dan ringkasan fitur v4.9.

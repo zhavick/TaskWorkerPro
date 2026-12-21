@@ -34,6 +34,13 @@ public class AnnouncementsController : ControllerBase
         var companyId = _tenantService.CompanyId;
         var now = DateTimeOffset.UtcNow;
 
+        // Hormati preferensi pengguna: popup pengumuman dinonaktifkan
+        if (!string.IsNullOrEmpty(userId) && !await TrackerKerja.Infrastructure.Services.NotificationPreferenceHelper.IsEnabledAsync(
+                _context, userId, TrackerKerja.Infrastructure.Services.NotificationPreferenceHelper.AnnouncementModal))
+        {
+            return Ok(new { success = true, data = new List<AnnouncementDto>() });
+        }
+
         // Query active announcements within date range and tenant scope (or global across tenants)
         var query = _context.Announcements
             .Include(a => a.Company)

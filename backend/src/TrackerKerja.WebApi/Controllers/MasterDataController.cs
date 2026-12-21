@@ -359,17 +359,70 @@ public class MasterDataController : ControllerBase
     // HOLIDAYS (HARI LIBUR)
     // ==========================================
 
+    private static bool _holidaysSequenceSynced = false;
+    private static readonly SemaphoreSlim _holidaysLock = new(1, 1);
+
+    private bool IsCurrentUserAdmin()
+    {
+        return User?.IsInRole("Administrator") == true
+            || User?.IsInRole("Admin") == true
+            || User?.IsInRole("SuperAdmin") == true
+            || User?.Claims.Any(c =>
+                (c.Type == System.Security.Claims.ClaimTypes.Role || c.Type == "role") &&
+                (c.Value.Equals("Administrator", StringComparison.OrdinalIgnoreCase) ||
+                 c.Value.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
+                 c.Value.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase))) == true;
+    }
+
+    private async Task SyncHolidaysSequenceAsync(bool force = false)
+    {
+        if (_holidaysSequenceSynced && !force) return;
+        await _holidaysLock.WaitAsync();
+        try
+        {
+            if (_holidaysSequenceSynced && !force) return;
+            if (_context.Database.IsRelational())
+            {
+                var providerName = _context.Database.ProviderName ?? string.Empty;
+                if (providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        await _context.Database.ExecuteSqlRawAsync(
+                            @"SELECT setval(pg_get_serial_sequence('holidays', 'id'), COALESCE((SELECT MAX(id) FROM holidays), 1), (SELECT COUNT(*) > 0 FROM holidays));");
+                    }
+                    catch
+                    {
+                        // Ignore if sequence does not exist
+                    }
+                }
+            }
+            _holidaysSequenceSynced = true;
+        }
+        finally
+        {
+            _holidaysLock.Release();
+        }
+    }
+
     [HttpGet("holidays")]
     public async Task<IActionResult> GetHolidays([FromQuery] int? year = null, [FromQuery] int? companyId = null)
     {
-        var query = _context.Holidays
+        // Admin dapat melihat seluruh hari libur lintas perusahaan (bebas dari tenant query filter)
+        var baseQuery = IsCurrentUserAdmin()
+            ? _context.Holidays.IgnoreQueryFilters()
+            : _context.Holidays.AsQueryable();
+
+        var query = baseQuery
             .AsNoTracking()
             .Include(h => h.Company)
             .AsQueryable();
 
         if (year.HasValue)
         {
-            query = query.Where(h => h.Date.Year == year.Value);
+            var yearStart = new DateOnly(year.Value, 1, 1);
+            var yearEnd = new DateOnly(year.Value, 12, 31);
+            query = query.Where(h => h.Date >= yearStart && h.Date <= yearEnd);
         }
 
         if (companyId.HasValue)
@@ -379,6 +432,7 @@ public class MasterDataController : ControllerBase
 
         var holidays = await query
             .OrderBy(h => h.Date)
+            .ThenBy(h => h.Id)
             .Select(h => new HolidayDto(
                 h.Id,
                 h.Date,
@@ -396,7 +450,11 @@ public class MasterDataController : ControllerBase
     [HttpGet("holidays/{id:int}")]
     public async Task<IActionResult> GetHolidayById(int id)
     {
-        var h = await _context.Holidays
+        var baseQuery = IsCurrentUserAdmin()
+            ? _context.Holidays.IgnoreQueryFilters()
+            : _context.Holidays.AsQueryable();
+
+        var h = await baseQuery
             .AsNoTracking()
             .Include(x => x.Company)
             .FirstOrDefaultAsync(x => x.Id == id);
@@ -423,11 +481,16 @@ public class MasterDataController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Name))
             return BadRequest(new { success = false, message = "Nama hari libur wajib diisi." });
 
+        if (!request.IsNational && !request.CompanyId.HasValue)
+            return BadRequest(new { success = false, message = "Perusahaan wajib dipilih untuk hari libur khusus perusahaan." });
+
+        await SyncHolidaysSequenceAsync();
+
         var holiday = new Holiday
         {
             Date = request.Date,
             Name = request.Name.Trim(),
-            Description = request.Description,
+            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
             IsNational = request.IsNational,
             CompanyId = request.IsNational ? null : request.CompanyId,
             CreatedAt = DateTimeOffset.UtcNow,
@@ -435,36 +498,99 @@ public class MasterDataController : ControllerBase
         };
 
         _context.Holidays.Add(holiday);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Retry sekali setelah sinkronisasi ulang sequence PostgreSQL (mis. pasca restore ZIP/SQL)
+            await SyncHolidaysSequenceAsync(force: true);
+            await _context.SaveChangesAsync();
+        }
 
-        return Ok(new { success = true, data = holiday });
+        string? companyName = null;
+        if (holiday.CompanyId.HasValue)
+        {
+            companyName = await _context.Companies
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(c => c.Id == holiday.CompanyId.Value)
+                .Select(c => c.Name)
+                .FirstOrDefaultAsync();
+        }
+
+        var dto = new HolidayDto(
+            holiday.Id,
+            holiday.Date,
+            holiday.Name,
+            holiday.Description,
+            holiday.IsNational,
+            holiday.CompanyId,
+            companyName
+        );
+
+        return Ok(new { success = true, data = dto });
     }
 
     [HttpPut("holidays/{id:int}")]
     public async Task<IActionResult> UpdateHoliday(int id, [FromBody] UpdateHolidayRequest request)
     {
-        var holiday = await _context.Holidays.FindAsync(id);
+        var baseQuery = IsCurrentUserAdmin()
+            ? _context.Holidays.IgnoreQueryFilters()
+            : _context.Holidays.AsQueryable();
+
+        var holiday = await baseQuery.FirstOrDefaultAsync(h => h.Id == id);
         if (holiday == null)
             return NotFound(new { success = false, message = "Hari libur tidak ditemukan" });
 
         if (string.IsNullOrWhiteSpace(request.Name))
             return BadRequest(new { success = false, message = "Nama hari libur wajib diisi." });
 
+        if (!request.IsNational && !request.CompanyId.HasValue)
+            return BadRequest(new { success = false, message = "Perusahaan wajib dipilih untuk hari libur khusus perusahaan." });
+
         holiday.Date = request.Date;
         holiday.Name = request.Name.Trim();
-        holiday.Description = request.Description;
+        holiday.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         holiday.IsNational = request.IsNational;
         holiday.CompanyId = request.IsNational ? null : request.CompanyId;
         holiday.UpdatedAt = DateTimeOffset.UtcNow;
 
         await _context.SaveChangesAsync();
-        return Ok(new { success = true, data = holiday });
+
+        string? companyName = null;
+        if (holiday.CompanyId.HasValue)
+        {
+            companyName = await _context.Companies
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(c => c.Id == holiday.CompanyId.Value)
+                .Select(c => c.Name)
+                .FirstOrDefaultAsync();
+        }
+
+        var dto = new HolidayDto(
+            holiday.Id,
+            holiday.Date,
+            holiday.Name,
+            holiday.Description,
+            holiday.IsNational,
+            holiday.CompanyId,
+            companyName
+        );
+
+        return Ok(new { success = true, data = dto });
     }
 
     [HttpDelete("holidays/{id:int}")]
     public async Task<IActionResult> DeleteHoliday(int id)
     {
-        var holiday = await _context.Holidays.FindAsync(id);
+        var baseQuery = IsCurrentUserAdmin()
+            ? _context.Holidays.IgnoreQueryFilters()
+            : _context.Holidays.AsQueryable();
+
+        var holiday = await baseQuery.FirstOrDefaultAsync(h => h.Id == id);
         if (holiday == null)
             return NotFound(new { success = false, message = "Hari libur tidak ditemukan" });
 
@@ -482,8 +608,13 @@ public class MasterDataController : ControllerBase
             return BadRequest(new { success = false, message = $"Tidak ada data master libur nasional bawaan untuk tahun {year}." });
         }
 
+        await SyncHolidaysSequenceAsync();
+
+        var yearStart = new DateOnly(year, 1, 1);
+        var yearEnd = new DateOnly(year, 12, 31);
         var existingDates = await _context.Holidays
-            .Where(h => h.IsNational && h.Date.Year == year)
+            .IgnoreQueryFilters()
+            .Where(h => h.IsNational && h.Date >= yearStart && h.Date <= yearEnd)
             .Select(h => h.Date)
             .ToListAsync();
 
@@ -491,7 +622,15 @@ public class MasterDataController : ControllerBase
         if (toAdd.Any())
         {
             _context.Holidays.AddRange(toAdd);
-            await _context.SaveChangesAsync();
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                await SyncHolidaysSequenceAsync(force: true);
+                await _context.SaveChangesAsync();
+            }
         }
 
         return Ok(new { success = true, message = $"Berhasil menambahkan {toAdd.Count} hari libur nasional untuk tahun {year}.", addedCount = toAdd.Count });

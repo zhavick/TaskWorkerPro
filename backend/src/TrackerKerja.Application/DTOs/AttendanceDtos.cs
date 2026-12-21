@@ -107,3 +107,33 @@ public record TeamMonthlyAttendanceReportDto(
     List<TeamMemberMonthlyAttendanceItemDto> Members
 );
 
+public record UserWorkScheduleDto(
+    string WorkStartTime,
+    string WorkEndTime,
+    bool RandomizeEnabled,
+    int RandomizeRangeMinutes,
+    bool AlignTaskDurationWithWorkingHours,
+    bool HasCustomSchedule = false
+);
+
+public record UpdateUserWorkScheduleRequest(
+    string WorkStartTime,
+    string WorkEndTime,
+    bool RandomizeEnabled = false,
+    int RandomizeRangeMinutes = 15
+);
+
+public record GenerateScheduleAttendanceRequest(
+    DateOnly? Date = null,
+    DateOnly? StartDate = null,
+    DateOnly? EndDate = null,
+    WorkLocation WorkLocation = WorkLocation.WFO,
+    string? WorkStartTime = null,
+    string? WorkEndTime = null,
+    bool Randomize = false,
+    int RandomizeRangeMinutes = 15,
+    bool OverwriteExisting = true,
+    string? Notes = null,
+    string? UserId = null
+);
+

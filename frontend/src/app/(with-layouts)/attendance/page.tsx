@@ -26,6 +26,10 @@ import {
   ListFilter,
   Sparkles,
   Loader2,
+  Shuffle,
+  Save,
+  RotateCcw,
+  Sliders,
 } from "lucide-react";
 import { Button } from "@/components/tailgrids/core/button";
 import { Input } from "@/components/tailgrids/core/input";
@@ -54,6 +58,36 @@ const monthNames = [
   "Juli", "Agustus", "September", "Oktober", "November", "Desember"
 ];
 
+function toLocalDateTimeInput(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function randomizeTimePair(baseStart: string, baseEnd: string, rangeMinutes: number): { timeIn: string; timeOut: string } {
+  const parseMins = (t: string, defH: number, defM: number) => {
+    const [h, m] = (t || "").split(":").map(Number);
+    return (!isNaN(h) && !isNaN(m)) ? h * 60 + m : defH * 60 + defM;
+  };
+  const fmt = (totalMins: number) => {
+    const wrapped = ((totalMins % (24 * 60)) + 24 * 60) % (24 * 60);
+    const h = Math.floor(wrapped / 60);
+    const m = wrapped % 60;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  };
+  const r = Math.max(1, Math.min(120, Number(rangeMinutes) || 15));
+  const deltaIn = Math.floor(Math.random() * (r * 2 + 1)) - r;
+  const deltaOut = Math.floor(Math.random() * (r * 2 + 1)) - r;
+  const startM = parseMins(baseStart, 8, 0) + deltaIn;
+  let endM = parseMins(baseEnd, 17, 0) + deltaOut;
+  if (endM <= startM + 30) {
+    endM = startM + 60;
+  }
+  return { timeIn: fmt(startM), timeOut: fmt(endM) };
+}
+
 export default function AttendancePage() {
   const queryClient = useQueryClient();
   const currentDate = new Date();
@@ -80,14 +114,23 @@ export default function AttendancePage() {
   const [workLocation, setWorkLocation] = useState(1);
   const [clockNotes, setClockNotes] = useState("");
 
+  // Work Schedule & Randomizer states (Default Clock In 08:00 - Clock Out 17:00)
+  const [scheduleStartTime, setScheduleStartTime] = useState("08:00");
+  const [scheduleEndTime, setScheduleEndTime] = useState("17:00");
+  const [scheduleRandomizeEnabled, setScheduleRandomizeEnabled] = useState(false);
+  const [scheduleRandomizeRange, setScheduleRandomizeRange] = useState(15);
+  const [genStartDate, setGenStartDate] = useState(currentDate.toISOString().split("T")[0]);
+  const [genEndDate, setGenEndDate] = useState(currentDate.toISOString().split("T")[0]);
+  const [genOverwrite, setGenOverwrite] = useState(true);
+
   // Helper to open manual entry modal
   const openManualModal = (targetUser?: string) => {
     setManualUserId(isAdmin ? (targetUser || "") : (currentUserId || ""));
     setManualDate(currentDate.toISOString().split("T")[0]);
     setManualType(1);
     setManualLoc(1);
-    setManualTimeIn("08:30");
-    setManualTimeOut("17:30");
+    setManualTimeIn(scheduleStartTime || "08:00");
+    setManualTimeOut(scheduleEndTime || "17:00");
     setManualLeaveReason("");
     setManualNotes("");
     setManualModalOpen(true);
@@ -120,8 +163,8 @@ export default function AttendancePage() {
   );
   const [manualType, setManualType] = useState(1);
   const [manualLoc, setManualLoc] = useState(1);
-  const [manualTimeIn, setManualTimeIn] = useState("08:30");
-  const [manualTimeOut, setManualTimeOut] = useState("17:30");
+  const [manualTimeIn, setManualTimeIn] = useState("08:00");
+  const [manualTimeOut, setManualTimeOut] = useState("17:00");
   const [manualLeaveReason, setManualLeaveReason] = useState("");
   const [manualNotes, setManualNotes] = useState("");
 
@@ -157,6 +200,25 @@ export default function AttendancePage() {
       return res.data.data;
     },
   });
+
+  // 1b. User Work Schedule Preference (Default 08:00 - 17:00 + Randomize settings)
+  const { data: userWorkSchedule } = useQuery<any>({
+    queryKey: ["attendanceWorkSchedule", selectedMemberId],
+    queryFn: async () => {
+      const q = isAdmin && selectedMemberId ? `?userId=${encodeURIComponent(selectedMemberId)}` : "";
+      const res = await apiClient.get(`/attendances/work-schedule${q}`);
+      return res.data?.data;
+    },
+  });
+
+  useEffect(() => {
+    if (userWorkSchedule) {
+      setScheduleStartTime(userWorkSchedule.workStartTime || "08:00");
+      setScheduleEndTime(userWorkSchedule.workEndTime || "17:00");
+      setScheduleRandomizeEnabled(Boolean(userWorkSchedule.randomizeEnabled));
+      setScheduleRandomizeRange(Number(userWorkSchedule.randomizeRangeMinutes) || 15);
+    }
+  }, [userWorkSchedule]);
 
   // Live ticking timer effect for clocked in session
   useEffect(() => {
@@ -432,8 +494,8 @@ export default function AttendancePage() {
       toast.success(isAdmin ? "Presensi manual anggota berhasil disimpan!" : "Presensi manual Anda berhasil dicatat!");
       setManualModalOpen(false);
       if (isAdmin) setManualUserId("");
-      setManualTimeIn("08:30");
-      setManualTimeOut("17:30");
+      setManualTimeIn(scheduleStartTime || "08:00");
+      setManualTimeOut(scheduleEndTime || "17:00");
       setManualLeaveReason("");
       setManualNotes("");
       queryClient.invalidateQueries({ queryKey: ["attendanceTodayStatus"] });
@@ -446,11 +508,79 @@ export default function AttendancePage() {
       toast.error(err.response?.data?.message || err.message || "Gagal menyimpan presensi manual"),
   });
 
-  // Sync Attendance from Tasks Mutation (8 Jam/hari)
+  // Save User Work Schedule Mutation (Default 08:00 - 17:00 / Custom + Randomize)
+  const saveWorkScheduleMutation = useMutation({
+    mutationFn: async (override?: {
+      workStartTime?: string;
+      workEndTime?: string;
+      randomizeEnabled?: boolean;
+      randomizeRangeMinutes?: number;
+    }) => {
+      const q = isAdmin && selectedMemberId ? `?userId=${encodeURIComponent(selectedMemberId)}` : "";
+      const res = await apiClient.put(`/attendances/work-schedule${q}`, {
+        workStartTime: override?.workStartTime ?? scheduleStartTime,
+        workEndTime: override?.workEndTime ?? scheduleEndTime,
+        randomizeEnabled: override?.randomizeEnabled ?? scheduleRandomizeEnabled,
+        randomizeRangeMinutes: override?.randomizeRangeMinutes ?? scheduleRandomizeRange,
+      });
+      return res.data;
+    },
+    onSuccess: (data) => {
+      toast.success(data?.message || "Jadwal kerja presensi berhasil disimpan!");
+      queryClient.invalidateQueries({ queryKey: ["attendanceWorkSchedule"] });
+      queryClient.invalidateQueries({ queryKey: ["taskStudioWorkSchedule"] });
+      queryClient.invalidateQueries({ queryKey: ["taskDurationPreview"] });
+    },
+    onError: (err: any) =>
+      toast.error(err.response?.data?.message || "Gagal menyimpan jadwal kerja"),
+  });
+
+  // Generate Default / Randomized Attendance Mutation
+  const generateScheduleMutation = useMutation({
+    mutationFn: async (opts: {
+      randomize: boolean;
+      singleDate?: string;
+      startDate?: string;
+      endDate?: string;
+    }) => {
+      const res = await apiClient.post("/attendances/generate-schedule", {
+        date: opts.singleDate || null,
+        startDate: opts.startDate || null,
+        endDate: opts.endDate || null,
+        workLocation,
+        workStartTime: scheduleStartTime || "08:00",
+        workEndTime: scheduleEndTime || "17:00",
+        randomize: opts.randomize,
+        randomizeRangeMinutes: scheduleRandomizeRange || 15,
+        overwriteExisting: genOverwrite,
+        userId: isAdmin && selectedMemberId ? selectedMemberId : null,
+      });
+      return res.data;
+    },
+    onSuccess: (data) => {
+      toast.success(data?.message || "Presensi berhasil dicatat!");
+      queryClient.invalidateQueries({ queryKey: ["attendanceTodayStatus"] });
+      queryClient.invalidateQueries({ queryKey: ["attendanceMyHistory"] });
+      queryClient.invalidateQueries({ queryKey: ["attendanceMySummary"] });
+      queryClient.invalidateQueries({ queryKey: ["attendanceReconciliation"] });
+      queryClient.invalidateQueries({ queryKey: ["teamMonthlyAttendance"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboardStats"] });
+    },
+    onError: (err: any) =>
+      toast.error(err.response?.data?.message || "Gagal mencatat presensi sesuai jadwal"),
+  });
+
+  // Sync Attendance from Tasks Mutation (mengikuti jadwal kerja / random)
   const syncFromTasksMutation = useMutation({
     mutationFn: async () => {
-      const compParam = selectedCompanyId ? `?companyId=${selectedCompanyId}` : "";
-      const res = await apiClient.post(`/attendances/sync-from-tasks${compParam}`, {});
+      const params = new URLSearchParams();
+      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (scheduleRandomizeEnabled) {
+        params.set("randomize", "true");
+        params.set("randomizeRangeMinutes", String(scheduleRandomizeRange || 15));
+      }
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      const res = await apiClient.post(`/attendances/sync-from-tasks${qs}`, {});
       return res.data;
     },
     onSuccess: (data) => {
@@ -708,6 +838,249 @@ export default function AttendancePage() {
             </div>
           </div>
 
+          {/* Jadwal Kerja & Presensi Otomatis / Acak (Default 08:00 - 17:00) */}
+          <div className="rounded-2xl border border-indigo-200/80 bg-white p-5 shadow-xs dark:border-indigo-900/60 dark:bg-gray-900 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+                  <Sliders className="h-4 w-4" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-gray-900 dark:text-white">
+                    Pengaturan Jadwal Jam Kerja & Random Presensi
+                  </h4>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                    Secara default presensi masuk pukul <strong>08:00</strong> dan pulang pukul <strong>17:00</strong>. Anda dapat mengubah jadwal kerja dan mengacak jam presensi sesuai kebutuhan.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setScheduleStartTime("08:00");
+                    setScheduleEndTime("17:00");
+                    setScheduleRandomizeEnabled(false);
+                    setScheduleRandomizeRange(15);
+                    saveWorkScheduleMutation.mutate({
+                      workStartTime: "08:00",
+                      workEndTime: "17:00",
+                      randomizeEnabled: false,
+                      randomizeRangeMinutes: 15,
+                    });
+                  }}
+                  disabled={saveWorkScheduleMutation.isPending}
+                  className="gap-1 text-xs"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Default (08:00 - 17:00)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => saveWorkScheduleMutation.mutate(undefined)}
+                  disabled={saveWorkScheduleMutation.isPending}
+                  className="gap-1.5 bg-indigo-600 text-xs font-bold text-white hover:bg-indigo-700 shadow-xs"
+                >
+                  {saveWorkScheduleMutation.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  Simpan Jadwal
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+              {/* Pengaturan Jam Masuk / Pulang & Opsi Random */}
+              <div className="lg:col-span-6 space-y-3 rounded-xl border border-gray-100 bg-gray-50/60 p-4 dark:border-gray-800 dark:bg-gray-800/40">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300">
+                      Jadwal Clock In (Masuk)
+                    </label>
+                    <Input
+                      type="time"
+                      value={scheduleStartTime}
+                      onChange={(e) => setScheduleStartTime(e.target.value)}
+                      className="mt-1 bg-white dark:bg-gray-900 font-semibold text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300">
+                      Jadwal Clock Out (Pulang)
+                    </label>
+                    <Input
+                      type="time"
+                      value={scheduleEndTime}
+                      onChange={(e) => setScheduleEndTime(e.target.value)}
+                      className="mt-1 bg-white dark:bg-gray-900 font-semibold text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-gray-200/70 dark:border-gray-700/70 space-y-2.5">
+                  <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={scheduleRandomizeEnabled}
+                      onChange={(e) => setScheduleRandomizeEnabled(e.target.checked)}
+                      className="h-4 w-4 rounded border-gray-300 accent-indigo-600 cursor-pointer"
+                    />
+                    <span className="text-xs font-bold text-gray-800 dark:text-gray-200">
+                      Aktifkan Randomisasi Jam Presensi (Natural)
+                    </span>
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-400">
+                      Rentang Acak (± Menit):
+                    </span>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={120}
+                      value={scheduleRandomizeRange}
+                      onChange={(e) =>
+                        setScheduleRandomizeRange(Math.max(1, Math.min(120, Number(e.target.value) || 15)))
+                      }
+                      className="w-20 h-8 text-xs font-bold bg-white dark:bg-gray-900"
+                    />
+                    {[5, 10, 15, 20, 30].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setScheduleRandomizeRange(m)}
+                        className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+                          scheduleRandomizeRange === m
+                            ? "border-indigo-600 bg-indigo-600 text-white"
+                            : "border-gray-200 bg-white text-gray-700 hover:bg-indigo-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                        }`}
+                      >
+                        ±{m}m
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Aksi Buat / Random Presensi Cepat */}
+              <div className="lg:col-span-6 space-y-3 rounded-xl border border-emerald-200/70 bg-emerald-50/40 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300">
+                    Catat Presensi Sesuai Jadwal / Acak
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const t = new Date().toISOString().split("T")[0];
+                        setGenStartDate(t);
+                        setGenEndDate(t);
+                      }}
+                      className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200 hover:bg-emerald-50 dark:bg-gray-900 dark:text-emerald-300 dark:border-emerald-800"
+                    >
+                      Hari Ini
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const now = new Date();
+                        const first = new Date(now.getFullYear(), now.getMonth(), 1);
+                        const pad = (n: number) => String(n).padStart(2, "0");
+                        setGenStartDate(`${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(first.getDate())}`);
+                        setGenEndDate(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
+                      }}
+                      className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200 hover:bg-emerald-50 dark:bg-gray-900 dark:text-emerald-300 dark:border-emerald-800"
+                    >
+                      Bulan Ini s/d Hari Ini
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gray-700 dark:text-gray-300">
+                      Dari Tanggal
+                    </label>
+                    <Input
+                      type="date"
+                      value={genStartDate}
+                      onChange={(e) => setGenStartDate(e.target.value)}
+                      className="mt-1 text-xs bg-white dark:bg-gray-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gray-700 dark:text-gray-300">
+                      Sampai Tanggal
+                    </label>
+                    <Input
+                      type="date"
+                      value={genEndDate}
+                      onChange={(e) => setGenEndDate(e.target.value)}
+                      className="mt-1 text-xs bg-white dark:bg-gray-900"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-[11px] font-medium text-gray-700 dark:text-gray-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={genOverwrite}
+                    onChange={(e) => setGenOverwrite(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-gray-300 accent-emerald-600 cursor-pointer"
+                  />
+                  <span>Perbarui/timpa jadwal presensi jika tanggal sudah terisi (hari libur & akhir pekan dilewati otomatis pada rentang)</span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={generateScheduleMutation.isPending}
+                    onClick={() =>
+                      generateScheduleMutation.mutate({
+                        randomize: false,
+                        startDate: genStartDate,
+                        endDate: genEndDate,
+                      })
+                    }
+                    className="gap-1.5 bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs"
+                  >
+                    {generateScheduleMutation.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Clock className="h-3.5 w-3.5" />
+                    )}
+                    Catat Sesuai Jadwal ({scheduleStartTime} - {scheduleEndTime})
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={generateScheduleMutation.isPending}
+                    onClick={() =>
+                      generateScheduleMutation.mutate({
+                        randomize: true,
+                        startDate: genStartDate,
+                        endDate: genEndDate,
+                      })
+                    }
+                    className="gap-1.5 border-indigo-300 bg-white text-xs font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:bg-gray-900 dark:text-indigo-300"
+                  >
+                    <Shuffle className="h-3.5 w-3.5" />
+                    Catat Presensi Acak (±{scheduleRandomizeRange}m)
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Monthly Statistics Summary Cards */}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <div className="rounded-2xl border border-card-border bg-card-background p-4 shadow-xs text-text-primary">
@@ -852,12 +1225,13 @@ export default function AttendancePage() {
                     <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">Pulang</th>
                     <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">Durasi Kerja</th>
                     <th className="px-4 py-3 font-bold text-gray-600 dark:text-gray-300">Catatan / Alasan</th>
+                    <th className="px-4 py-3 text-right font-bold text-gray-600 dark:text-gray-300">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                   {loadingHistory || fetchingHistory ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center">
+                      <td colSpan={8} className="py-12 text-center">
                         <div className="flex flex-col items-center justify-center gap-2">
                           <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
                           <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">
@@ -898,13 +1272,37 @@ export default function AttendancePage() {
                         <td className="px-4 py-3 text-gray-500 max-w-xs truncate">
                           {h.leaveReason || h.notes || "-"}
                         </td>
+                        <td className="px-4 py-3 text-right">
+                          {isAdmin || h.userId === currentUserId ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1 px-2 text-[11px]"
+                              onClick={() => {
+                                setSelectedRecord(h);
+                                setReconcileType(h.type);
+                                setReconcileLoc(h.workLocation);
+                                setReconcileClockIn(toLocalDateTimeInput(h.clockIn));
+                                setReconcileClockOut(toLocalDateTimeInput(h.clockOut));
+                                setReconcileLeaveReason(h.leaveReason || "");
+                                setReconcileNotes(h.notes || "");
+                                setReconcileModalOpen(true);
+                              }}
+                            >
+                              <Edit2 className="h-3 w-3" />
+                              Ubah Jadwal
+                            </Button>
+                          ) : (
+                            <span className="text-[10px] text-gray-400 italic">-</span>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
 
                   {!loadingHistory && !fetchingHistory && myHistory.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-gray-400">
+                      <td colSpan={8} className="py-8 text-center text-gray-400">
                         Belum ada riwayat kehadiran untuk periode ini.
                       </td>
                     </tr>
@@ -1411,12 +1809,8 @@ export default function AttendancePage() {
                                   setSelectedRecord(r);
                                   setReconcileType(r.type);
                                   setReconcileLoc(r.workLocation);
-                                  setReconcileClockIn(
-                                    r.clockIn ? new Date(r.clockIn).toISOString().slice(0, 16) : ""
-                                  );
-                                  setReconcileClockOut(
-                                    r.clockOut ? new Date(r.clockOut).toISOString().slice(0, 16) : ""
-                                  );
+                                  setReconcileClockIn(toLocalDateTimeInput(r.clockIn));
+                                  setReconcileClockOut(toLocalDateTimeInput(r.clockOut));
                                   setReconcileLeaveReason(r.leaveReason || "");
                                   setReconcileNotes(r.notes || "");
                                   setReconcileModalOpen(true);
@@ -1593,29 +1987,61 @@ export default function AttendancePage() {
             </div>
 
             {reconcileType === 1 && (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                    Waktu Masuk
-                  </label>
-                  <Input
-                    type="datetime-local"
-                    value={reconcileClockIn}
-                    onChange={(e) => setReconcileClockIn(e.target.value)}
-                    className="mt-1 text-xs"
-                  />
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                    Isi Cepat Jadwal:
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const d = selectedRecord?.date || currentDate.toISOString().split("T")[0];
+                        setReconcileClockIn(`${d}T${scheduleStartTime || "08:00"}`);
+                        setReconcileClockOut(`${d}T${scheduleEndTime || "17:00"}`);
+                      }}
+                      className="text-[11px] font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+                    >
+                      ⚡ Set {scheduleStartTime} - {scheduleEndTime}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const d = selectedRecord?.date || currentDate.toISOString().split("T")[0];
+                        const rnd = randomizeTimePair(scheduleStartTime, scheduleEndTime, scheduleRandomizeRange);
+                        setReconcileClockIn(`${d}T${rnd.timeIn}`);
+                        setReconcileClockOut(`${d}T${rnd.timeOut}`);
+                      }}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline dark:text-indigo-400"
+                    >
+                      🎲 Acak (±{scheduleRandomizeRange}m)
+                    </button>
+                  </div>
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                      Waktu Masuk
+                    </label>
+                    <Input
+                      type="datetime-local"
+                      value={reconcileClockIn}
+                      onChange={(e) => setReconcileClockIn(e.target.value)}
+                      className="mt-1 text-xs"
+                    />
+                  </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                    Waktu Pulang
-                  </label>
-                  <Input
-                    type="datetime-local"
-                    value={reconcileClockOut}
-                    onChange={(e) => setReconcileClockOut(e.target.value)}
-                    className="mt-1 text-xs"
-                  />
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                      Waktu Pulang
+                    </label>
+                    <Input
+                      type="datetime-local"
+                      value={reconcileClockOut}
+                      onChange={(e) => setReconcileClockOut(e.target.value)}
+                      className="mt-1 text-xs"
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -1761,16 +2187,29 @@ export default function AttendancePage() {
                     <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
                       Lokasi Kerja
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualTimeIn("08:30");
-                        setManualTimeOut("17:30");
-                      }}
-                      className="text-[10px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                    >
-                      ⚡ Isi Jam Standar (08:30 - 17:30)
-                    </button>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualTimeIn(scheduleStartTime || "08:00");
+                          setManualTimeOut(scheduleEndTime || "17:00");
+                        }}
+                        className="text-[10px] font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                      >
+                        ⚡ Jam Standar ({scheduleStartTime || "08:00"} - {scheduleEndTime || "17:00"})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rnd = randomizeTimePair(scheduleStartTime, scheduleEndTime, scheduleRandomizeRange);
+                          setManualTimeIn(rnd.timeIn);
+                          setManualTimeOut(rnd.timeOut);
+                        }}
+                        className="text-[10px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        🎲 Acak Jam (±{scheduleRandomizeRange}m)
+                      </button>
+                    </div>
                   </div>
                   <select
                     value={manualLoc}

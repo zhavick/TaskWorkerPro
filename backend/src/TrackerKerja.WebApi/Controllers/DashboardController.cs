@@ -296,11 +296,48 @@ public class DashboardController : ControllerBase
         });
     }
 
+    private async Task<bool> IsProjectManagerAsync(string currentUserId)
+    {
+        if (_tenantService.IsProjectManager) return true;
+        if (User?.Identity?.IsAuthenticated == true &&
+            (User.IsInRole("Project Manager") || User.IsInRole("ProjectManager") || User.IsInRole("PM")))
+        {
+            return true;
+        }
+        if (string.IsNullOrWhiteSpace(currentUserId)) return false;
+
+        var hasPmRole = await _context.UserRoles
+            .AsNoTracking()
+            .AnyAsync(ur => ur.UserId == currentUserId &&
+                (ur.RoleId == "r-pm" ||
+                 _context.Roles.Any(r => r.Id == ur.RoleId &&
+                     (r.Name == "Project Manager" || r.Name == "ProjectManager" || r.Name == "PM"))));
+        if (hasPmRole) return true;
+
+        var user = await _context.Users
+            .AsNoTracking()
+            .Where(u => u.Id == currentUserId)
+            .Select(u => new { u.JobTitle })
+            .FirstOrDefaultAsync();
+        if (user != null && !string.IsNullOrWhiteSpace(user.JobTitle) &&
+            (user.JobTitle.Contains("Project Manager", StringComparison.OrdinalIgnoreCase) ||
+             user.JobTitle.Equals("PM", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return await _context.Projects
+            .AsNoTracking()
+            .AnyAsync(p => p.ProjectManagerId == currentUserId);
+    }
+
     [HttpGet("productivity")]
     public async Task<IActionResult> GetProductivityChart([FromQuery] int days = 7, [FromQuery] int? companyId = null)
     {
         var currentUserId = _tenantService.UserId ?? string.Empty;
-        var isAdmin = _tenantService.IsAdmin || (User.Identity?.IsAuthenticated == true && User.IsInRole("Administrator"));
+        var isAdmin = _tenantService.IsAdmin || (User?.Identity?.IsAuthenticated == true && User.IsInRole("Administrator"));
+        var isProjectManager = !isAdmin && await IsProjectManagerAsync(currentUserId);
+        var canViewTeam = isAdmin || isProjectManager;
         var now = DateTimeOffset.UtcNow;
         var startDate = new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, TimeSpan.Zero).AddDays(-(days - 1));
         var targetCompanyId = ResolveTargetCompanyId(companyId, isAdmin, currentUserId);
@@ -331,9 +368,72 @@ public class DashboardController : ControllerBase
         // Administrator murni (bukan dari hasil import Excel) tidak diikutsertakan dalam chart
         var excludedAdminIds = adminUserIds.Where(id => !importedUserIds.Contains(id)).Distinct().ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        if (!isAdmin && !string.IsNullOrEmpty(currentUserId))
+        // Kumpulkan member perusahaan & proyek untuk Project Manager / Admin agar seluruh member tim ikut tampil
+        HashSet<string>? allowedTeamMemberIds = null;
+        var companyMembers = new List<AppUser>();
+        if (canViewTeam)
+        {
+            var membersQ = _context.Users.AsNoTracking().Where(u => u.IsApproved);
+            if (targetCompanyId.HasValue)
+            {
+                membersQ = membersQ.Where(u => u.CompanyId == targetCompanyId.Value);
+            }
+            companyMembers = (await membersQ.ToListAsync())
+                .Where(u => !excludedAdminIds.Contains(u.Id))
+                .ToList();
+
+            // Jika Project Manager juga mengelola proyek dengan anggota lintas tugas, pastikan semuanya tercakup
+            if (isProjectManager && !string.IsNullOrEmpty(currentUserId))
+            {
+                var pmProjectIds = await _context.Projects
+                    .AsNoTracking()
+                    .Where(p => p.ProjectManagerId == currentUserId || (targetCompanyId.HasValue && p.CompanyId == targetCompanyId.Value))
+                    .Select(p => p.Id)
+                    .ToListAsync();
+
+                if (pmProjectIds.Count > 0)
+                {
+                    var projectAssigneeIds = await _context.Tasks
+                        .AsNoTracking()
+                        .Where(t => t.ProjectId.HasValue && pmProjectIds.Contains(t.ProjectId.Value) && !string.IsNullOrEmpty(t.AssignedToUserId))
+                        .Select(t => t.AssignedToUserId!)
+                        .Distinct()
+                        .ToListAsync();
+
+                    var missingMemberIds = projectAssigneeIds
+                        .Where(id => !excludedAdminIds.Contains(id) && companyMembers.All(m => m.Id != id))
+                        .ToList();
+
+                    if (missingMemberIds.Count > 0)
+                    {
+                        var extraMembers = await _context.Users
+                            .AsNoTracking()
+                            .Where(u => missingMemberIds.Contains(u.Id))
+                            .ToListAsync();
+                        companyMembers.AddRange(extraMembers);
+                    }
+                }
+
+                if (companyMembers.All(m => m.Id != currentUserId))
+                {
+                    var selfUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == currentUserId);
+                    if (selfUser != null) companyMembers.Add(selfUser);
+                }
+
+                allowedTeamMemberIds = companyMembers.Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
+        if (!canViewTeam && !string.IsNullOrEmpty(currentUserId))
         {
             sessionsQuery = sessionsQuery.Where(s => s.UserId == currentUserId);
+        }
+        else if (isProjectManager && allowedTeamMemberIds != null && allowedTeamMemberIds.Count > 0)
+        {
+            sessionsQuery = sessionsQuery.Where(s =>
+                allowedTeamMemberIds.Contains(s.UserId) ||
+                (targetCompanyId.HasValue && ((s.User != null && s.User.CompanyId == targetCompanyId.Value) || (s.Task != null && s.Task.CompanyId == targetCompanyId.Value))));
+            sessionsQuery = sessionsQuery.Where(s => !excludedAdminIds.Contains(s.UserId));
         }
         else
         {
@@ -357,7 +457,7 @@ public class DashboardController : ControllerBase
             tasksQuery = tasksQuery.Where(t => t.CompanyId == targetCompanyId.Value);
         }
 
-        if (!isAdmin && !string.IsNullOrEmpty(currentUserId))
+        if (!canViewTeam && !string.IsNullOrEmpty(currentUserId))
         {
             tasksQuery = tasksQuery.Where(t => t.AssignedToUserId == currentUserId);
         }
@@ -424,6 +524,10 @@ public class DashboardController : ControllerBase
         }
 
         // Pencapaian Tim berdasarkan Timesheet (Done vs Belum Selesai)
+        var sessionByUser = sessions
+            .GroupBy(s => s.UserId)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
         var teamAchievement = sessions
             .GroupBy(s => s.UserId)
             .Select(g =>
@@ -463,39 +567,34 @@ public class DashboardController : ControllerBase
                     completionRate
                 };
             })
-            .OrderByDescending(m => m.totalHours)
             .ToList();
 
-        // Fallback jika belum ada sesi timesheet 7 hari terakhir: ambil dari daftar anggota perusahaan & tugasnya
-        if (teamAchievement.Count == 0)
+        // Untuk Admin & Project Manager: lengkapi dengan seluruh anggota tim yang memiliki tugas
+        // agar chart tidak hanya menampilkan 1 orang saja bila anggota lain belum mencatat sesi di rentang hari terakhir
+        if (canViewTeam)
         {
-            var usersQuery = _context.Users.AsNoTracking().Where(u => u.IsApproved);
-            if (targetCompanyId.HasValue)
-            {
-                usersQuery = usersQuery.Where(u => u.CompanyId == targetCompanyId.Value);
-            }
-            var allUsers = await usersQuery.ToListAsync();
-            var fallbackMembers = allUsers
-                .Where(u => !excludedAdminIds.Contains(u.Id))
-                .Take(10)
-                .ToList();
-
             var allCompanyTasks = await _context.Tasks
                 .AsNoTracking()
-                .Where(t => targetCompanyId == null || t.CompanyId == targetCompanyId.Value)
+                .Where(t => !targetCompanyId.HasValue || t.CompanyId == targetCompanyId.Value)
                 .ToListAsync();
 
-            teamAchievement = fallbackMembers.Select(u =>
+            var includedUserIds = teamAchievement.Select(m => m.userId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var u in companyMembers)
             {
+                if (includedUserIds.Contains(u.Id)) continue;
+
                 var uTasks = allCompanyTasks.Where(t => t.AssignedToUserId == u.Id).ToList();
                 int done = uTasks.Count(t => t.Status == Domain.Enums.TaskStatus.Done);
                 int notDone = uTasks.Count(t => t.Status != Domain.Enums.TaskStatus.Done);
                 int total = done + notDone;
+                if (total == 0 && teamAchievement.Count > 0) continue;
+
                 double rate = total > 0 ? Math.Round((double)done / total * 100, 1) : 0;
                 double doneH = Math.Round(done * 2.5, 1);
                 double notDoneH = Math.Round(notDone * 2.0, 1);
 
-                return new
+                teamAchievement.Add(new
                 {
                     userId = u.Id,
                     name = !string.IsNullOrWhiteSpace(u.FullName) ? u.FullName : (u.UserName ?? "Anggota Tim"),
@@ -506,12 +605,48 @@ public class DashboardController : ControllerBase
                     notDoneTasks = notDone,
                     totalTasks = total,
                     completionRate = rate
-                };
-            })
-            .Where(m => m.totalTasks > 0 || m.totalHours > 0)
-            .OrderByDescending(m => m.totalTasks)
-            .ToList();
+                });
+                includedUserIds.Add(u.Id);
+            }
         }
+        else if (teamAchievement.Count == 0 && !string.IsNullOrEmpty(currentUserId))
+        {
+            var selfUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == currentUserId);
+            if (selfUser != null)
+            {
+                var selfTasks = await _context.Tasks
+                    .AsNoTracking()
+                    .Where(t => t.AssignedToUserId == currentUserId && (!targetCompanyId.HasValue || t.CompanyId == targetCompanyId.Value))
+                    .ToListAsync();
+                int done = selfTasks.Count(t => t.Status == Domain.Enums.TaskStatus.Done);
+                int notDone = selfTasks.Count(t => t.Status != Domain.Enums.TaskStatus.Done);
+                int total = done + notDone;
+                if (total > 0)
+                {
+                    double rate = Math.Round((double)done / total * 100, 1);
+                    double doneH = Math.Round(done * 2.5, 1);
+                    double notDoneH = Math.Round(notDone * 2.0, 1);
+                    teamAchievement.Add(new
+                    {
+                        userId = selfUser.Id,
+                        name = !string.IsNullOrWhiteSpace(selfUser.FullName) ? selfUser.FullName : (selfUser.UserName ?? "Saya"),
+                        doneHours = doneH,
+                        notDoneHours = notDoneH,
+                        totalHours = Math.Round(doneH + notDoneH, 1),
+                        doneTasks = done,
+                        notDoneTasks = notDone,
+                        totalTasks = total,
+                        completionRate = rate
+                    });
+                }
+            }
+        }
+
+        teamAchievement = teamAchievement
+            .OrderByDescending(m => m.totalHours)
+            .ThenByDescending(m => m.totalTasks)
+            .Take(15)
+            .ToList();
 
         return Ok(new { success = true, data = result, byTeam = teamAchievement });
     }

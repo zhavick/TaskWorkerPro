@@ -6,6 +6,7 @@ using TrackerKerja.Application.DTOs;
 using TrackerKerja.Domain.Entities;
 using TrackerKerja.Domain.Enums;
 using TrackerKerja.Infrastructure.Persistence;
+using TrackerKerja.Infrastructure.Services;
 
 namespace TrackerKerja.WebApi.Controllers;
 
@@ -106,11 +107,16 @@ public class AttendancesController : ControllerBase
 
                 if (activeTasks.Count > 0)
                 {
-                    var clockIn = new DateTimeOffset(today.Year, today.Month, today.Day, 8, 0, 0, tzOffset).ToUniversalTime();
-                    var clockOut = new DateTimeOffset(today.Year, today.Month, today.Day, 17, 10, 0, tzOffset).ToUniversalTime();
+                    var schedule = await WorkScheduleHelper.GetUserWorkScheduleAsync(_context, userId);
+                    var (clockIn, clockOut, totalHours) = WorkScheduleHelper.BuildAttendanceTimes(
+                        today,
+                        schedule.WorkStartTime,
+                        schedule.WorkEndTime,
+                        schedule.RandomizeEnabled,
+                        schedule.RandomizeRangeMinutes);
                     var taskTitles = string.Join(", ", activeTasks.Take(2).Select(t => t.Title.Length > 80 ? t.Title.Substring(0, 77) + "..." : t.Title));
                     if (activeTasks.Count > 2) taskTitles += $" (+{activeTasks.Count - 2} lainnya)";
-                    var notesText = $"Presensi sinkronisasi tugas hari ini (8 Jam): {taskTitles}";
+                    var notesText = $"Presensi sinkronisasi tugas hari ini ({schedule.WorkStartTime}-{schedule.WorkEndTime}): {taskTitles}";
                     if (notesText.Length > 450) notesText = notesText.Substring(0, 447) + "...";
 
                     if (attendance == null)
@@ -123,9 +129,9 @@ public class AttendancesController : ControllerBase
                             WorkLocation = WorkLocation.WFO,
                             ClockIn = clockIn,
                             ClockOut = clockOut,
-                            TotalHours = 8.0,
+                            TotalHours = totalHours,
                             Status = 2,
-                            Notes = $"Presensi sinkronisasi tugas hari ini (8 Jam): {taskTitles}",
+                            Notes = notesText,
                             CreatedAt = DateTimeOffset.UtcNow,
                             UpdatedAt = DateTimeOffset.UtcNow
                         };
@@ -135,9 +141,9 @@ public class AttendancesController : ControllerBase
                     {
                         attendance.ClockIn ??= clockIn;
                         attendance.ClockOut ??= clockOut;
-                        attendance.TotalHours = 8.0;
+                        attendance.TotalHours = totalHours;
                         attendance.Status = 2;
-                        attendance.Notes = $"Presensi sinkronisasi tugas hari ini (8 Jam): {taskTitles}";
+                        attendance.Notes = notesText;
                         attendance.UpdatedAt = DateTimeOffset.UtcNow;
                     }
 
@@ -610,6 +616,208 @@ public class AttendancesController : ControllerBase
         return Ok(new { success = true, message = "Entri presensi manual berhasil ditambahkan.", data = entry });
     }
 
+    [HttpGet("work-schedule")]
+    public async Task<IActionResult> GetWorkSchedule([FromQuery] string? userId = null)
+    {
+        var currentUserId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(currentUserId)) return Unauthorized();
+
+        var targetUserId = _tenantService.IsAdmin && !string.IsNullOrWhiteSpace(userId)
+            ? userId.Trim()
+            : currentUserId;
+
+        var schedule = await WorkScheduleHelper.GetUserWorkScheduleAsync(_context, targetUserId);
+        return Ok(new { success = true, data = schedule });
+    }
+
+    [HttpPut("work-schedule")]
+    public async Task<IActionResult> UpdateWorkSchedule(
+        [FromBody] UpdateUserWorkScheduleRequest request,
+        [FromQuery] string? userId = null)
+    {
+        var currentUserId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(currentUserId)) return Unauthorized();
+
+        if (!WorkScheduleHelper.TryParseTime(request.WorkStartTime, out _) ||
+            !WorkScheduleHelper.TryParseTime(request.WorkEndTime, out _))
+        {
+            return BadRequest(new { success = false, message = "Format jam masuk/pulang tidak valid. Gunakan format HH:mm (contoh: 08:00 dan 17:00)." });
+        }
+
+        var targetUserId = _tenantService.IsAdmin && !string.IsNullOrWhiteSpace(userId)
+            ? userId.Trim()
+            : currentUserId;
+
+        var updated = await WorkScheduleHelper.SaveUserWorkScheduleAsync(_context, targetUserId, request);
+        return Ok(new
+        {
+            success = true,
+            message = $"Jadwal kerja berhasil diperbarui ({updated.WorkStartTime} - {updated.WorkEndTime}).",
+            data = updated
+        });
+    }
+
+    [HttpPost("generate-schedule")]
+    public async Task<IActionResult> GenerateScheduleAttendance([FromBody] GenerateScheduleAttendanceRequest request)
+    {
+        var currentUserId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(currentUserId)) return Unauthorized();
+
+        var targetUserId = _tenantService.IsAdmin && !string.IsNullOrWhiteSpace(request.UserId)
+            ? request.UserId.Trim()
+            : currentUserId;
+
+        var schedule = await WorkScheduleHelper.GetUserWorkScheduleAsync(_context, targetUserId);
+        var startStr = WorkScheduleHelper.NormalizeTimeString(request.WorkStartTime, schedule.WorkStartTime);
+        var endStr = WorkScheduleHelper.NormalizeTimeString(request.WorkEndTime, schedule.WorkEndTime);
+        var randomize = request.Randomize;
+        var rangeMinutes = request.RandomizeRangeMinutes > 0 ? request.RandomizeRangeMinutes : schedule.RandomizeRangeMinutes;
+
+        var today = GetCurrentWibDate();
+        DateOnly rangeStart;
+        DateOnly rangeEnd;
+
+        if (request.StartDate.HasValue && request.EndDate.HasValue)
+        {
+            rangeStart = request.StartDate.Value;
+            rangeEnd = request.EndDate.Value;
+            if (rangeStart > rangeEnd)
+            {
+                (rangeStart, rangeEnd) = (rangeEnd, rangeStart);
+            }
+        }
+        else
+        {
+            var singleDate = request.Date ?? request.StartDate ?? request.EndDate ?? today;
+            rangeStart = singleDate;
+            rangeEnd = singleDate;
+        }
+
+        if (rangeEnd.DayNumber - rangeStart.DayNumber > 62)
+        {
+            return BadRequest(new { success = false, message = "Rentang pembuatan presensi maksimal 62 hari dalam sekali proses." });
+        }
+
+        var isRangeMode = rangeEnd > rangeStart;
+        HashSet<DateOnly> holidaySet = new();
+        if (isRangeMode)
+        {
+            try
+            {
+                var holidays = await _context.Holidays
+                    .AsNoTracking()
+                    .Where(h => h.Date >= rangeStart && h.Date <= rangeEnd)
+                    .Select(h => h.Date)
+                    .ToListAsync();
+                holidaySet = holidays.ToHashSet();
+            }
+            catch
+            {
+                // Abaikan jika tabel libur kosong/belum tersedia
+            }
+        }
+
+        var existingRecords = await _context.Attendances
+            .Where(a => a.UserId == targetUserId && a.Date >= rangeStart && a.Date <= rangeEnd)
+            .ToListAsync();
+        var existingMap = existingRecords.GroupBy(a => a.Date).ToDictionary(g => g.Key, g => g.First());
+
+        var createdCount = 0;
+        var updatedCount = 0;
+        var skippedCount = 0;
+        var nowUtc = DateTimeOffset.UtcNow;
+        var generatedSamples = new List<object>();
+
+        for (var d = rangeStart; d <= rangeEnd; d = d.AddDays(1))
+        {
+            if (isRangeMode && (d.DayOfWeek == DayOfWeek.Saturday || d.DayOfWeek == DayOfWeek.Sunday || holidaySet.Contains(d)))
+            {
+                continue;
+            }
+
+            var (clockInUtc, clockOutUtc, totalHours) = WorkScheduleHelper.BuildAttendanceTimes(
+                d,
+                startStr,
+                endStr,
+                randomize,
+                rangeMinutes);
+
+            var modeLabel = randomize
+                ? $"Presensi acak (±{Math.Clamp(rangeMinutes, 1, 120)} mnt dari {startStr}-{endStr})"
+                : $"Presensi jadwal kerja ({startStr}-{endStr})";
+            var notes = string.IsNullOrWhiteSpace(request.Notes)
+                ? modeLabel
+                : $"{request.Notes.Trim()} ({modeLabel})";
+
+            if (existingMap.TryGetValue(d, out var existing))
+            {
+                if (!request.OverwriteExisting)
+                {
+                    skippedCount++;
+                    continue;
+                }
+
+                existing.Type = AttendanceType.Present;
+                existing.WorkLocation = request.WorkLocation;
+                existing.ClockIn = clockInUtc;
+                existing.ClockOut = clockOutUtc;
+                existing.TotalHours = totalHours;
+                existing.Status = 2;
+                existing.Notes = notes;
+                existing.UpdatedAt = nowUtc;
+                updatedCount++;
+            }
+            else
+            {
+                var entry = new Attendance
+                {
+                    UserId = targetUserId,
+                    Date = d,
+                    Type = AttendanceType.Present,
+                    WorkLocation = request.WorkLocation,
+                    ClockIn = clockInUtc,
+                    ClockOut = clockOutUtc,
+                    TotalHours = totalHours,
+                    Status = 2,
+                    Notes = notes,
+                    CreatedAt = nowUtc,
+                    UpdatedAt = nowUtc
+                };
+                _context.Attendances.Add(entry);
+                existingMap[d] = entry;
+                createdCount++;
+            }
+
+            if (generatedSamples.Count < 5)
+            {
+                generatedSamples.Add(new
+                {
+                    date = d.ToString("yyyy-MM-dd"),
+                    clockIn = clockInUtc.ToOffset(WorkScheduleHelper.WibOffset).ToString("HH:mm"),
+                    clockOut = clockOutUtc.ToOffset(WorkScheduleHelper.WibOffset).ToString("HH:mm"),
+                    totalHours
+                });
+            }
+        }
+
+        await _context.SaveChangesAsync();
+
+        var totalAffected = createdCount + updatedCount;
+        var summaryMsg = totalAffected == 1 && generatedSamples.Count == 1
+            ? $"Presensi berhasil dicatat ({((dynamic)generatedSamples[0]).clockIn} - {((dynamic)generatedSamples[0]).clockOut}, {((dynamic)generatedSamples[0]).totalHours} Jam)."
+            : $"Presensi berhasil diproses: {createdCount} baru, {updatedCount} diperbarui" + (skippedCount > 0 ? $", {skippedCount} dilewati." : ".");
+
+        return Ok(new
+        {
+            success = true,
+            message = summaryMsg,
+            createdCount,
+            updatedCount,
+            skippedCount,
+            samples = generatedSamples
+        });
+    }
+
     [HttpPost("sync-from-tasks")]
     [Authorize]
     public async Task<IActionResult> SyncFromTasks(
@@ -617,7 +825,9 @@ public class AttendancesController : ControllerBase
         [FromQuery] string? userId = null,
         [FromQuery] DateOnly? date = null,
         [FromQuery] int? month = null,
-        [FromQuery] int? year = null)
+        [FromQuery] int? year = null,
+        [FromQuery] bool? randomize = null,
+        [FromQuery] int? randomizeRangeMinutes = null)
     {
         var currentUserId = _tenantService.UserId;
         if (string.IsNullOrEmpty(currentUserId)) return Unauthorized();
@@ -774,16 +984,27 @@ public class AttendancesController : ControllerBase
                     .GroupBy(a => a.Date)
                     .ToDictionary(g => g.Key, g => g.First());
 
+                var userSchedule = await WorkScheduleHelper.GetUserWorkScheduleAsync(_context, user.Id);
+                var useRandomize = randomize ?? userSchedule.RandomizeEnabled;
+                var rangeMinutes = randomizeRangeMinutes ?? userSchedule.RandomizeRangeMinutes;
+
                 foreach (var kvp in dateTaskMap)
                 {
                     var curDate = kvp.Key;
                     var tasksOnDate = kvp.Value;
 
-                    var clockIn = new DateTimeOffset(curDate.Year, curDate.Month, curDate.Day, 8, 0, 0, tzOffset);
-                    var clockOut = new DateTimeOffset(curDate.Year, curDate.Month, curDate.Day, 17, 10, 0, tzOffset);
+                    var (clockInUtc, clockOutUtc, totalHours) = WorkScheduleHelper.BuildAttendanceTimes(
+                        curDate,
+                        userSchedule.WorkStartTime,
+                        userSchedule.WorkEndTime,
+                        useRandomize,
+                        rangeMinutes);
                     var taskTitles = string.Join(", ", tasksOnDate.Take(2).Select(t => t.Title.Length > 80 ? t.Title.Substring(0, 77) + "..." : t.Title));
                     if (tasksOnDate.Count > 2) taskTitles += $" (+{tasksOnDate.Count - 2} lainnya)";
-                    var notesText = $"Presensi sinkronisasi tugas harian (8 Jam): {taskTitles}";
+                    var modeInfo = useRandomize
+                        ? $"{userSchedule.WorkStartTime}-{userSchedule.WorkEndTime} Acak"
+                        : $"{userSchedule.WorkStartTime}-{userSchedule.WorkEndTime}";
+                    var notesText = $"Presensi sinkronisasi tugas harian ({modeInfo}): {taskTitles}";
                     if (notesText.Length > 450) notesText = notesText.Substring(0, 447) + "...";
 
                     if (!existingAttMap.TryGetValue(curDate, out var existingAtt))
@@ -794,9 +1015,9 @@ public class AttendancesController : ControllerBase
                             Date = curDate,
                             Type = AttendanceType.Present,
                             WorkLocation = WorkLocation.WFO,
-                            ClockIn = clockIn.ToUniversalTime(),
-                            ClockOut = clockOut.ToUniversalTime(),
-                            TotalHours = 8.0,
+                            ClockIn = clockInUtc,
+                            ClockOut = clockOutUtc,
+                            TotalHours = totalHours,
                             Status = 2, // Approved
                             Notes = notesText,
                             CreatedAt = DateTimeOffset.UtcNow,
@@ -810,9 +1031,9 @@ public class AttendancesController : ControllerBase
                     {
                         existingAtt.Type = AttendanceType.Present;
                         existingAtt.WorkLocation = WorkLocation.WFO;
-                        existingAtt.ClockIn = clockIn.ToUniversalTime();
-                        existingAtt.ClockOut = clockOut.ToUniversalTime();
-                        existingAtt.TotalHours = 8.0;
+                        existingAtt.ClockIn = clockInUtc;
+                        existingAtt.ClockOut = clockOutUtc;
+                        existingAtt.TotalHours = totalHours;
                         existingAtt.Status = 2; // Approved
                         existingAtt.Notes = notesText;
                         existingAtt.UpdatedAt = DateTimeOffset.UtcNow;

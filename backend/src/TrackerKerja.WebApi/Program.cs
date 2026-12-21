@@ -8,8 +8,17 @@ using TrackerKerja.Infrastructure.Hubs;
 using TrackerKerja.Infrastructure.Persistence;
 using TrackerKerja.Infrastructure.Services;
 using TrackerKerja.WebApi.Middlewares;
+using TrackerKerja.WebApi.Services;
 
-var builder = WebApplication.CreateBuilder(args);
+var cliOptions = CliImportRunner.ParseArgs(args);
+if (cliOptions.IsCliCommand && (cliOptions.ShowHelp || !string.IsNullOrWhiteSpace(cliOptions.ParseError)))
+{
+    var exitCode = await CliImportRunner.ExecuteAsync(cliOptions, null!);
+    Environment.ExitCode = exitCode;
+    return;
+}
+
+var builder = WebApplication.CreateBuilder(cliOptions.IsCliCommand ? Array.Empty<string>() : args);
 
 // 1. Controller Services
 builder.Services.AddControllers(options =>
@@ -60,6 +69,7 @@ builder.Services.AddHttpClient();
 builder.Services.AddScoped<ISyncService, SyncService>();
 builder.Services.AddScoped<IBadgeEvaluationService, BadgeEvaluationService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddHostedService<TrackerKerja.WebApi.Services.DeadlineReminderService>();
 builder.Services.AddSignalR();
 
 // 4. JWT Authentication
@@ -240,6 +250,19 @@ using (var scope = app.Services.CreateScope())
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
         logger.LogWarning(ex, "DbInitializer gagal menjalankan seed pada startup.");
     }
+}
+
+// 9. Mode CLI Import (jalankan langsung di terminal tanpa menyalakan web server)
+if (cliOptions.IsCliCommand)
+{
+    using var cliScope = app.Services.CreateScope();
+    var syncService = cliScope.ServiceProvider.GetRequiredService<ISyncService>();
+    var dbContext = cliScope.ServiceProvider.GetRequiredService<AppDbContext>();
+    Environment.ExitCode = await CliImportRunner.ExecuteAsync(
+        cliOptions,
+        syncService,
+        adminVerifier: (password, email) => CliImportRunner.VerifyAdminPasswordAsync(dbContext, password, email));
+    return;
 }
 
 app.Run();

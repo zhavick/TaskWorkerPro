@@ -71,6 +71,36 @@ public class SettingsController : ControllerBase
             ));
         }
 
+        if (settings.All(s => s.Key != TrackerKerja.Infrastructure.Services.WorkScheduleHelper.AlignWithWorkingHoursKey))
+        {
+            settings.Add(new SystemSettingDto(
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.AlignWithWorkingHoursKey,
+                "true",
+                "Sesuaikan waktu durasi pekerjaan pada Task dengan jam kerja pengguna (jika tidak dicentang, dimulai dari waktu saat ini)",
+                DateTimeOffset.UtcNow
+            ));
+        }
+
+        if (settings.All(s => s.Key != TrackerKerja.Infrastructure.Services.WorkScheduleHelper.DefaultWorkStartKey))
+        {
+            settings.Add(new SystemSettingDto(
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.DefaultWorkStartKey,
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.FallbackWorkStart,
+                "Jam mulai kerja bawaan sistem (Clock In default, format HH:mm)",
+                DateTimeOffset.UtcNow
+            ));
+        }
+
+        if (settings.All(s => s.Key != TrackerKerja.Infrastructure.Services.WorkScheduleHelper.DefaultWorkEndKey))
+        {
+            settings.Add(new SystemSettingDto(
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.DefaultWorkEndKey,
+                TrackerKerja.Infrastructure.Services.WorkScheduleHelper.FallbackWorkEnd,
+                "Jam selesai kerja bawaan sistem (Clock Out default, format HH:mm)",
+                DateTimeOffset.UtcNow
+            ));
+        }
+
         return Ok(new { success = true, data = settings });
     }
 
@@ -297,10 +327,14 @@ public class SettingsController : ControllerBase
         var tasks = await _context.Tasks.IgnoreQueryFilters().AsNoTracking().ToListAsync();
         var tasksTotal = tasks.Count(t => t.ParentTaskId == null);
         var subtasksCount = tasks.Count(t => t.ParentTaskId != null);
-        var projectsCount = await _context.Projects.IgnoreQueryFilters().CountAsync();
-        var sessionsCount = await _context.Sessions.IgnoreQueryFilters().CountAsync();
-        var attendancesCount = await _context.Attendances.IgnoreQueryFilters().CountAsync();
-        var notesCount = await _context.Notes.IgnoreQueryFilters().CountAsync();
+        var projects = await _context.Projects.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        var projectsCount = projects.Count;
+        var sessions = await _context.Sessions.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        var sessionsCount = sessions.Count;
+        var attendances = await _context.Attendances.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        var attendancesCount = attendances.Count;
+        var notes = await _context.Notes.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        var notesCount = notes.Count;
         var attachmentsCount = await _context.NoteAttachments.IgnoreQueryFilters().CountAsync();
         var toolHistoriesCount = await _context.JsonHistories.IgnoreQueryFilters().CountAsync() + await _context.SqlHistories.IgnoreQueryFilters().CountAsync();
         var auditLogsCount = await _context.AuditLogs.IgnoreQueryFilters().CountAsync();
@@ -324,6 +358,51 @@ public class SettingsController : ControllerBase
 
         var announcementsCount = await _context.Announcements.IgnoreQueryFilters().CountAsync();
 
+        var companies = await _context.Companies.IgnoreQueryFilters().AsNoTracking().OrderBy(c => c.Name).ToListAsync();
+        var aliasMap = BuildUniqueCompanyAliases(companies);
+        var companiesWithTasks = new List<CompanyPurgeOptionDto>();
+
+        foreach (var company in companies)
+        {
+            var companyProjectIds = projects
+                .Where(p => p.CompanyId == company.Id)
+                .Select(p => p.Id)
+                .ToHashSet();
+
+            var companyTaskIds = ResolveCompanyTaskIds(company.Id, tasks, companyProjectIds);
+            if (companyTaskIds.Count == 0)
+            {
+                continue;
+            }
+
+            var companyRootTasksCount = tasks.Count(t => companyTaskIds.Contains(t.Id) && t.ParentTaskId == null);
+            var companySubtasksCount = tasks.Count(t => companyTaskIds.Contains(t.Id) && t.ParentTaskId != null);
+            var companySessionsCount = sessions.Count(s => companyTaskIds.Contains(s.TaskId));
+            var companyNotesCount = notes.Count(n => n.CompanyId == company.Id || (n.TaskId.HasValue && companyTaskIds.Contains(n.TaskId.Value)));
+            var companyUserIds = allUsers
+                .Where(u => u.CompanyId == company.Id)
+                .Select(u => u.Id)
+                .ToHashSet();
+            var companyAttendancesCount = attendances.Count(a => companyUserIds.Contains(a.UserId));
+            var companyNonAdminUsersCount = allUsers.Count(u => u.CompanyId == company.Id && !IsAdminUser(u));
+
+            var alias = aliasMap[company.Id];
+            companiesWithTasks.Add(new CompanyPurgeOptionDto(
+                CompanyId: company.Id,
+                CompanyName: company.Name,
+                CompanyCode: company.Code,
+                CompanyAlias: alias,
+                ConfirmationKeyword: $"RESET-PARTIAL-{alias}",
+                TasksCount: companyRootTasksCount,
+                SubtasksCount: companySubtasksCount,
+                ProjectsCount: companyProjectIds.Count,
+                SessionsCount: companySessionsCount,
+                NotesCount: companyNotesCount,
+                AttendancesCount: companyAttendancesCount,
+                NonAdminUsersCount: companyNonAdminUsersCount
+            ));
+        }
+
         var stats = new DataMaintenanceStatsDto(
             TotalTasks: tasksTotal,
             TotalSubtasks: subtasksCount,
@@ -338,7 +417,8 @@ public class SettingsController : ControllerBase
             TotalAuditLogs: auditLogsCount,
             ProtectedAdminUsers: adminUsersCount,
             ProtectedMasterDataItems: masterDataItemsCount,
-            ProtectedAnnouncements: announcementsCount
+            ProtectedAnnouncements: announcementsCount,
+            CompaniesWithTasks: companiesWithTasks
         );
 
         return Ok(new { success = true, data = stats });
@@ -348,7 +428,100 @@ public class SettingsController : ControllerBase
     public async Task<IActionResult> PurgeOperationalData([FromBody] DataPurgeRequest request)
     {
         var isFullPurge = request.IsFullPurge;
+        var isCompanyPartialPurge = !isFullPurge && request.IsCompanyPartialPurge;
         var normalizedKeyword = request.ConfirmationKeyword?.Trim().ToUpperInvariant();
+
+        var currentUserId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                            ?? User.FindFirst("sub")?.Value
+                            ?? string.Empty;
+
+        var adminFallback = await _context.Users.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Id == currentUserId || u.Id == "usr-superadmin" || (u.Email != null && u.Email.Contains("admin@")));
+        var adminFallbackId = adminFallback?.Id ?? currentUserId;
+
+        var isRelational = _context.Database.IsRelational();
+        var strategy = _context.Database.CreateExecutionStrategy();
+
+        if (isCompanyPartialPurge)
+        {
+            var allCompanies = await _context.Companies.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+            var aliasMap = BuildUniqueCompanyAliases(allCompanies);
+
+            Company? targetCompany = null;
+            if (request.TargetCompanyId.HasValue && request.TargetCompanyId.Value > 0)
+            {
+                targetCompany = allCompanies.FirstOrDefault(c => c.Id == request.TargetCompanyId.Value);
+                if (targetCompany == null)
+                {
+                    return BadRequest(new
+                    {
+                        success = false,
+                        message = "Perusahaan yang dipilih untuk pembersihan parsial tidak ditemukan."
+                    });
+                }
+            }
+            else if (!string.IsNullOrEmpty(normalizedKeyword) && normalizedKeyword.StartsWith("RESET-PARTIAL-", StringComparison.Ordinal))
+            {
+                var keywordAlias = normalizedKeyword["RESET-PARTIAL-".Length..].Trim();
+                targetCompany = allCompanies.FirstOrDefault(c =>
+                    string.Equals(aliasMap[c.Id], keywordAlias, StringComparison.OrdinalIgnoreCase));
+
+                if (targetCompany == null)
+                {
+                    return BadRequest(new
+                    {
+                        success = false,
+                        message = "Kata kunci RESET-PARTIAL-<COMPANY ALIAS> tidak cocok dengan alias perusahaan mana pun."
+                    });
+                }
+            }
+
+            if (targetCompany == null)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "Perusahaan target pembersihan parsial tidak valid."
+                });
+            }
+
+            var expectedAlias = aliasMap[targetCompany.Id];
+            var expectedKeyword = $"RESET-PARTIAL-{expectedAlias}";
+            if (normalizedKeyword != expectedKeyword)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = $"Untuk pembersihan parsial perusahaan '{targetCompany.Name}', Anda wajib mengetik '{expectedKeyword}' sebagai kata kunci konfirmasi."
+                });
+            }
+
+            var preCheckProjects = await _context.Projects.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(p => p.CompanyId == targetCompany.Id)
+                .Select(p => p.Id)
+                .ToListAsync();
+            var preCheckTasks = await _context.Tasks.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+            var preCheckTaskIds = ResolveCompanyTaskIds(targetCompany.Id, preCheckTasks, preCheckProjects.ToHashSet());
+
+            if (preCheckTaskIds.Count == 0)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = $"Perusahaan '{targetCompany.Name}' ({expectedAlias}) tidak memiliki data tugas (task), sehingga tidak dapat diproses dengan RESET-PARTIAL."
+                });
+            }
+
+            return await ExecuteCompanyPartialPurgeAsync(
+                targetCompany,
+                expectedAlias,
+                request,
+                currentUserId,
+                adminFallbackId,
+                isRelational,
+                strategy);
+        }
 
         if (isFullPurge)
         {
@@ -372,17 +545,6 @@ public class SettingsController : ControllerBase
                 });
             }
         }
-
-        var currentUserId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                            ?? User.FindFirst("sub")?.Value
-                            ?? string.Empty;
-
-        var adminFallback = await _context.Users.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(u => u.Id == currentUserId || u.Id == "usr-superadmin" || (u.Email != null && u.Email.Contains("admin@")));
-        var adminFallbackId = adminFallback?.Id ?? currentUserId;
-
-        var isRelational = _context.Database.IsRelational();
-        var strategy = _context.Database.CreateExecutionStrategy();
 
         return await strategy.ExecuteAsync<IActionResult>(async () =>
         {
@@ -649,6 +811,18 @@ public class SettingsController : ControllerBase
                             .Where(a => nonAdminUserIds.Contains(a.UserId)).ToListAsync();
                         if (announcementReads.Count > 0) _context.UserAnnouncementReads.RemoveRange(announcementReads);
 
+                        var userMessages = await _context.Messages.IgnoreQueryFilters()
+                            .Where(m => nonAdminUserIds.Contains(m.SenderId) || nonAdminUserIds.Contains(m.ReceiverId)).ToListAsync();
+                        if (userMessages.Count > 0) _context.Messages.RemoveRange(userMessages);
+
+                        var userPrefs = await _context.UserNotificationPreferences.IgnoreQueryFilters()
+                            .Where(p => nonAdminUserIds.Contains(p.UserId)).ToListAsync();
+                        if (userPrefs.Count > 0) _context.UserNotificationPreferences.RemoveRange(userPrefs);
+
+                        var ticketComments = await _context.IssueTicketComments.IgnoreQueryFilters()
+                            .Where(c => nonAdminUserIds.Contains(c.UserId)).ToListAsync();
+                        if (ticketComments.Count > 0) _context.IssueTicketComments.RemoveRange(ticketComments);
+
                         // Ensure any remaining sessions or attendances from non-admins are removed
                         var userSessions = await _context.Sessions.IgnoreQueryFilters()
                             .Where(s => nonAdminUserIds.Contains(s.UserId)).ToListAsync();
@@ -832,6 +1006,587 @@ public class SettingsController : ControllerBase
         if (bytes < 1024 * 1024) return $"{(bytes / 1024.0):F2} KB";
         if (bytes < 1024 * 1024 * 1024) return $"{(bytes / (1024.0 * 1024.0)):F2} MB";
         return $"{(bytes / (1024.0 * 1024.0 * 1024.0)):F2} GB";
+    }
+
+    private async Task<IActionResult> ExecuteCompanyPartialPurgeAsync(
+        Company targetCompany,
+        string companyAlias,
+        DataPurgeRequest request,
+        string currentUserId,
+        string adminFallbackId,
+        bool isRelational,
+        Microsoft.EntityFrameworkCore.Storage.IExecutionStrategy strategy)
+    {
+        var hasExplicitGranularFlag =
+            request.PurgeTasks ||
+            request.PurgeProjects ||
+            request.PurgeAttendances ||
+            request.PurgeNotes ||
+            request.PurgeNonAdminUsers ||
+            request.PurgeAuditAndHistories;
+
+        var purgeCompanyAllOperational = request.PurgeCompanyAll || !hasExplicitGranularFlag;
+        const bool purgeCompanyTasks = true; // Always purge tasks & sessions of the selected company
+        var purgeCompanyProjects = purgeCompanyAllOperational || request.PurgeProjects;
+        var purgeCompanyAttendances = purgeCompanyAllOperational || request.PurgeAttendances;
+        var purgeCompanyNotes = purgeCompanyAllOperational || request.PurgeNotes;
+        var purgeCompanyNonAdminUsers = request.PurgeCompanyAll || request.PurgeNonAdminUsers;
+        var purgeCompanyHistories = request.PurgeCompanyAll || request.PurgeAuditAndHistories;
+
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            _context.ChangeTracker.Clear();
+            await using var transaction = isRelational ? await _context.Database.BeginTransactionAsync() : null;
+
+            int deletedSessions = 0;
+            int deletedTasks = 0;
+            int deletedProjects = 0;
+            int deletedAttendances = 0;
+            int deletedNotes = 0;
+            int deletedUsers = 0;
+            int deletedHistories = 0;
+            var messages = new List<string>();
+
+            try
+            {
+                var targetCompanyId = targetCompany.Id;
+                var companyProjectIds = (await _context.Projects.IgnoreQueryFilters()
+                    .Where(p => p.CompanyId == targetCompanyId)
+                    .Select(p => p.Id)
+                    .ToListAsync())
+                    .ToHashSet();
+
+                var allTasks = await _context.Tasks.IgnoreQueryFilters().ToListAsync();
+                var companyTaskIds = ResolveCompanyTaskIds(targetCompanyId, allTasks, companyProjectIds);
+
+                var companyUsers = await _context.Users.IgnoreQueryFilters()
+                    .Where(u => u.CompanyId == targetCompanyId)
+                    .ToListAsync();
+                var companyAllUserIds = companyUsers.Select(u => u.Id).ToHashSet();
+                var companyDeletableNonAdmins = companyUsers
+                    .Where(u => !IsAdminUser(u) && u.Id != currentUserId)
+                    .ToList();
+                var companyNonAdminUserIds = companyDeletableNonAdmins.Select(u => u.Id).ToHashSet();
+
+                // Capture company-linked notes & histories BEFORE nullifying TaskId FKs
+                var companyNoteIds = (await _context.Notes.IgnoreQueryFilters()
+                    .Where(n => n.CompanyId == targetCompanyId || (n.TaskId.HasValue && companyTaskIds.Contains(n.TaskId.Value)))
+                    .Select(n => n.Id)
+                    .ToListAsync())
+                    .ToHashSet();
+
+                var companyJsonHistoryIds = (await _context.JsonHistories.IgnoreQueryFilters()
+                    .Where(j => (j.TaskId.HasValue && companyTaskIds.Contains(j.TaskId.Value)) ||
+                                (j.UserId != null && companyAllUserIds.Contains(j.UserId)))
+                    .Select(j => j.Id)
+                    .ToListAsync())
+                    .ToHashSet();
+
+                var companySqlHistoryIds = (await _context.SqlHistories.IgnoreQueryFilters()
+                    .Where(s => (s.TaskId.HasValue && companyTaskIds.Contains(s.TaskId.Value)) ||
+                                (s.UserId != null && companyAllUserIds.Contains(s.UserId)))
+                    .Select(s => s.Id)
+                    .ToListAsync())
+                    .ToHashSet();
+
+                // =========================================================================
+                // PHASE 1: SCOPED FK DISCONNECTION (STRICTLY ISOLATED TO TARGET COMPANY)
+                // =========================================================================
+                if (companyTaskIds.Count > 0)
+                {
+                    var notesReferencingCompanyTasks = await _context.Notes.IgnoreQueryFilters()
+                        .Where(n => n.TaskId.HasValue && companyTaskIds.Contains(n.TaskId.Value))
+                        .ToListAsync();
+                    foreach (var n in notesReferencingCompanyTasks)
+                    {
+                        n.TaskId = null;
+                    }
+
+                    var jsonReferencingCompanyTasks = await _context.JsonHistories.IgnoreQueryFilters()
+                        .Where(j => j.TaskId.HasValue && companyTaskIds.Contains(j.TaskId.Value))
+                        .ToListAsync();
+                    foreach (var j in jsonReferencingCompanyTasks)
+                    {
+                        j.TaskId = null;
+                    }
+
+                    var sqlReferencingCompanyTasks = await _context.SqlHistories.IgnoreQueryFilters()
+                        .Where(s => s.TaskId.HasValue && companyTaskIds.Contains(s.TaskId.Value))
+                        .ToListAsync();
+                    foreach (var s in sqlReferencingCompanyTasks)
+                    {
+                        s.TaskId = null;
+                    }
+
+                    foreach (var t in allTasks)
+                    {
+                        if (companyTaskIds.Contains(t.Id))
+                        {
+                            t.ParentTaskId = null;
+                            t.ProjectId = null;
+                        }
+                        else if (t.ParentTaskId.HasValue && companyTaskIds.Contains(t.ParentTaskId.Value))
+                        {
+                            t.ParentTaskId = null;
+                        }
+                    }
+                }
+
+                if (purgeCompanyProjects && companyProjectIds.Count > 0)
+                {
+                    foreach (var t in allTasks)
+                    {
+                        if (t.ProjectId.HasValue && companyProjectIds.Contains(t.ProjectId.Value))
+                        {
+                            t.ProjectId = null;
+                        }
+                    }
+
+                    var companyProjectsToDetach = await _context.Projects.IgnoreQueryFilters()
+                        .Where(p => companyProjectIds.Contains(p.Id))
+                        .ToListAsync();
+                    foreach (var p in companyProjectsToDetach)
+                    {
+                        p.ProjectManagerId = null;
+                    }
+
+                    var sharedLinks = await _context.ProjectSharedCompanies.IgnoreQueryFilters()
+                        .Where(psc => companyProjectIds.Contains(psc.ProjectId))
+                        .ToListAsync();
+                    if (sharedLinks.Count > 0)
+                    {
+                        _context.ProjectSharedCompanies.RemoveRange(sharedLinks);
+                    }
+
+                    var invoicesLinkedToProjects = await _context.Invoices.IgnoreQueryFilters()
+                        .Where(i => i.ProjectId.HasValue && companyProjectIds.Contains(i.ProjectId.Value))
+                        .ToListAsync();
+                    foreach (var inv in invoicesLinkedToProjects)
+                    {
+                        inv.ProjectId = null;
+                    }
+
+                    var ticketsLinkedToProjects = await _context.IssueTickets.IgnoreQueryFilters()
+                        .Where(it => it.ProjectId.HasValue && companyProjectIds.Contains(it.ProjectId.Value))
+                        .ToListAsync();
+                    foreach (var it in ticketsLinkedToProjects)
+                    {
+                        it.ProjectId = null;
+                    }
+
+                    var docsLinkedToProjects = await _context.Documents.IgnoreQueryFilters()
+                        .Where(d => d.ProjectId.HasValue && companyProjectIds.Contains(d.ProjectId.Value))
+                        .ToListAsync();
+                    foreach (var doc in docsLinkedToProjects)
+                    {
+                        doc.ProjectId = null;
+                    }
+                }
+
+                if (purgeCompanyNonAdminUsers && companyNonAdminUserIds.Count > 0)
+                {
+                    var projectsManagedByCompanyUsers = await _context.Projects.IgnoreQueryFilters()
+                        .Where(p => p.ProjectManagerId != null && companyNonAdminUserIds.Contains(p.ProjectManagerId))
+                        .ToListAsync();
+                    foreach (var p in projectsManagedByCompanyUsers)
+                    {
+                        p.ProjectManagerId = null;
+                    }
+
+                    var announcementsByCompanyUsers = await _context.Announcements.IgnoreQueryFilters()
+                        .Where(a => a.CreatedByUserId != null && companyNonAdminUserIds.Contains(a.CreatedByUserId))
+                        .ToListAsync();
+                    foreach (var a in announcementsByCompanyUsers)
+                    {
+                        a.CreatedByUserId = !string.IsNullOrEmpty(adminFallbackId) ? adminFallbackId : null;
+                    }
+
+                    var claimsProcessedByCompanyUsers = await _context.RewardClaims.IgnoreQueryFilters()
+                        .Where(rc => rc.ProcessedByUserId != null && companyNonAdminUserIds.Contains(rc.ProcessedByUserId))
+                        .ToListAsync();
+                    foreach (var rc in claimsProcessedByCompanyUsers)
+                    {
+                        rc.ProcessedByUserId = null;
+                    }
+
+                    var attendancesApprovedByCompanyUsers = await _context.Attendances.IgnoreQueryFilters()
+                        .Where(a => a.ApprovedByUserId != null && companyNonAdminUserIds.Contains(a.ApprovedByUserId))
+                        .ToListAsync();
+                    foreach (var att in attendancesApprovedByCompanyUsers)
+                    {
+                        att.ApprovedByUserId = null;
+                    }
+
+                    var notesAuthoredByCompanyUsers = await _context.Notes.IgnoreQueryFilters()
+                        .Where(n => n.AuthorUserId != null && companyNonAdminUserIds.Contains(n.AuthorUserId))
+                        .ToListAsync();
+                    foreach (var n in notesAuthoredByCompanyUsers)
+                    {
+                        n.AuthorUserId = null;
+                    }
+
+                    var attachmentsByCompanyUsers = await _context.NoteAttachments.IgnoreQueryFilters()
+                        .Where(a => a.UploadedByUserId != null && companyNonAdminUserIds.Contains(a.UploadedByUserId))
+                        .ToListAsync();
+                    foreach (var a in attachmentsByCompanyUsers)
+                    {
+                        a.UploadedByUserId = null;
+                    }
+
+                    foreach (var t in allTasks)
+                    {
+                        if (t.AssignedToUserId != null && companyNonAdminUserIds.Contains(t.AssignedToUserId))
+                        {
+                            t.AssignedToUserId = null;
+                        }
+                        if (t.CreatedByUserId != null && companyNonAdminUserIds.Contains(t.CreatedByUserId))
+                        {
+                            t.CreatedByUserId = null;
+                        }
+                    }
+
+                    var invoicesByCompanyUsers = await _context.Invoices.IgnoreQueryFilters()
+                        .Where(i => i.CreatedByUserId != null && companyNonAdminUserIds.Contains(i.CreatedByUserId))
+                        .ToListAsync();
+                    foreach (var inv in invoicesByCompanyUsers)
+                    {
+                        inv.CreatedByUserId = null;
+                    }
+
+                    var paymentsByCompanyUsers = await _context.InvoicePayments.IgnoreQueryFilters()
+                        .Where(ip => ip.CreatedByUserId != null && companyNonAdminUserIds.Contains(ip.CreatedByUserId))
+                        .ToListAsync();
+                    foreach (var ip in paymentsByCompanyUsers)
+                    {
+                        ip.CreatedByUserId = null;
+                    }
+
+                    var ticketsByCompanyUsers = await _context.IssueTickets.IgnoreQueryFilters()
+                        .Where(it => (it.ReportedByUserId != null && companyNonAdminUserIds.Contains(it.ReportedByUserId)) ||
+                                     (it.AssignedToUserId != null && companyNonAdminUserIds.Contains(it.AssignedToUserId)))
+                        .ToListAsync();
+                    foreach (var it in ticketsByCompanyUsers)
+                    {
+                        if (it.ReportedByUserId != null && companyNonAdminUserIds.Contains(it.ReportedByUserId))
+                            it.ReportedByUserId = null;
+                        if (it.AssignedToUserId != null && companyNonAdminUserIds.Contains(it.AssignedToUserId))
+                            it.AssignedToUserId = null;
+                    }
+
+                    var docsByCompanyUsers = await _context.Documents.IgnoreQueryFilters()
+                        .Where(d => d.UploadedByUserId != null && companyNonAdminUserIds.Contains(d.UploadedByUserId))
+                        .ToListAsync();
+                    foreach (var doc in docsByCompanyUsers)
+                    {
+                        doc.UploadedByUserId = null;
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+
+                // =========================================================================
+                // PHASE 2: ORDERED SCOPED DELETION FOR TARGET COMPANY ONLY
+                // =========================================================================
+
+                // 1. Sessions & Tasks of targetCompany
+                if (purgeCompanyTasks && companyTaskIds.Count > 0)
+                {
+                    var companySessions = await _context.Sessions.IgnoreQueryFilters()
+                        .Where(s => companyTaskIds.Contains(s.TaskId))
+                        .ToListAsync();
+                    deletedSessions = companySessions.Count;
+                    if (companySessions.Count > 0)
+                    {
+                        _context.Sessions.RemoveRange(companySessions);
+                        await _context.SaveChangesAsync();
+                    }
+
+                    var companyTasks = await _context.Tasks.IgnoreQueryFilters()
+                        .Where(t => companyTaskIds.Contains(t.Id))
+                        .ToListAsync();
+                    deletedTasks = companyTasks.Count;
+                    if (companyTasks.Count > 0)
+                    {
+                        _context.Tasks.RemoveRange(companyTasks);
+                        await _context.SaveChangesAsync();
+                    }
+
+                    messages.Add($"Berhasil menghapus {deletedTasks} tugas/subtugas dan {deletedSessions} sesi kerja milik perusahaan {targetCompany.Name} ({companyAlias}).");
+                }
+
+                // 2. Projects of targetCompany
+                if (purgeCompanyProjects && companyProjectIds.Count > 0)
+                {
+                    var companyProjects = await _context.Projects.IgnoreQueryFilters()
+                        .Where(p => companyProjectIds.Contains(p.Id))
+                        .ToListAsync();
+                    deletedProjects = companyProjects.Count;
+                    if (companyProjects.Count > 0)
+                    {
+                        _context.Projects.RemoveRange(companyProjects);
+                        await _context.SaveChangesAsync();
+                    }
+                    messages.Add($"Berhasil menghapus {deletedProjects} proyek milik perusahaan {targetCompany.Name}.");
+                }
+
+                // 3. Attendances of targetCompany users
+                if ((purgeCompanyAttendances || purgeCompanyNonAdminUsers) && companyAllUserIds.Count > 0)
+                {
+                    var targetAttendanceUserIds = purgeCompanyAttendances ? companyAllUserIds : companyNonAdminUserIds;
+                    if (targetAttendanceUserIds.Count > 0)
+                    {
+                        var companyAttendances = await _context.Attendances.IgnoreQueryFilters()
+                            .Where(a => targetAttendanceUserIds.Contains(a.UserId))
+                            .ToListAsync();
+                        deletedAttendances = companyAttendances.Count;
+                        if (companyAttendances.Count > 0)
+                        {
+                            _context.Attendances.RemoveRange(companyAttendances);
+                            await _context.SaveChangesAsync();
+                        }
+                    }
+
+                    if (purgeCompanyAttendances)
+                    {
+                        messages.Add($"Berhasil menghapus {deletedAttendances} rekaman presensi perusahaan {targetCompany.Name}.");
+                    }
+                }
+
+                // 4. Notes & Attachments of targetCompany
+                if (purgeCompanyNotes && companyNoteIds.Count > 0)
+                {
+                    var companyAttachments = await _context.NoteAttachments.IgnoreQueryFilters()
+                        .Where(a => companyNoteIds.Contains(a.NoteId))
+                        .ToListAsync();
+                    if (companyAttachments.Count > 0)
+                    {
+                        _context.NoteAttachments.RemoveRange(companyAttachments);
+                    }
+
+                    var companyNotes = await _context.Notes.IgnoreQueryFilters()
+                        .Where(n => companyNoteIds.Contains(n.Id))
+                        .ToListAsync();
+                    deletedNotes = companyNotes.Count;
+                    if (companyNotes.Count > 0)
+                    {
+                        _context.Notes.RemoveRange(companyNotes);
+                    }
+
+                    await _context.SaveChangesAsync();
+                    messages.Add($"Berhasil menghapus {deletedNotes} catatan kerja dan {companyAttachments.Count} lampiran perusahaan {targetCompany.Name}.");
+                }
+
+                // 5. Company-scoped Tool Histories & Notifications (optional)
+                if (purgeCompanyHistories)
+                {
+                    var jsonH = companyJsonHistoryIds.Count > 0
+                        ? await _context.JsonHistories.IgnoreQueryFilters().Where(j => companyJsonHistoryIds.Contains(j.Id)).ToListAsync()
+                        : new List<JsonHistory>();
+                    var sqlH = companySqlHistoryIds.Count > 0
+                        ? await _context.SqlHistories.IgnoreQueryFilters().Where(s => companySqlHistoryIds.Contains(s.Id)).ToListAsync()
+                        : new List<SqlHistory>();
+                    var companyNotifs = await _context.UserNotifications.IgnoreQueryFilters()
+                        .Where(n => n.CompanyId == targetCompanyId)
+                        .ToListAsync();
+
+                    deletedHistories = jsonH.Count + sqlH.Count + companyNotifs.Count;
+                    if (jsonH.Count > 0) _context.JsonHistories.RemoveRange(jsonH);
+                    if (sqlH.Count > 0) _context.SqlHistories.RemoveRange(sqlH);
+                    if (companyNotifs.Count > 0) _context.UserNotifications.RemoveRange(companyNotifs);
+
+                    if (deletedHistories > 0)
+                    {
+                        await _context.SaveChangesAsync();
+                    }
+                    messages.Add($"Berhasil menghapus {deletedHistories} riwayat tool & notifikasi perusahaan {targetCompany.Name}.");
+                }
+
+                // 6. Non-Admin Users of targetCompany (optional; preserves all Admins & all other companies' users)
+                if (purgeCompanyNonAdminUsers && companyDeletableNonAdmins.Count > 0)
+                {
+                    deletedUsers = companyDeletableNonAdmins.Count;
+
+                    var userRoles = await _context.UserRoles.IgnoreQueryFilters()
+                        .Where(ur => companyNonAdminUserIds.Contains(ur.UserId)).ToListAsync();
+                    if (userRoles.Count > 0) _context.UserRoles.RemoveRange(userRoles);
+
+                    var userNotifs = await _context.UserNotifications.IgnoreQueryFilters()
+                        .Where(un => companyNonAdminUserIds.Contains(un.UserId) ||
+                                     (un.CreatedByUserId != null && companyNonAdminUserIds.Contains(un.CreatedByUserId)))
+                        .ToListAsync();
+                    if (userNotifs.Count > 0) _context.UserNotifications.RemoveRange(userNotifs);
+
+                    var userPrefs = await _context.UserNotificationPreferences.IgnoreQueryFilters()
+                        .Where(p => companyNonAdminUserIds.Contains(p.UserId)).ToListAsync();
+                    if (userPrefs.Count > 0) _context.UserNotificationPreferences.RemoveRange(userPrefs);
+
+                    var userSnapshots = await _context.UserBadgeSnapshots.IgnoreQueryFilters()
+                        .Where(ubs => companyNonAdminUserIds.Contains(ubs.UserId)).ToListAsync();
+                    if (userSnapshots.Count > 0) _context.UserBadgeSnapshots.RemoveRange(userSnapshots);
+
+                    var checkIns = await _context.DailyCheckIns.IgnoreQueryFilters()
+                        .Where(d => companyNonAdminUserIds.Contains(d.UserId)).ToListAsync();
+                    if (checkIns.Count > 0) _context.DailyCheckIns.RemoveRange(checkIns);
+
+                    var badges = await _context.UserBadges.IgnoreQueryFilters()
+                        .Where(b => companyNonAdminUserIds.Contains(b.UserId)).ToListAsync();
+                    if (badges.Count > 0) _context.UserBadges.RemoveRange(badges);
+
+                    var claims = await _context.RewardClaims.IgnoreQueryFilters()
+                        .Where(r => companyNonAdminUserIds.Contains(r.UserId)).ToListAsync();
+                    if (claims.Count > 0) _context.RewardClaims.RemoveRange(claims);
+
+                    var refreshTokens = await _context.UserRefreshTokens.IgnoreQueryFilters()
+                        .Where(t => companyNonAdminUserIds.Contains(t.UserId)).ToListAsync();
+                    if (refreshTokens.Count > 0) _context.UserRefreshTokens.RemoveRange(refreshTokens);
+
+                    var announcementReads = await _context.UserAnnouncementReads.IgnoreQueryFilters()
+                        .Where(a => companyNonAdminUserIds.Contains(a.UserId)).ToListAsync();
+                    if (announcementReads.Count > 0) _context.UserAnnouncementReads.RemoveRange(announcementReads);
+
+                    var userMessages = await _context.Messages.IgnoreQueryFilters()
+                        .Where(m => companyNonAdminUserIds.Contains(m.SenderId) || companyNonAdminUserIds.Contains(m.ReceiverId))
+                        .ToListAsync();
+                    if (userMessages.Count > 0) _context.Messages.RemoveRange(userMessages);
+
+                    var ticketComments = await _context.IssueTicketComments.IgnoreQueryFilters()
+                        .Where(c => companyNonAdminUserIds.Contains(c.UserId)).ToListAsync();
+                    if (ticketComments.Count > 0) _context.IssueTicketComments.RemoveRange(ticketComments);
+
+                    var userSessions = await _context.Sessions.IgnoreQueryFilters()
+                        .Where(s => companyNonAdminUserIds.Contains(s.UserId)).ToListAsync();
+                    if (userSessions.Count > 0) _context.Sessions.RemoveRange(userSessions);
+
+                    var userAttendances = await _context.Attendances.IgnoreQueryFilters()
+                        .Where(a => companyNonAdminUserIds.Contains(a.UserId)).ToListAsync();
+                    if (userAttendances.Count > 0) _context.Attendances.RemoveRange(userAttendances);
+
+                    await _context.SaveChangesAsync();
+
+                    _context.Users.RemoveRange(companyDeletableNonAdmins);
+                    await _context.SaveChangesAsync();
+
+                    messages.Add($"Berhasil menghapus {deletedUsers} pengguna non-admin milik perusahaan {targetCompany.Name}.");
+                }
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync();
+                }
+
+                int totalDeleted = deletedTasks + deletedProjects + deletedSessions + deletedAttendances + deletedNotes + deletedUsers + deletedHistories;
+
+                return Ok(new
+                {
+                    success = true,
+                    message = $"Pembersihan parsial perusahaan {targetCompany.Name} (RESET-PARTIAL-{companyAlias}) berhasil! {totalDeleted} rekaman dihapus, sementara seluruh data perusahaan lainnya tetap utuh tanpa perlu eksport/import ulang.",
+                    data = new DataPurgeResultDto(
+                        true,
+                        totalDeleted,
+                        deletedTasks,
+                        deletedProjects,
+                        deletedSessions,
+                        deletedAttendances,
+                        deletedNotes,
+                        deletedUsers,
+                        deletedHistories,
+                        messages
+                    )
+                });
+            }
+            catch (Exception ex)
+            {
+                if (transaction != null)
+                {
+                    await transaction.RollbackAsync();
+                }
+                return StatusCode(500, new
+                {
+                    success = false,
+                    message = $"Gagal memproses pembersihan parsial perusahaan {targetCompany.Name}: {ex.Message}",
+                    error = ex.ToString()
+                });
+            }
+        });
+    }
+
+    public static string BuildCompanyAlias(Company company)
+    {
+        var raw = !string.IsNullOrWhiteSpace(company.Code) ? company.Code : company.Name;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return $"COMPANY-{company.Id}";
+        }
+
+        var sb = new System.Text.StringBuilder();
+        bool lastWasDash = false;
+        foreach (var ch in raw.Trim().ToUpperInvariant())
+        {
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')
+            {
+                sb.Append(ch);
+                lastWasDash = false;
+            }
+            else if (!lastWasDash && sb.Length > 0)
+            {
+                sb.Append('-');
+                lastWasDash = true;
+            }
+        }
+
+        var cleaned = sb.ToString().Trim('-', '_');
+        return string.IsNullOrEmpty(cleaned) ? $"COMPANY-{company.Id}" : cleaned;
+    }
+
+    private static Dictionary<int, string> BuildUniqueCompanyAliases(IReadOnlyList<Company> companies)
+    {
+        var baseAliases = companies.ToDictionary(c => c.Id, BuildCompanyAlias);
+        var aliasCounts = baseAliases.Values
+            .GroupBy(a => a, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
+        var result = new Dictionary<int, string>(companies.Count);
+        foreach (var c in companies)
+        {
+            var baseAlias = baseAliases[c.Id];
+            result[c.Id] = aliasCounts[baseAlias] > 1 ? $"{baseAlias}-{c.Id}" : baseAlias;
+        }
+        return result;
+    }
+
+    private static HashSet<int> ResolveCompanyTaskIds(
+        int companyId,
+        IReadOnlyList<WorkTask> allTasks,
+        HashSet<int> companyProjectIds)
+    {
+        var taskIds = new HashSet<int>();
+        foreach (var t in allTasks)
+        {
+            if (t.CompanyId == companyId ||
+                (t.CompanyId == null && t.ProjectId.HasValue && companyProjectIds.Contains(t.ProjectId.Value)))
+            {
+                taskIds.Add(t.Id);
+            }
+        }
+
+        bool added;
+        do
+        {
+            added = false;
+            foreach (var t in allTasks)
+            {
+                if (!taskIds.Contains(t.Id) &&
+                    (t.CompanyId == null || t.CompanyId == companyId) &&
+                    t.ParentTaskId.HasValue &&
+                    taskIds.Contains(t.ParentTaskId.Value))
+                {
+                    taskIds.Add(t.Id);
+                    added = true;
+                }
+            }
+        } while (added);
+
+        return taskIds;
     }
 
     private static bool IsAdminUser(AppUser u)

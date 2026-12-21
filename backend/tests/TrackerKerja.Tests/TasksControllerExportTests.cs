@@ -189,27 +189,30 @@ public class TasksControllerExportTests
         using var ms = new MemoryStream(excelBytes);
         using var wb = new XLWorkbook(ms);
 
-        var ws = wb.Worksheets.FirstOrDefault(w => w.Name == "Daftar Tugas");
-        ws.Should().NotBeNull("Standard export must produce 'Daftar Tugas' sheet");
+        // Matches Task Tracker v2.xlsx: Lookup (hidden), RealTime_Dashboard, plus per-PIC sheets
+        wb.Worksheets.FirstOrDefault(w => w.Name == "Lookup").Should().NotBeNull();
+        wb.Worksheet("Lookup").Visibility.Should().Be(XLWorksheetVisibility.Hidden);
+        wb.Worksheets.FirstOrDefault(w => w.Name == "RealTime_Dashboard").Should().NotBeNull();
 
-        // Must contain all 3 tasks across both MaktabIT and Elistec (Row 4, 5, 6)
-        var lastRow = ws!.LastRowUsed()?.RowNumber() ?? 0;
-        lastRow.Should().Be(6, "Row 3 header + 3 task data rows (rows 4..6)");
+        var personSheets = wb.Worksheets.Where(w => w.Name != "Lookup" && w.Name != "RealTime_Dashboard").ToList();
+        personSheets.Should().HaveCount(2, "2 distinct PICs: Dev MaktabIT and Dev Elistec");
 
-        // Verify all 3 tasks exist across rows 4..6 (Col 3 is Judul Tugas)
-        var titles = new[] { ws.Cell(4, 3).GetString(), ws.Cell(5, 3).GetString(), ws.Cell(6, 3).GetString() };
+        // Collect all exported task titles across PIC sheets (Col 4 = title, Row 2+)
+        var titles = personSheets
+            .SelectMany(ws => ws.RowsUsed().Skip(1).Select(r => r.Cell(4).GetString()))
+            .ToList();
+        titles.Should().HaveCount(3);
         titles.Should().Contain(new[] { "Tugas Core 1 MaktabIT", "Tugas Internal MaktabIT", "Tugas Portal Elistec" });
 
-        // Verify 9 standard headers on row 3
-        ws.Cell(3, 1).GetString().Should().Be("No");
-        ws.Cell(3, 2).GetString().Should().Be("Proyek");
-        ws.Cell(3, 3).GetString().Should().Be("Judul Tugas");
-        ws.Cell(3, 4).GetString().Should().Be("Prioritas");
-        ws.Cell(3, 5).GetString().Should().Be("Status");
-        ws.Cell(3, 6).GetString().Should().Be("Progres (%)");
-        ws.Cell(3, 7).GetString().Should().Be("PIC");
-        ws.Cell(3, 8).GetString().Should().Be("Tenggat Waktu");
-        ws.Cell(3, 9).GetString().Should().Be("Kendala & Solusi");
+        // Verify 26 Task Tracker v2 headers on row 1
+        var sampleSheet = personSheets[0];
+        sampleSheet.Cell(1, 1).GetString().Should().Be("No.");
+        sampleSheet.Cell(1, 2).GetString().Should().Be("project_name");
+        sampleSheet.Cell(1, 4).GetString().Should().Be("title");
+        sampleSheet.Cell(1, 5).GetString().Should().Be("status");
+        sampleSheet.Cell(1, 10).GetString().Should().Be("progress");
+        sampleSheet.Cell(1, 25).GetString().Should().Be("kode_task");
+        sampleSheet.Cell(1, 26).GetString().Should().Be("Milestone");
     }
 
     [Fact]
@@ -230,12 +233,14 @@ public class TasksControllerExportTests
 
         using var ms = new MemoryStream(excelBytes);
         using var wb = new XLWorkbook(ms);
-        var ws = wb.Worksheet("Daftar Tugas");
+        var personSheets = wb.Worksheets.Where(w => w.Name != "Lookup" && w.Name != "RealTime_Dashboard").ToList();
+        personSheets.Should().HaveCount(1);
+        var ws = personSheets[0];
 
-        // Should only have 1 task (Elistec) at row 4
+        // Should only have 1 task (Elistec) at row 2
         var lastRow = ws.LastRowUsed()?.RowNumber() ?? 0;
-        lastRow.Should().Be(4, "Row 3 header + 1 task data row for Elistec (row 4)");
-        ws.Cell(4, 3).GetString().Should().Be("Tugas Portal Elistec");
+        lastRow.Should().Be(2, "Row 1 header + 1 task data row for Elistec (row 2)");
+        ws.Cell(2, 4).GetString().Should().Be("Tugas Portal Elistec");
     }
 
     [Fact]
@@ -256,12 +261,14 @@ public class TasksControllerExportTests
 
         using var ms = new MemoryStream(excelBytes);
         using var wb = new XLWorkbook(ms);
-        var ws = wb.Worksheet("Daftar Tugas");
+        var personSheets = wb.Worksheets.Where(w => w.Name != "Lookup" && w.Name != "RealTime_Dashboard").ToList();
+        personSheets.Should().HaveCount(1);
+        var ws = personSheets[0];
 
         // Should only include Task 1 (Project 101). Task 2 (Project 102) and Task 3 (Company 2) excluded!
         var lastRow = ws.LastRowUsed()?.RowNumber() ?? 0;
-        lastRow.Should().Be(4, "Row 3 header + 1 task row managed by pm-1 (row 4)");
-        ws.Cell(4, 3).GetString().Should().Be("Tugas Core 1 MaktabIT");
+        lastRow.Should().Be(2, "Row 1 header + 1 task row managed by pm-1 (row 2)");
+        ws.Cell(2, 4).GetString().Should().Be("Tugas Core 1 MaktabIT");
     }
 
     [Fact]
@@ -319,6 +326,8 @@ public class TasksControllerExportTests
 
         var wsLookup = wb.Worksheet("Lookup");
         wsLookup.Should().NotBeNull();
+        wsLookup.Visibility.Should().Be(XLWorksheetVisibility.Hidden);
+        wsTemplate.SheetView.SplitRow.Should().Be(1);
 
         // 3 tasks across companies
         var lastRow = wsTemplate.LastRowUsed()?.RowNumber() ?? 0;
@@ -331,8 +340,10 @@ public class TasksControllerExportTests
         var armsTitles = new[] { wsTemplate.Cell(2, 3).GetString(), wsTemplate.Cell(3, 3).GetString(), wsTemplate.Cell(4, 3).GetString() };
         armsTitles.Should().Contain(new[] { "Tugas Core 1 MaktabIT", "Tugas Internal MaktabIT", "Tugas Portal Elistec" });
 
-        var armsCodes = new[] { wsTemplate.Cell(2, 23).GetString(), wsTemplate.Cell(3, 23).GetString(), wsTemplate.Cell(4, 23).GetString() };
-        armsCodes.Should().Contain(new[] { "TK-0001", "TK-0002", "TK-0003" });
+        // task_code must remain empty unless explicitly tagged via code:... (matching official ARMS export format)
+        wsTemplate.Cell(2, 23).IsEmpty().Should().BeTrue();
+        wsTemplate.Cell(3, 23).IsEmpty().Should().BeTrue();
+        wsTemplate.Cell(4, 23).IsEmpty().Should().BeTrue();
     }
 
     [Fact]

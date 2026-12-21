@@ -1,3 +1,5 @@
+using System.Net;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,11 +17,33 @@ public class SqlToolsController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly ISqlFormatterService _formatterService;
+    private readonly ICurrentTenantService? _tenantService;
 
-    public SqlToolsController(AppDbContext context, ISqlFormatterService formatterService)
+    public SqlToolsController(
+        AppDbContext context,
+        ISqlFormatterService formatterService,
+        ICurrentTenantService? tenantService = null)
     {
         _context = context;
         _formatterService = formatterService;
+        _tenantService = tenantService;
+    }
+
+    private async Task SyncPostgresSequenceAsync(string tableName)
+    {
+        if (!_context.Database.IsRelational()) return;
+        var providerName = _context.Database.ProviderName ?? string.Empty;
+        if (!providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase)) return;
+
+        try
+        {
+            await _context.Database.ExecuteSqlRawAsync(
+                $"SELECT setval(pg_get_serial_sequence('{tableName}', 'id'), COALESCE((SELECT MAX(id) FROM {tableName}), 1), (SELECT COUNT(*) > 0 FROM {tableName}));");
+        }
+        catch
+        {
+            // Ignore if sequence does not exist
+        }
     }
 
     [HttpPost("format")]
@@ -32,23 +56,76 @@ public class SqlToolsController : ControllerBase
 
         var result = _formatterService.Format(request);
 
+        int? savedNoteId = null;
         if (!string.IsNullOrWhiteSpace(request.Name))
         {
-            var history = new SqlHistory
+            // 1. Simpan sebagai Catatan (WorkNote)
+            var userId = _tenantService?.UserId ?? User?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var companyId = _tenantService?.CompanyId;
+            if (!companyId.HasValue && !string.IsNullOrEmpty(userId))
             {
-                Name = request.Name.Trim(),
-                Content = result.FormattedSql,
-                Dialect = result.Dialect,
+                companyId = await _context.Users
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(u => u.Id == userId)
+                    .Select(u => u.CompanyId)
+                    .FirstOrDefaultAsync();
+            }
+
+            var dialectLabel = WebUtility.HtmlEncode(result.Dialect ?? request.Dialect ?? "SQL");
+            var encodedSql = WebUtility.HtmlEncode(result.FormattedSql);
+            var note = new WorkNote
+            {
+                Title = request.Name.Trim(),
+                ContentHtml = $"<p><strong>SQL Beautifier ({dialectLabel})</strong></p><pre><code class=\"language-sql\">{encodedSql}</code></pre>",
+                Category = "SQL",
+                Color = "#0EA5E9",
+                IsPinned = false,
                 TaskId = request.TaskId,
-                CreatedAt = DateTimeOffset.UtcNow
+                CompanyId = companyId,
+                AuthorUserId = userId,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow
             };
-            _context.SqlHistories.Add(history);
-            await _context.SaveChangesAsync();
+
+            await SyncPostgresSequenceAsync("notes");
+            _context.Notes.Add(note);
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                await SyncPostgresSequenceAsync("notes");
+                await _context.SaveChangesAsync();
+            }
+            savedNoteId = note.Id;
+
+            // 2. Simpan juga ke riwayat SQL (non-fatal jika tabel history bermasalah)
+            try
+            {
+                await SyncPostgresSequenceAsync("sql_histories");
+                var history = new SqlHistory
+                {
+                    Name = request.Name.Trim(),
+                    Content = result.FormattedSql,
+                    Dialect = result.Dialect,
+                    TaskId = request.TaskId,
+                    CreatedAt = DateTimeOffset.UtcNow
+                };
+                _context.SqlHistories.Add(history);
+                await _context.SaveChangesAsync();
+            }
+            catch
+            {
+                // Pastikan penyimpanan catatan tetap berhasil meskipun riwayat gagal
+            }
         }
 
         return Ok(new
         {
             success = true,
+            savedNoteId,
             data = result
         });
     }

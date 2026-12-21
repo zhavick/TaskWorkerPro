@@ -1,4 +1,4 @@
-# Panduan Pengujian API dengan Postman (TaskWorker Pro v2.0)
+# Panduan Pengujian API dengan Postman (TaskWorker Pro v4.9)
 
 Dokumen ini memuat petunjuk resmi penggunaan **Postman Collection** dan **Postman Environment** untuk pengujian otomatis (automated testing) seluruh endpoint sistem **TaskWorker Pro (TrackerKerja Modern)**.
 
@@ -151,3 +151,32 @@ Jika telah menginstal `newman`:
 npm install -g newman
 newman run TrackerKerja_Postman_Collection.json -e TrackerKerja_Postman_Environment.json --delay-request 100
 ```
+
+---
+
+## 7. Endpoint Tambahan v4.6 – v4.9 untuk Pengujian Manual / Postman
+
+| Method | Endpoint | Deskripsi |
+| :--- | :--- | :--- |
+| `GET` | `/api/workload-planner/gantt` | Mengambil timeline Gantt, daftar proyek, tugas, ketergantungan (`dependencies`), indikator `isBlocked`, dan konflik jadwal. |
+| `POST` | `/api/workload-planner/dependencies` | Menambahkan relasi ketergantungan tugas (`FinishToStart`, `StartToStart`, `FinishToFinish`, `Blocker`) dengan validasi anti-*circular dependency*. |
+| `PUT` | `/api/workload-planner/tasks/{taskId}/schedule` | Memperbarui jadwal mulai/tenggat, progress, atau alokasi PIC tugas langsung dari Gantt & Workload Planner. |
+| `GET` | `/api/workload-planner/capacity` | Mengambil kapasitas beban kerja mingguan tim (40 jam/minggu), filter skill (`?skill=`), utilisasi, dan daftar *unassigned tasks*. |
+| `GET/POST` | `/api/workload-planner/export-excel` · `/import-template` · `/import-excel` | Ekspor multi-sheet jadwal Gantt/ketergantungan/kapasitas ke `.xlsx` serta unduh template & impor ketergantungan Excel. |
+| `GET/POST` | `/api/sign-offs` | Mengambil daftar dokumen Sign-Off UAT & BAST Digital beserta KPI ringkasan, atau membuat dokumen baru (`BAST-YYYYMM-XXXX` / `UAT-YYYYMM-XXXX`). |
+| `POST` | `/api/sign-offs/{id}/submit` | Mengajukan (atau mengajukan ulang pasca-revisi) dokumen deliverable untuk persetujuan klien. |
+| `POST` | `/api/sign-offs/{id}/decision` | Memproses keputusan klien (`Approve` dengan segel SHA-256 `DigitalSignatureHash`, `RequestRevision`, atau `Reject`). |
+| `GET/POST` | `/api/sign-offs/export-excel` · `/import-template` · `/import-excel` | Ekspor rekap dokumen UAT & BAST Digital ke `.xlsx` serta unduh template & impor daftar dokumen deliverable Excel. |
+| `GET/PUT` | `/api/companies/module-matrix` | Mengambil dan memperbarui secara massal Matriks Modul Perusahaan (`enableDms`, `enableTicketing`, `enableInvoicing`, `enableWorkload`, `enableSignOff`). |
+| `GET` | `/api/members/{id}` | Mengambil profil publik anggota (halaman `/profile/[id]`) (foto & cover, *last login*, ringkasan statistik tugas, proyek aktif, karir, skill, dan chart kinerja). |
+| `GET` | `/api/projects/share-targets?excludeCompanyId={id}` | Mengambil seluruh perusahaan client terdaftar beserta daftar user & status `canLogin`. |
+| `PUT` | `/api/projects/{id}/share` | Membagikan proyek ke perusahaan client terpilih (`clientCompanyId`, `isSharedWithClient`, `sharedCompanyIds`, `targetUserIds`). |
+| `GET` | `/api/profile/notification-preferences` | Mengambil preferensi notifikasi per pengguna (4 kategori). |
+| `PUT` | `/api/profile/notification-preferences` | Memperbarui toggle preferensi notifikasi pengguna. |
+| `POST` | `/api/sync/compare` | Membandingkan jumlah data Host vs Child (termasuk Invoice, Item Invoice, Pembayaran Invoice, & Master Item Invoice). |
+| `POST` | `/api/sync/export/prepare` | Menyiapkan ekspor `.ZIP`/`.SQL`; otomatis memecah ke part 100 MB bila > 200 MB. |
+| `GET` | `/api/sync/export/part/{token}/{partNumber}` | Mengunduh bagian (part) paket ekspor sinkronisasi. |
+| `POST` | `/api/sync/receive-file-chunk` | Menerima streaming berkas lampiran per chunk (20 MB) pada sinkronisasi multi-batch skala besar. |
+| `GET` | `/api/settings/maintenance/stats` | Mengambil statistik rekod operasional serta daftar perusahaan yang memiliki task (`companiesWithTasks`) beserta kata kunci `RESET-PARTIAL-<COMPANY ALIAS>`. |
+| `POST` | `/api/settings/maintenance/purge` | Menjalankan pembersihan data: `RESET-TOTAL` (penuh), `RESET-PARTIAL-<COMPANY ALIAS>` (terisolasi pada perusahaan ber-task), atau `KONFIRMASI` (modular global). |
+| `GET` | `/api/tasks/duplicates` | Mendeteksi daftar tugas terduplikasi. |

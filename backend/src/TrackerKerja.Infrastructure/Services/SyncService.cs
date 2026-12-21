@@ -67,8 +67,13 @@ public class SyncService : ISyncService
         var totalAttendances = await _context.Attendances.IgnoreQueryFilters().CountAsync();
         var totalBadges = await _context.MasterBadges.IgnoreQueryFilters().CountAsync();
         var totalInvoices = await _context.Invoices.IgnoreQueryFilters().CountAsync();
+        var totalInvoiceItems = await _context.InvoiceItems.IgnoreQueryFilters().CountAsync();
+        var totalInvoicePayments = await _context.InvoicePayments.IgnoreQueryFilters().CountAsync();
+        var totalMasterInvoiceItems = await _context.MasterInvoiceItems.IgnoreQueryFilters().CountAsync();
         var totalDocuments = await _context.Documents.IgnoreQueryFilters().CountAsync();
         var totalMessages = await _context.Messages.IgnoreQueryFilters().CountAsync();
+        var totalTaskDependencies = await _context.TaskDependencies.IgnoreQueryFilters().CountAsync();
+        var totalDeliverableSignOffs = await _context.DeliverableSignOffs.IgnoreQueryFilters().CountAsync();
 
         var totalUploadsSize = CalculateDirectorySize(_uploadBasePath);
 
@@ -87,12 +92,28 @@ public class SyncService : ISyncService
             TotalAttendances = totalAttendances,
             TotalBadges = totalBadges,
             TotalInvoices = totalInvoices,
+            TotalInvoiceItems = totalInvoiceItems,
+            TotalInvoicePayments = totalInvoicePayments,
+            TotalMasterInvoiceItems = totalMasterInvoiceItems,
             TotalDocuments = totalDocuments,
             TotalMessages = totalMessages,
+            TotalTaskDependencies = totalTaskDependencies,
+            TotalDeliverableSignOffs = totalDeliverableSignOffs,
             TotalUploadsSizeBytes = totalUploadsSize,
             Ready = true,
             ResponseLatencyMs = 0
         };
+    }
+
+    /// <summary>
+    /// Membandingkan jumlah total data antara server lokal (child) dan host induk
+    /// sebelum sinkronisasi, agar data tidak tertimpa oleh data yang tidak sesuai.
+    /// </summary>
+    public async Task<SyncCompareResult> CompareWithHostAsync(string hostUrl, string apiKey, bool allowUntrustedSsl = false)
+    {
+        var host = await PingRemoteHostAsync(hostUrl, apiKey, allowUntrustedSsl);
+        var local = await GetLocalPingInfoAsync();
+        return SyncCompareResult.Create(local, host);
     }
 
     public async Task<SyncPingResponse> PingRemoteHostAsync(string hostUrl, string apiKey, bool allowUntrustedSsl = false)
@@ -390,10 +411,9 @@ public class SyncService : ISyncService
             var mergedCount = 0;
             if (dataEntry != null)
             {
-                using var dataReader = new StreamReader(dataEntry.Open(), Encoding.UTF8);
-                var dataJson = await dataReader.ReadToEndAsync();
-                var data = JsonSerializer.Deserialize<SyncDatabaseData>(dataJson, JsonOptions) ?? new SyncDatabaseData();
-                mergedCount = await MergeDatabaseDataAsync(data);
+                await using var dataStream = dataEntry.Open();
+                var data = await JsonSerializer.DeserializeAsync<SyncDatabaseData>(dataStream, JsonOptions) ?? new SyncDatabaseData();
+                mergedCount = await MergeDatabaseDataInBatchesAsync(data);
             }
             else if (sqlEntry != null)
             {
@@ -580,7 +600,7 @@ public class SyncService : ISyncService
                 await using var transaction = await _context.Database.BeginTransactionAsync();
                 try
                 {
-                    merged = await MergeDatabaseDataAsync(parsed.Data);
+                    merged = await MergeDatabaseDataInBatchesAsync(parsed.Data);
                     rolesLinked = await MergeUserRolesAsync(parsed.UserRoles);
                     await transaction.CommitAsync();
                 }
@@ -594,7 +614,7 @@ public class SyncService : ISyncService
         }
         else
         {
-            merged = await MergeDatabaseDataAsync(parsed.Data);
+            merged = await MergeDatabaseDataInBatchesAsync(parsed.Data);
             rolesLinked = await MergeUserRolesAsync(parsed.UserRoles);
         }
 
@@ -697,6 +717,8 @@ public class SyncService : ISyncService
                 EnableDms = c.EnableDms,
                 EnableTicketing = c.EnableTicketing,
                 EnableInvoicing = c.EnableInvoicing,
+                EnableWorkload = c.EnableWorkload,
+                EnableSignOff = c.EnableSignOff,
                 MaxStorageSizeBytes = c.MaxStorageSizeBytes,
                 MaxUploadFileSizeBytes = c.MaxUploadFileSizeBytes,
                 CreatedAt = c.CreatedAt
@@ -1286,6 +1308,62 @@ public class SyncService : ISyncService
                 UpdatedAt = h.UpdatedAt
             }).ToListAsync();
 
+        var taskDependencies = await _context.TaskDependencies.IgnoreQueryFilters()
+            .Select(td => new TaskDependencySyncDto
+            {
+                Id = td.Id,
+                CompanyId = td.CompanyId,
+                ProjectId = td.ProjectId,
+                PredecessorTaskId = td.PredecessorTaskId,
+                SuccessorTaskId = td.SuccessorTaskId,
+                DependencyType = td.DependencyType,
+                LagDays = td.LagDays,
+                Notes = td.Notes,
+                CreatedByUserId = td.CreatedByUserId,
+                CreatedAt = td.CreatedAt
+            }).ToListAsync();
+
+        var deliverableSignOffs = await _context.DeliverableSignOffs.IgnoreQueryFilters()
+            .Select(s => new DeliverableSignOffSyncDto
+            {
+                Id = s.Id,
+                DocumentNumber = s.DocumentNumber,
+                Title = s.Title,
+                SignOffType = s.SignOffType,
+                MilestoneName = s.MilestoneName,
+                Description = s.Description,
+                DeliverableItemsJson = s.DeliverableItemsJson,
+                AttachmentUrl = s.AttachmentUrl,
+                Status = s.Status,
+                CompanyId = s.CompanyId,
+                ProjectId = s.ProjectId,
+                ClientCompanyId = s.ClientCompanyId,
+                ClientName = s.ClientName,
+                ClientRepresentativeName = s.ClientRepresentativeName,
+                ClientRepresentativeTitle = s.ClientRepresentativeTitle,
+                SubmittedByUserId = s.SubmittedByUserId,
+                SubmittedAt = s.SubmittedAt,
+                ReviewedByUserId = s.ReviewedByUserId,
+                ReviewedAt = s.ReviewedAt,
+                DecisionNotes = s.DecisionNotes,
+                DigitalSignatureHash = s.DigitalSignatureHash,
+                RevisionCount = s.RevisionCount,
+                CreatedAt = s.CreatedAt,
+                UpdatedAt = s.UpdatedAt
+            }).ToListAsync();
+
+        var deliverableSignOffHistories = await _context.DeliverableSignOffHistories.IgnoreQueryFilters()
+            .Select(h => new DeliverableSignOffHistorySyncDto
+            {
+                Id = h.Id,
+                SignOffId = h.SignOffId,
+                ActorUserId = h.ActorUserId,
+                ActorName = h.ActorName,
+                Action = h.Action,
+                Notes = h.Notes,
+                CreatedAt = h.CreatedAt
+            }).ToListAsync();
+
         var data = new SyncDatabaseData
         {
             Companies = companies,
@@ -1322,7 +1400,10 @@ public class SyncService : ISyncService
             MasterItemCategories = masterItemCategories,
             TimesheetPeriods = timesheetPeriods,
             CompanyTimesheetConfigs = companyTimesheetConfigs,
-            Holidays = holidays
+            Holidays = holidays,
+            TaskDependencies = taskDependencies,
+            DeliverableSignOffs = deliverableSignOffs,
+            DeliverableSignOffHistories = deliverableSignOffHistories
         };
 
         var entityCount = companies.Count + roles.Count + users.Count + userRoles.Count + categories.Count + priorities.Count +
@@ -1332,7 +1413,8 @@ public class SyncService : ISyncService
                           projects.Count + tasks.Count + sessions.Count + attendances.Count +
                           notes.Count + attachments.Count + documents.Count + messages.Count +
                           issueTickets.Count + issueTicketComments.Count + invoices.Count + invoiceItems.Count + invoicePayments.Count +
-                          masterInvoiceItems.Count + masterItemCategories.Count + timesheetPeriods.Count + companyTimesheetConfigs.Count + holidays.Count;
+                          masterInvoiceItems.Count + masterItemCategories.Count + timesheetPeriods.Count + companyTimesheetConfigs.Count + holidays.Count +
+                          taskDependencies.Count + deliverableSignOffs.Count + deliverableSignOffHistories.Count;
 
         string? filesZipBase64 = null;
         if (includeFiles)
@@ -1378,7 +1460,8 @@ public class SyncService : ISyncService
                 "email_templates", "system_settings", "announcements", "projects", "tasks",
                 "sessions", "attendances", "notes", "note_attachments", "documents",
                 "issue_tickets", "issue_ticket_comments", "invoices", "invoice_items", "invoice_payments",
-                "master_invoice_items", "master_item_categories", "user_messages", "timesheet_periods", "company_timesheet_configs", "holidays"
+                "master_invoice_items", "master_item_categories", "user_messages", "timesheet_periods", "company_timesheet_configs", "holidays",
+                "task_dependencies", "deliverable_sign_offs", "deliverable_sign_off_histories"
             }
         };
 
@@ -1480,15 +1563,107 @@ public class SyncService : ISyncService
         }
     }
 
+    private async Task<int> MergeDatabaseDataInBatchesAsync(
+        SyncDatabaseData data,
+        int maxRecordsPerBatch = SyncBatchPlanner.DefaultMaxRecordsPerBatch)
+    {
+        var totalCount = SyncBatchPlanner.CountTotalRecords(data);
+        if (totalCount <= maxRecordsPerBatch)
+        {
+            return await MergeDatabaseDataAsync(data);
+        }
+
+        var slices = SyncBatchPlanner.PartitionDataByDomainAndTime(data, maxRecordsPerBatch);
+        var totalMerged = 0;
+        for (int i = 0; i < slices.Count; i++)
+        {
+            var slice = slices[i];
+            var progressPct = 18 + (int)Math.Round((i + 1.0) / Math.Max(1, slices.Count) * 78.0);
+            SyncImportJobTracker.UpdateCurrentProgress(
+                Math.Clamp(progressPct, 18, 96),
+                $"Memproses Batch {i + 1}/{slices.Count}: {slice.DomainLabel} (Periode {slice.PeriodLabel})...",
+                totalMerged);
+
+            totalMerged += await MergeDatabaseDataAsync(slice.Data);
+            _context.ChangeTracker.Clear();
+            await Task.Yield();
+        }
+
+        return totalMerged;
+    }
+
     public async Task<SyncOperationResult> PushToHostAsync(SyncPushRequest request, string? triggeredByUserId)
     {
         var cleanUrl = request.HostUrl.TrimEnd('/');
         var candidates = await GetCandidateApiKeysAsync(request.ApiKey);
 
-        var payload = await PrepareSyncPayloadAsync(request.IncludeFiles);
+        if (request.IncludeFiles)
+        {
+            ConsolidateLocalUploads();
+        }
+
+        // Ambil data DB tanpa menggabungkan seluruh uploads/ ke satu string Base64 raksasa
+        var dbOnlyPayload = await PrepareSyncPayloadAsync(includeFiles: false);
+        var fileBatches = request.IncludeFiles
+            ? SyncBatchPlanner.PlanFileUploadBatches(_uploadBasePath)
+            : Array.Empty<SyncFileBatchSlice>();
+
+        long uploadsSize = fileBatches.Sum(b => b.TotalRawBytes);
+        int totalEntities = dbOnlyPayload.Manifest.EntityCount;
+
+        bool shouldBatchProactively =
+            totalEntities > SyncBatchPlanner.DefaultMaxRecordsPerBatch ||
+            fileBatches.Count > 1 ||
+            (fileBatches.Count == 1 &&
+             (fileBatches[0].RequiresBinaryChunkStream ||
+              fileBatches[0].TotalRawBytes > SyncBatchPlanner.DefaultMaxRawFileBatchBytes));
+
+        if (shouldBatchProactively)
+        {
+            return await ExecuteBatchedPushToHostAsync(
+                request,
+                cleanUrl,
+                candidates,
+                dbOnlyPayload,
+                uploadsSize,
+                triggeredByUserId,
+                SyncBatchPlanner.DefaultMaxRecordsPerBatch,
+                SyncBatchPlanner.DefaultMaxRawFileBatchBytes);
+        }
+
+        string? singleZipBase64 = null;
+        if (request.IncludeFiles && fileBatches.Count == 1)
+        {
+            singleZipBase64 = await SyncBatchPlanner.BuildFilesZipBase64Async(fileBatches[0].Files);
+            // Jika hasil Base64 melebihi ambang aman System.Text.Json (~120 MB chars), alihkan ke mode batch
+            if (singleZipBase64.Length > 120_000_000)
+            {
+                return await ExecuteBatchedPushToHostAsync(
+                    request,
+                    cleanUrl,
+                    candidates,
+                    dbOnlyPayload,
+                    uploadsSize,
+                    triggeredByUserId,
+                    SyncBatchPlanner.DefaultMaxRecordsPerBatch,
+                    SyncBatchPlanner.DefaultMaxRawFileBatchBytes);
+            }
+        }
+
+        var singlePayload = dbOnlyPayload with
+        {
+            Manifest = dbOnlyPayload.Manifest with
+            {
+                IncludesFiles = request.IncludeFiles,
+                UploadsSizeBytes = uploadsSize
+            },
+            FilesZipBase64 = singleZipBase64
+        };
+
         HttpResponseMessage? response = null;
         string? successfulKey = null;
         string? lastError = null;
+        Exception? lastException = null;
 
         foreach (var candidateKey in candidates)
         {
@@ -1498,25 +1673,52 @@ public class SyncService : ISyncService
 
             try
             {
-                response = await client.PostAsJsonAsync($"{cleanUrl}/api/sync/receive{queryParams}", payload, JsonOptions);
+                response = await client.PostAsJsonAsync($"{cleanUrl}/api/sync/receive{queryParams}", singlePayload, JsonOptions);
                 if (response.IsSuccessStatusCode)
                 {
                     successfulKey = candidateKey;
                     break;
                 }
-                else
+
+                lastError = await response.Content.ReadAsStringAsync();
+                if (SyncBatchPlanner.IsPayloadTooLargeError(null, response.StatusCode, lastError))
                 {
-                    lastError = await response.Content.ReadAsStringAsync();
-                    if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized &&
-                        response.StatusCode != System.Net.HttpStatusCode.Forbidden)
-                    {
-                        break;
-                    }
+                    _logger?.LogWarning("Single-shot push ditolak karena ukuran payload terlalu besar ({Status}). Beralih ke mode multi-batch data & waktu...", response.StatusCode);
+                    return await ExecuteBatchedPushToHostAsync(
+                        request,
+                        cleanUrl,
+                        new List<string> { candidateKey },
+                        dbOnlyPayload,
+                        uploadsSize,
+                        triggeredByUserId,
+                        maxRecordsPerBatch: 300,
+                        maxRawFileBatchBytes: 10L * 1024 * 1024);
+                }
+
+                if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized &&
+                    response.StatusCode != System.Net.HttpStatusCode.Forbidden)
+                {
+                    break;
                 }
             }
             catch (Exception ex)
             {
+                lastException = ex;
                 lastError = ex.Message;
+
+                if (SyncBatchPlanner.IsPayloadTooLargeError(ex))
+                {
+                    _logger?.LogWarning(ex, "Single-shot push melebihi batas ukuran JSON ({Msg}). Otomatis beralih ke mode multi-batch berdasarkan pembagian data & waktu...", ex.Message);
+                    return await ExecuteBatchedPushToHostAsync(
+                        request,
+                        cleanUrl,
+                        candidates,
+                        dbOnlyPayload,
+                        uploadsSize,
+                        triggeredByUserId,
+                        maxRecordsPerBatch: 300,
+                        maxRawFileBatchBytes: 10L * 1024 * 1024);
+                }
             }
         }
 
@@ -1555,9 +1757,9 @@ public class SyncService : ISyncService
             Direction = SyncDirection.Push,
             Status = opResult.Success ? SyncStatus.Success : SyncStatus.Failed,
             TargetHost = cleanUrl,
-            TotalRecordsSynced = payload.Manifest.EntityCount,
-            FileSizeBytes = payload.Manifest.UploadsSizeBytes,
-            SummaryJson = JsonSerializer.Serialize(new { payload.Manifest.EntityCount, request.IncludeFiles }),
+            TotalRecordsSynced = singlePayload.Manifest.EntityCount,
+            FileSizeBytes = uploadsSize,
+            SummaryJson = JsonSerializer.Serialize(new { singlePayload.Manifest.EntityCount, request.IncludeFiles, Mode = "Single" }),
             TriggeredByUserId = triggeredByUserId
         });
         await _context.SaveChangesAsync();
@@ -1565,14 +1767,504 @@ public class SyncService : ISyncService
         return opResult;
     }
 
+    private async Task<SyncOperationResult> ExecuteBatchedPushToHostAsync(
+        SyncPushRequest request,
+        string cleanUrl,
+        List<string> candidateKeys,
+        SyncPayload dbOnlyPayload,
+        long uploadsSize,
+        string? triggeredByUserId,
+        int maxRecordsPerBatch,
+        long maxRawFileBatchBytes)
+    {
+        var dataSlices = SyncBatchPlanner.PartitionDataByDomainAndTime(dbOnlyPayload.Data, maxRecordsPerBatch);
+        var fileSlices = request.IncludeFiles
+            ? SyncBatchPlanner.PlanFileUploadBatches(_uploadBasePath, maxRawFileBatchBytes)
+            : Array.Empty<SyncFileBatchSlice>();
+
+        var totalPlannedBatches = Math.Max(1, dataSlices.Count + fileSlices.Count);
+        var batchDetails = new List<string>();
+        int totalRecordsProcessed = 0;
+        int totalFilesSent = 0;
+        int executedBatches = 0;
+        string? workingKey = null;
+
+        try
+        {
+            // 1. Kirim Batch Data berdasarkan Urutan Domain & Periode Waktu (yyyy-MM)
+            for (int i = 0; i < dataSlices.Count; i++)
+            {
+                var slice = dataSlices[i];
+                var (sentOk, keyUsed, recs, subBatches, errMsg) = await SendDataSliceWithAutoSplitAsync(
+                    cleanUrl,
+                    workingKey != null ? new List<string> { workingKey } : candidateKeys,
+                    request.AllowUntrustedSsl,
+                    dbOnlyPayload.Manifest,
+                    slice,
+                    maxRecordsPerBatch);
+
+                if (!sentOk)
+                {
+                    return await RecordAndReturnBatchFailureAsync(
+                        cleanUrl,
+                        triggeredByUserId,
+                        $"Batch data {i + 1}/{totalPlannedBatches} [{slice.DomainLabel} - Periode {slice.PeriodLabel}] gagal: {errMsg}",
+                        totalRecordsProcessed,
+                        batchDetails);
+                }
+
+                if (workingKey == null && !string.IsNullOrEmpty(keyUsed))
+                {
+                    workingKey = keyUsed;
+                    await PersistWorkingSyncKeyAsync(cleanUrl, workingKey);
+                }
+
+                executedBatches += subBatches;
+                totalRecordsProcessed += recs;
+                batchDetails.Add(
+                    $"Batch Data {i + 1}/{dataSlices.Count} [{slice.DomainLabel} | Periode {slice.PeriodLabel}]: {slice.RecordCount} rekod berhasil dikirim" +
+                    (subBatches > 1 ? $" ({subBatches} sub-batch)" : ""));
+
+                if (i < dataSlices.Count - 1 || fileSlices.Count > 0)
+                {
+                    await Task.Delay(50);
+                }
+            }
+
+            // Jika seluruh tabel kosong tapi tetap push (misal hanya file), pastikan ada minimal 1 koneksi bila fileSlices kosong
+            if (dataSlices.Count == 0 && fileSlices.Count == 0)
+            {
+                var emptyPayload = dbOnlyPayload with { FilesZipBase64 = null };
+                var (ok, keyUsed, _, err) = await PostReceivePayloadWithCandidatesAsync(
+                    cleanUrl,
+                    candidateKeys,
+                    request.AllowUntrustedSsl,
+                    emptyPayload);
+                if (!ok)
+                {
+                    return await RecordAndReturnBatchFailureAsync(cleanUrl, triggeredByUserId, err ?? "Gagal mengirim payload kosong.", 0, batchDetails);
+                }
+                if (!string.IsNullOrEmpty(keyUsed))
+                {
+                    workingKey = keyUsed;
+                    await PersistWorkingSyncKeyAsync(cleanUrl, workingKey);
+                }
+                executedBatches++;
+            }
+
+            // 2. Kirim Batch Berkas Fisik berdasarkan Periode Waktu & Partisi Ukuran
+            for (int fIdx = 0; fIdx < fileSlices.Count; fIdx++)
+            {
+                var fileSlice = fileSlices[fIdx];
+                var keysToUse = workingKey != null ? new List<string> { workingKey } : candidateKeys;
+
+                var (fileOk, keyUsed, subFileBatches, fileErr) = await SendFileSliceWithAutoSplitAsync(
+                    cleanUrl,
+                    keysToUse,
+                    request.AllowUntrustedSsl,
+                    dbOnlyPayload.Manifest.SourceInstance,
+                    fileSlice);
+
+                if (!fileOk)
+                {
+                    return await RecordAndReturnBatchFailureAsync(
+                        cleanUrl,
+                        triggeredByUserId,
+                        $"Batch berkas {fIdx + 1}/{fileSlices.Count} [Periode {fileSlice.PeriodLabel}] gagal: {fileErr}",
+                        totalRecordsProcessed,
+                        batchDetails);
+                }
+
+                if (workingKey == null && !string.IsNullOrEmpty(keyUsed))
+                {
+                    workingKey = keyUsed;
+                    await PersistWorkingSyncKeyAsync(cleanUrl, workingKey);
+                }
+
+                executedBatches += subFileBatches;
+                totalFilesSent += fileSlice.Files.Count;
+                var mbLabel = $"{fileSlice.TotalRawBytes / (1024.0 * 1024.0):F2} MB";
+                batchDetails.Add(
+                    $"Batch Berkas {fIdx + 1}/{fileSlices.Count} [Periode {fileSlice.PeriodLabel}]: {fileSlice.Files.Count} berkas ({mbLabel}) berhasil dikirim" +
+                    (subFileBatches > 1 ? $" ({subFileBatches} part)" : ""));
+
+                if (fIdx < fileSlices.Count - 1)
+                {
+                    await Task.Delay(50);
+                }
+            }
+
+            _context.SyncHistories.Add(new SyncHistory
+            {
+                Direction = SyncDirection.Push,
+                Status = SyncStatus.Success,
+                TargetHost = cleanUrl,
+                TotalRecordsSynced = totalRecordsProcessed,
+                FileSizeBytes = uploadsSize,
+                SummaryJson = JsonSerializer.Serialize(new
+                {
+                    Mode = "BatchedByDataAndTime",
+                    TotalBatches = executedBatches,
+                    DataBatches = dataSlices.Count,
+                    FileBatches = fileSlices.Count,
+                    RecordsProcessed = totalRecordsProcessed,
+                    FilesSent = totalFilesSent
+                }),
+                TriggeredByUserId = triggeredByUserId
+            });
+            await _context.SaveChangesAsync();
+
+            return new SyncOperationResult
+            {
+                Success = true,
+                Message = $"Sinkronisasi bertahap (multi-batch data & waktu) berhasil: {totalRecordsProcessed} rekod dan {totalFilesSent} berkas dikirim dalam {executedBatches} batch.",
+                RecordsProcessed = totalRecordsProcessed,
+                FileSizeBytes = uploadsSize,
+                Status = SyncStatus.Success,
+                Details = batchDetails
+            };
+        }
+        catch (Exception ex)
+        {
+            return await RecordAndReturnBatchFailureAsync(
+                cleanUrl,
+                triggeredByUserId,
+                $"Push multi-batch terhenti: {ex.Message}",
+                totalRecordsProcessed,
+                batchDetails);
+        }
+    }
+
+    private async Task<(bool Success, string? WorkingKey, int RecordsProcessed, int SubBatchCount, string? Error)> SendDataSliceWithAutoSplitAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        SyncManifest baseManifest,
+        SyncDataBatchSlice slice,
+        int currentMaxRecords)
+    {
+        var batchPayload = new SyncPayload
+        {
+            Manifest = baseManifest with
+            {
+                IncludesFiles = false,
+                EntityCount = slice.RecordCount,
+                UploadsSizeBytes = 0
+            },
+            Data = slice.Data,
+            FilesZipBase64 = null
+        };
+
+        var (ok, keyUsed, opRes, err, isTooLarge) = await PostReceivePayloadWithCandidatesDetailedAsync(
+            cleanUrl,
+            candidateKeys,
+            allowUntrustedSsl,
+            batchPayload);
+
+        if (ok)
+        {
+            return (true, keyUsed, opRes?.RecordsProcessed ?? slice.RecordCount, 1, null);
+        }
+
+        // Jika satu slice data masih terlalu besar (misal catatan berisi HTML/gambar besar) dan jumlah rekod > 1, belah dua secara rekursif
+        if (isTooLarge && slice.RecordCount > 1)
+        {
+            var nextLimit = Math.Max(1, Math.Min(currentMaxRecords, slice.RecordCount) / 2);
+            var subSlices = SyncBatchPlanner.PartitionDataByDomainAndTime(slice.Data, nextLimit);
+            if (subSlices.Count > 1)
+            {
+                int accRecords = 0;
+                int accBatches = 0;
+                string? resolvedKey = keyUsed;
+
+                foreach (var sub in subSlices)
+                {
+                    var keys = resolvedKey != null ? new List<string> { resolvedKey } : candidateKeys;
+                    var subRes = await SendDataSliceWithAutoSplitAsync(cleanUrl, keys, allowUntrustedSsl, baseManifest, sub, nextLimit);
+                    if (!subRes.Success)
+                    {
+                        return (false, resolvedKey, accRecords, accBatches, subRes.Error);
+                    }
+                    resolvedKey ??= subRes.WorkingKey;
+                    accRecords += subRes.RecordsProcessed;
+                    accBatches += subRes.SubBatchCount;
+                }
+
+                return (true, resolvedKey, accRecords, accBatches, null);
+            }
+        }
+
+        return (false, keyUsed, 0, 0, err);
+    }
+
+    private async Task<(bool Success, string? WorkingKey, int SubBatchCount, string? Error)> SendFileSliceWithAutoSplitAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        string sourceInstance,
+        SyncFileBatchSlice fileSlice)
+    {
+        if (fileSlice.Files.Count == 0)
+        {
+            return (true, candidateKeys.FirstOrDefault(), 0, null);
+        }
+
+        // Jika berkas tunggal raksasa (> 85 MB), coba kompres dulu; bila Base64 > 120 MB kirim via binary chunk stream
+        if (fileSlice.RequiresBinaryChunkStream && fileSlice.Files.Count == 1)
+        {
+            return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0]);
+        }
+
+        string zipBase64 = await SyncBatchPlanner.BuildFilesZipBase64Async(fileSlice.Files);
+        if (zipBase64.Length > 120_000_000)
+        {
+            if (fileSlice.Files.Count == 1)
+            {
+                return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0]);
+            }
+
+            int mid = fileSlice.Files.Count / 2;
+            var leftFiles = fileSlice.Files.Take(mid).ToList();
+            var rightFiles = fileSlice.Files.Skip(mid).ToList();
+
+            var leftRes = await SendFileSliceWithAutoSplitAsync(
+                cleanUrl, candidateKeys, allowUntrustedSsl, sourceInstance,
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, leftFiles, leftFiles.Sum(f => f.SizeBytes), false));
+            if (!leftRes.Success) return leftRes;
+
+            var nextKeys = leftRes.WorkingKey != null ? new List<string> { leftRes.WorkingKey } : candidateKeys;
+            var rightRes = await SendFileSliceWithAutoSplitAsync(
+                cleanUrl, nextKeys, allowUntrustedSsl, sourceInstance,
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, rightFiles, rightFiles.Sum(f => f.SizeBytes), false));
+            return (rightRes.Success, rightRes.WorkingKey ?? leftRes.WorkingKey, leftRes.SubBatchCount + rightRes.SubBatchCount, rightRes.Error);
+        }
+
+        var filePayload = new SyncPayload
+        {
+            Manifest = new SyncManifest
+            {
+                SourceInstance = sourceInstance,
+                Version = "1.0.0",
+                ExportedAt = DateTimeOffset.UtcNow,
+                IncludesFiles = true,
+                EntityCount = 0,
+                UploadsSizeBytes = fileSlice.TotalRawBytes
+            },
+            Data = new SyncDatabaseData(),
+            FilesZipBase64 = zipBase64
+        };
+
+        var (ok, keyUsed, _, err, isTooLarge) = await PostReceivePayloadWithCandidatesDetailedAsync(
+            cleanUrl,
+            candidateKeys,
+            allowUntrustedSsl,
+            filePayload);
+
+        if (ok)
+        {
+            return (true, keyUsed, 1, null);
+        }
+
+        if (isTooLarge && fileSlice.Files.Count > 1)
+        {
+            int mid = fileSlice.Files.Count / 2;
+            var leftFiles = fileSlice.Files.Take(mid).ToList();
+            var rightFiles = fileSlice.Files.Skip(mid).ToList();
+
+            var leftRes = await SendFileSliceWithAutoSplitAsync(
+                cleanUrl, candidateKeys, allowUntrustedSsl, sourceInstance,
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, leftFiles, leftFiles.Sum(f => f.SizeBytes), false));
+            if (!leftRes.Success) return leftRes;
+
+            var nextKeys = leftRes.WorkingKey != null ? new List<string> { leftRes.WorkingKey } : candidateKeys;
+            var rightRes = await SendFileSliceWithAutoSplitAsync(
+                cleanUrl, nextKeys, allowUntrustedSsl, sourceInstance,
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, rightFiles, rightFiles.Sum(f => f.SizeBytes), false));
+            return (rightRes.Success, rightRes.WorkingKey ?? leftRes.WorkingKey, leftRes.SubBatchCount + rightRes.SubBatchCount, rightRes.Error);
+        }
+
+        if (isTooLarge && fileSlice.Files.Count == 1)
+        {
+            return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0]);
+        }
+
+        return (false, keyUsed, 0, err);
+    }
+
+    private async Task<(bool Success, string? WorkingKey, int SubBatchCount, string? Error)> SendLargeSingleFileBinaryChunksAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        SyncFileEntryPlan file)
+    {
+        if (!File.Exists(file.FullPath))
+        {
+            return (true, candidateKeys.FirstOrDefault(), 0, null);
+        }
+
+        var relPath = file.RelativeUploadPath.StartsWith("uploads/", StringComparison.OrdinalIgnoreCase)
+            ? file.RelativeUploadPath["uploads/".Length..]
+            : file.RelativeUploadPath;
+
+        long totalBytes = file.SizeBytes;
+        int chunkSize = SyncBatchPlanner.BinaryStreamChunkSizeBytes;
+        int totalChunks = Math.Max(1, (int)Math.Ceiling((double)totalBytes / chunkSize));
+        string? resolvedKey = null;
+
+        await using var fs = File.OpenRead(file.FullPath);
+        var buffer = new byte[Math.Min(chunkSize, (int)Math.Max(1, Math.Min(totalBytes, chunkSize)))];
+
+        for (int chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++)
+        {
+            int bytesToRead = (int)Math.Min(chunkSize, totalBytes - fs.Position);
+            int read = 0;
+            while (read < bytesToRead)
+            {
+                int r = await fs.ReadAsync(buffer.AsMemory(read, bytesToRead - read));
+                if (r == 0) break;
+                read += r;
+            }
+
+            var keys = resolvedKey != null ? new List<string> { resolvedKey } : candidateKeys;
+            bool chunkSent = false;
+            string? lastErr = null;
+
+            foreach (var candidateKey in keys)
+            {
+                var client = CreateHttpClient(candidateKey, allowUntrustedSsl);
+                var encKey = Uri.EscapeDataString(candidateKey);
+                var encRel = Uri.EscapeDataString(relPath);
+                var url = $"{cleanUrl}/api/sync/receive-file-chunk?relPath={encRel}&chunkIndex={chunkIndex}&totalChunks={totalChunks}&apiKey={encKey}&key={encKey}&syncKey={encKey}";
+
+                try
+                {
+                    using var content = new ByteArrayContent(buffer, 0, read);
+                    content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                    using var resp = await client.PostAsync(url, content);
+
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        resolvedKey ??= candidateKey;
+                        chunkSent = true;
+                        break;
+                    }
+
+                    lastErr = $"{resp.StatusCode}: {await resp.Content.ReadAsStringAsync()}";
+                    if (resp.StatusCode != System.Net.HttpStatusCode.Unauthorized &&
+                        resp.StatusCode != System.Net.HttpStatusCode.Forbidden)
+                    {
+                        break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lastErr = ex.Message;
+                }
+            }
+
+            if (!chunkSent)
+            {
+                return (false, resolvedKey, chunkIndex, $"Gagal mengirim chunk {chunkIndex + 1}/{totalChunks} berkas '{relPath}': {lastErr}");
+            }
+        }
+
+        return (true, resolvedKey, totalChunks, null);
+    }
+
+    private async Task<(bool Success, string? WorkingKey, SyncOperationResult? Result, string? Error)> PostReceivePayloadWithCandidatesAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        SyncPayload payload)
+    {
+        var (ok, key, res, err, _) = await PostReceivePayloadWithCandidatesDetailedAsync(cleanUrl, candidateKeys, allowUntrustedSsl, payload);
+        return (ok, key, res, err);
+    }
+
+    private async Task<(bool Success, string? WorkingKey, SyncOperationResult? Result, string? Error, bool IsPayloadTooLarge)> PostReceivePayloadWithCandidatesDetailedAsync(
+        string cleanUrl,
+        List<string> candidateKeys,
+        bool allowUntrustedSsl,
+        SyncPayload payload)
+    {
+        HttpResponseMessage? response = null;
+        string? lastError = null;
+        bool tooLarge = false;
+
+        foreach (var candidateKey in candidateKeys)
+        {
+            var client = CreateHttpClient(candidateKey, allowUntrustedSsl);
+            var encKey = Uri.EscapeDataString(candidateKey);
+            var queryParams = $"?apiKey={encKey}&key={encKey}&syncKey={encKey}";
+
+            try
+            {
+                response = await client.PostAsJsonAsync($"{cleanUrl}/api/sync/receive{queryParams}", payload, JsonOptions);
+                if (response.IsSuccessStatusCode)
+                {
+                    var opRes = await response.Content.ReadFromJsonAsync<SyncOperationResult>(JsonOptions);
+                    return (true, candidateKey, opRes, null, false);
+                }
+
+                lastError = await response.Content.ReadAsStringAsync();
+                if (SyncBatchPlanner.IsPayloadTooLargeError(null, response.StatusCode, lastError))
+                {
+                    return (false, candidateKey, null, lastError, true);
+                }
+
+                if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized &&
+                    response.StatusCode != System.Net.HttpStatusCode.Forbidden)
+                {
+                    break;
+                }
+            }
+            catch (Exception ex)
+            {
+                lastError = ex.Message;
+                if (SyncBatchPlanner.IsPayloadTooLargeError(ex))
+                {
+                    tooLarge = true;
+                    return (false, null, null, lastError, true);
+                }
+            }
+        }
+
+        var failMsg = $"Push to host failed ({(response != null ? response.StatusCode.ToString() : "No response")}): {lastError}";
+        return (false, null, null, failMsg, tooLarge);
+    }
+
+    private async Task<SyncOperationResult> RecordAndReturnBatchFailureAsync(
+        string cleanUrl,
+        string? triggeredByUserId,
+        string failMsg,
+        int partialRecordsSynced,
+        List<string> completedBatchDetails)
+    {
+        _context.SyncHistories.Add(new SyncHistory
+        {
+            Direction = SyncDirection.Push,
+            Status = SyncStatus.Failed,
+            TargetHost = cleanUrl,
+            TotalRecordsSynced = partialRecordsSynced,
+            ErrorMessage = failMsg,
+            TriggeredByUserId = triggeredByUserId
+        });
+        await _context.SaveChangesAsync();
+
+        return new SyncOperationResult
+        {
+            Success = false,
+            Message = failMsg,
+            RecordsProcessed = partialRecordsSynced,
+            Status = SyncStatus.Failed,
+            Details = completedBatchDetails
+        };
+    }
+
     public async Task<SyncOperationResult> PullFromHostAsync(SyncPullRequest request, string? triggeredByUserId)
     {
         await EnsureEnterpriseTablesAndColumnsExistAsync();
         var cleanUrl = request.HostUrl.TrimEnd('/');
-        if (request.CleanBeforeSync)
-        {
-            await ClearTransactionalDataAsync();
-        }
 
         var candidates = await GetCandidateApiKeysAsync(request.ApiKey);
 
@@ -1656,6 +2348,11 @@ public class SyncService : ISyncService
             };
         }
 
+        if (request.CleanBeforeSync)
+        {
+            await ClearTransactionalDataAsync();
+        }
+
         var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
         SyncOperationResult importResult;
 
@@ -1727,7 +2424,10 @@ public class SyncService : ISyncService
                     audit_logs,
                     user_badge_snapshots,
                     user_badges,
-                    user_notifications
+                    user_notifications,
+                    deliverable_sign_off_histories,
+                    deliverable_sign_offs,
+                    task_dependencies
                 CASCADE;
                 DELETE FROM asp_net_users WHERE id != 'usr-superadmin' AND email != 'admin@trackerkerja.local';
                 DELETE FROM companies WHERE id != 4;
@@ -1762,6 +2462,9 @@ public class SyncService : ISyncService
             _context.UserBadgeSnapshots.RemoveRange(_context.UserBadgeSnapshots);
             _context.UserBadges.RemoveRange(_context.UserBadges);
             _context.UserNotifications.RemoveRange(_context.UserNotifications);
+            _context.DeliverableSignOffHistories.RemoveRange(_context.DeliverableSignOffHistories);
+            _context.DeliverableSignOffs.RemoveRange(_context.DeliverableSignOffs);
+            _context.TaskDependencies.RemoveRange(_context.TaskDependencies);
 
             var nonAdminUsers = await _context.Users.Where(u => u.Id != "usr-superadmin" && u.Email != "admin@trackerkerja.local").ToListAsync();
             _context.Users.RemoveRange(nonAdminUsers);
@@ -2125,6 +2828,8 @@ public class SyncService : ISyncService
                 existing.EnableDms = c.EnableDms;
                 existing.EnableTicketing = c.EnableTicketing;
                 existing.EnableInvoicing = c.EnableInvoicing;
+                existing.EnableWorkload = c.EnableWorkload;
+                existing.EnableSignOff = c.EnableSignOff;
                 if (c.MaxStorageSizeBytes > 0) existing.MaxStorageSizeBytes = c.MaxStorageSizeBytes;
                 if (c.MaxUploadFileSizeBytes > 0) existing.MaxUploadFileSizeBytes = c.MaxUploadFileSizeBytes;
             }
@@ -2141,6 +2846,8 @@ public class SyncService : ISyncService
                     EnableDms = c.EnableDms,
                     EnableTicketing = c.EnableTicketing,
                     EnableInvoicing = c.EnableInvoicing,
+                    EnableWorkload = c.EnableWorkload,
+                    EnableSignOff = c.EnableSignOff,
                     MaxStorageSizeBytes = c.MaxStorageSizeBytes > 0 ? c.MaxStorageSizeBytes : 1073741824,
                     MaxUploadFileSizeBytes = c.MaxUploadFileSizeBytes > 0 ? c.MaxUploadFileSizeBytes : 52428800,
                     CreatedAt = c.CreatedAt
@@ -4441,6 +5148,194 @@ public class SyncService : ISyncService
             }
             await _context.SaveChangesAsync();
         }
+
+        if (data.TaskDependencies != null && data.TaskDependencies.Count > 0)
+        {
+            foreach (var td in data.TaskDependencies)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(td.CompanyId, out var cid) ? cid : td.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 4;
+                }
+
+                var predId = taskIdLookup.TryGetValue(td.PredecessorTaskId, out var mappedPred) ? mappedPred : td.PredecessorTaskId;
+                var succId = taskIdLookup.TryGetValue(td.SuccessorTaskId, out var mappedSucc) ? mappedSucc : td.SuccessorTaskId;
+                if (predId == succId) continue;
+
+                var predExists = await _context.Tasks.IgnoreQueryFilters().AnyAsync(t => t.Id == predId);
+                var succExists = await _context.Tasks.IgnoreQueryFilters().AnyAsync(t => t.Id == succId);
+                if (!predExists || !succExists) continue;
+
+                int? resolvedProjId = td.ProjectId.HasValue && projectIdLookup.TryGetValue(td.ProjectId.Value, out var pid) ? pid : td.ProjectId;
+                if (resolvedProjId.HasValue && !await _context.Projects.IgnoreQueryFilters().AnyAsync(p => p.Id == resolvedProjId.Value))
+                {
+                    resolvedProjId = null;
+                }
+
+                var existing = await _context.TaskDependencies.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == td.Id || (x.PredecessorTaskId == predId && x.SuccessorTaskId == succId));
+                if (existing != null)
+                {
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.ProjectId = resolvedProjId;
+                    existing.PredecessorTaskId = predId;
+                    existing.SuccessorTaskId = succId;
+                    existing.DependencyType = string.IsNullOrWhiteSpace(td.DependencyType) ? "FinishToStart" : td.DependencyType;
+                    existing.LagDays = td.LagDays;
+                    existing.Notes = td.Notes;
+                }
+                else
+                {
+                    _context.TaskDependencies.Add(new TaskDependency
+                    {
+                        Id = td.Id,
+                        CompanyId = resolvedCompanyId,
+                        ProjectId = resolvedProjId,
+                        PredecessorTaskId = predId,
+                        SuccessorTaskId = succId,
+                        DependencyType = string.IsNullOrWhiteSpace(td.DependencyType) ? "FinishToStart" : td.DependencyType,
+                        LagDays = td.LagDays,
+                        Notes = td.Notes,
+                        CreatedByUserId = !string.IsNullOrEmpty(td.CreatedByUserId) && userLookup.TryGetValue(td.CreatedByUserId, out var uid) ? uid : td.CreatedByUserId,
+                        CreatedAt = td.CreatedAt != default ? td.CreatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        var signOffIdLookup = new Dictionary<int, int>();
+        if (data.DeliverableSignOffs != null && data.DeliverableSignOffs.Count > 0)
+        {
+            foreach (var so in data.DeliverableSignOffs)
+            {
+                var resolvedCompanyId = companyIdLookup.TryGetValue(so.CompanyId, out var cid) ? cid : so.CompanyId;
+                if (!await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedCompanyId))
+                {
+                    resolvedCompanyId = defaultCompanyId ?? 4;
+                }
+
+                int? resolvedProjId = so.ProjectId.HasValue && projectIdLookup.TryGetValue(so.ProjectId.Value, out var pid) ? pid : so.ProjectId;
+                if (resolvedProjId.HasValue && !await _context.Projects.IgnoreQueryFilters().AnyAsync(p => p.Id == resolvedProjId.Value))
+                {
+                    resolvedProjId = null;
+                }
+
+                int? resolvedClientCompId = so.ClientCompanyId.HasValue && companyIdLookup.TryGetValue(so.ClientCompanyId.Value, out var ccid) ? ccid : so.ClientCompanyId;
+                if (resolvedClientCompId.HasValue && !await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == resolvedClientCompId.Value))
+                {
+                    resolvedClientCompId = null;
+                }
+
+                var subUserId = !string.IsNullOrEmpty(so.SubmittedByUserId) && userLookup.TryGetValue(so.SubmittedByUserId, out var suid) ? suid : so.SubmittedByUserId;
+                if (!string.IsNullOrEmpty(subUserId) && !await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == subUserId)) subUserId = null;
+
+                var revUserId = !string.IsNullOrEmpty(so.ReviewedByUserId) && userLookup.TryGetValue(so.ReviewedByUserId, out var ruid) ? ruid : so.ReviewedByUserId;
+                if (!string.IsNullOrEmpty(revUserId) && !await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == revUserId)) revUserId = null;
+
+                var existing = await _context.DeliverableSignOffs.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.Id == so.Id || (!string.IsNullOrEmpty(so.DocumentNumber) && x.DocumentNumber == so.DocumentNumber && x.CompanyId == resolvedCompanyId));
+                if (existing != null)
+                {
+                    existing.DocumentNumber = so.DocumentNumber;
+                    existing.Title = so.Title;
+                    existing.SignOffType = so.SignOffType;
+                    existing.MilestoneName = so.MilestoneName;
+                    existing.Description = so.Description;
+                    existing.DeliverableItemsJson = so.DeliverableItemsJson;
+                    existing.AttachmentUrl = so.AttachmentUrl;
+                    existing.Status = so.Status;
+                    existing.CompanyId = resolvedCompanyId;
+                    existing.ProjectId = resolvedProjId;
+                    existing.ClientCompanyId = resolvedClientCompId;
+                    existing.ClientName = so.ClientName;
+                    existing.ClientRepresentativeName = so.ClientRepresentativeName;
+                    existing.ClientRepresentativeTitle = so.ClientRepresentativeTitle;
+                    existing.SubmittedByUserId = subUserId;
+                    existing.SubmittedAt = so.SubmittedAt;
+                    existing.ReviewedByUserId = revUserId;
+                    existing.ReviewedAt = so.ReviewedAt;
+                    existing.DecisionNotes = so.DecisionNotes;
+                    existing.DigitalSignatureHash = so.DigitalSignatureHash;
+                    existing.RevisionCount = so.RevisionCount;
+                    existing.UpdatedAt = so.UpdatedAt != default ? so.UpdatedAt : DateTimeOffset.UtcNow;
+                    signOffIdLookup[so.Id] = existing.Id;
+                }
+                else
+                {
+                    var created = new DeliverableSignOff
+                    {
+                        Id = so.Id,
+                        DocumentNumber = so.DocumentNumber,
+                        Title = so.Title,
+                        SignOffType = so.SignOffType,
+                        MilestoneName = so.MilestoneName,
+                        Description = so.Description,
+                        DeliverableItemsJson = so.DeliverableItemsJson,
+                        AttachmentUrl = so.AttachmentUrl,
+                        Status = so.Status,
+                        CompanyId = resolvedCompanyId,
+                        ProjectId = resolvedProjId,
+                        ClientCompanyId = resolvedClientCompId,
+                        ClientName = so.ClientName,
+                        ClientRepresentativeName = so.ClientRepresentativeName,
+                        ClientRepresentativeTitle = so.ClientRepresentativeTitle,
+                        SubmittedByUserId = subUserId,
+                        SubmittedAt = so.SubmittedAt,
+                        ReviewedByUserId = revUserId,
+                        ReviewedAt = so.ReviewedAt,
+                        DecisionNotes = so.DecisionNotes,
+                        DigitalSignatureHash = so.DigitalSignatureHash,
+                        RevisionCount = so.RevisionCount,
+                        CreatedAt = so.CreatedAt != default ? so.CreatedAt : DateTimeOffset.UtcNow,
+                        UpdatedAt = so.UpdatedAt != default ? so.UpdatedAt : DateTimeOffset.UtcNow
+                    };
+                    _context.DeliverableSignOffs.Add(created);
+                    signOffIdLookup[so.Id] = created.Id;
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        if (data.DeliverableSignOffHistories != null && data.DeliverableSignOffHistories.Count > 0)
+        {
+            foreach (var h in data.DeliverableSignOffHistories)
+            {
+                var targetSignOffId = signOffIdLookup.TryGetValue(h.SignOffId, out var mappedSid) ? mappedSid : h.SignOffId;
+                if (!await _context.DeliverableSignOffs.IgnoreQueryFilters().AnyAsync(s => s.Id == targetSignOffId)) continue;
+
+                var actorId = !string.IsNullOrEmpty(h.ActorUserId) && userLookup.TryGetValue(h.ActorUserId, out var auid) ? auid : h.ActorUserId;
+                if (!string.IsNullOrEmpty(actorId) && !await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == actorId)) actorId = null;
+
+                var existing = await _context.DeliverableSignOffHistories.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == h.Id);
+                if (existing != null)
+                {
+                    existing.SignOffId = targetSignOffId;
+                    existing.ActorUserId = actorId;
+                    existing.ActorName = h.ActorName;
+                    existing.Action = h.Action;
+                    existing.Notes = h.Notes;
+                }
+                else
+                {
+                    _context.DeliverableSignOffHistories.Add(new DeliverableSignOffHistory
+                    {
+                        Id = h.Id,
+                        SignOffId = targetSignOffId,
+                        ActorUserId = actorId,
+                        ActorName = h.ActorName,
+                        Action = h.Action,
+                        Notes = h.Notes,
+                        CreatedAt = h.CreatedAt != default ? h.CreatedAt : DateTimeOffset.UtcNow
+                    });
+                }
+                totalMerged++;
+            }
+            await _context.SaveChangesAsync();
+        }
         if (isPostgres)
         {
             await UpdatePostgresSequencesAsync();
@@ -4518,9 +5413,9 @@ public class SyncService : ISyncService
                 AppendUpsert(
                     sb,
                     "companies",
-                    "id, name, code, description, address, contact_email, enable_dms, enable_ticketing, enable_invoicing, max_storage_size_bytes, max_upload_file_size_bytes, created_at",
-                    $"{c.Id}, {SqlEscape(c.Name)}, {SqlEscape(c.Code)}, {SqlEscape(c.Description)}, {SqlEscape(c.Address)}, {SqlEscape(c.ContactEmail)}, {SqlBool(c.EnableDms, isPostgres)}, {SqlBool(c.EnableTicketing, isPostgres)}, {SqlBool(c.EnableInvoicing, isPostgres)}, {c.MaxStorageSizeBytes}, {c.MaxUploadFileSizeBytes}, {SqlDate(c.CreatedAt)}",
-                    new[] { "name", "code", "description", "address", "contact_email", "enable_dms", "enable_ticketing", "enable_invoicing", "max_storage_size_bytes", "max_upload_file_size_bytes", "created_at" },
+                    "id, name, code, description, address, contact_email, enable_dms, enable_ticketing, enable_invoicing, enable_workload, enable_sign_off, max_storage_size_bytes, max_upload_file_size_bytes, created_at",
+                    $"{c.Id}, {SqlEscape(c.Name)}, {SqlEscape(c.Code)}, {SqlEscape(c.Description)}, {SqlEscape(c.Address)}, {SqlEscape(c.ContactEmail)}, {SqlBool(c.EnableDms, isPostgres)}, {SqlBool(c.EnableTicketing, isPostgres)}, {SqlBool(c.EnableInvoicing, isPostgres)}, {SqlBool(c.EnableWorkload, isPostgres)}, {SqlBool(c.EnableSignOff, isPostgres)}, {c.MaxStorageSizeBytes}, {c.MaxUploadFileSizeBytes}, {SqlDate(c.CreatedAt)}",
+                    new[] { "name", "code", "description", "address", "contact_email", "enable_dms", "enable_ticketing", "enable_invoicing", "enable_workload", "enable_sign_off", "max_storage_size_bytes", "max_upload_file_size_bytes", "created_at" },
                     isPostgres);
             }
             sb.AppendLine();
@@ -5098,6 +5993,55 @@ public class SyncService : ISyncService
             sb.AppendLine();
         }
 
+        // 22. Task Dependencies & Deliverable Sign-Offs (UAT & BAST Digital)
+        if (data.TaskDependencies != null && data.TaskDependencies.Count > 0)
+        {
+            sb.AppendLine("-- 22. Task Dependencies");
+            foreach (var td in data.TaskDependencies)
+            {
+                AppendUpsert(
+                    sb,
+                    "task_dependencies",
+                    "id, company_id, project_id, predecessor_task_id, successor_task_id, dependency_type, lag_days, notes, created_by_user_id, created_at",
+                    $"{td.Id}, {td.CompanyId}, {SqlNullableInt(td.ProjectId)}, {td.PredecessorTaskId}, {td.SuccessorTaskId}, {SqlEscape(td.DependencyType)}, {td.LagDays}, {SqlEscape(td.Notes)}, {SqlEscape(td.CreatedByUserId)}, {SqlDate(td.CreatedAt)}",
+                    new[] { "company_id", "project_id", "predecessor_task_id", "successor_task_id", "dependency_type", "lag_days", "notes", "created_by_user_id" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.DeliverableSignOffs != null && data.DeliverableSignOffs.Count > 0)
+        {
+            sb.AppendLine("-- 23. Deliverable Sign-Offs (UAT & BAST Digital)");
+            foreach (var so in data.DeliverableSignOffs)
+            {
+                AppendUpsert(
+                    sb,
+                    "deliverable_sign_offs",
+                    "id, document_number, title, sign_off_type, milestone_name, description, deliverable_items_json, attachment_url, status, company_id, project_id, client_company_id, client_name, client_representative_name, client_representative_title, submitted_by_user_id, submitted_at, reviewed_by_user_id, reviewed_at, decision_notes, digital_signature_hash, revision_count, created_at, updated_at",
+                    $"{so.Id}, {SqlEscape(so.DocumentNumber)}, {SqlEscape(so.Title)}, {SqlEscape(so.SignOffType)}, {SqlEscape(so.MilestoneName)}, {SqlEscape(so.Description)}, {SqlEscape(so.DeliverableItemsJson)}, {SqlEscape(so.AttachmentUrl)}, {(int)so.Status}, {so.CompanyId}, {SqlNullableInt(so.ProjectId)}, {SqlNullableInt(so.ClientCompanyId)}, {SqlEscape(so.ClientName)}, {SqlEscape(so.ClientRepresentativeName)}, {SqlEscape(so.ClientRepresentativeTitle)}, {SqlEscape(so.SubmittedByUserId)}, {SqlDate(so.SubmittedAt)}, {SqlEscape(so.ReviewedByUserId)}, {SqlDate(so.ReviewedAt)}, {SqlEscape(so.DecisionNotes)}, {SqlEscape(so.DigitalSignatureHash)}, {so.RevisionCount}, {SqlDate(so.CreatedAt)}, {SqlDate(so.UpdatedAt)}",
+                    new[] { "document_number", "title", "sign_off_type", "milestone_name", "description", "deliverable_items_json", "attachment_url", "status", "company_id", "project_id", "client_company_id", "client_name", "client_representative_name", "client_representative_title", "submitted_by_user_id", "submitted_at", "reviewed_by_user_id", "reviewed_at", "decision_notes", "digital_signature_hash", "revision_count", "updated_at" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
+        if (data.DeliverableSignOffHistories != null && data.DeliverableSignOffHistories.Count > 0)
+        {
+            sb.AppendLine("-- 23b. Deliverable Sign-Off Histories");
+            foreach (var h in data.DeliverableSignOffHistories)
+            {
+                AppendUpsert(
+                    sb,
+                    "deliverable_sign_off_histories",
+                    "id, sign_off_id, actor_user_id, actor_name, action, notes, created_at",
+                    $"{h.Id}, {h.SignOffId}, {SqlEscape(h.ActorUserId)}, {SqlEscape(h.ActorName)}, {SqlEscape(h.Action)}, {SqlEscape(h.Notes)}, {SqlDate(h.CreatedAt)}",
+                    new[] { "sign_off_id", "actor_user_id", "actor_name", "action", "notes" },
+                    isPostgres);
+            }
+            sb.AppendLine();
+        }
+
         return sb.ToString();
     }
 
@@ -5351,6 +6295,9 @@ public class SyncService : ISyncService
             "masterinvoiceitems" => "master_invoice_items",
             "invoicepayments" => "invoice_payments",
             "masteritemcategories" => "master_item_categories",
+            "taskdependencies" => "task_dependencies",
+            "deliverablesignoffs" => "deliverable_sign_offs",
+            "deliverablesignoffhistories" => "deliverable_sign_off_histories",
             _ => ToSnakeCase(clean)
         };
     }
@@ -5445,6 +6392,62 @@ BEGIN
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS ix_master_item_categories_company_id ON master_item_categories(company_id);
+
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'companies') THEN
+        ALTER TABLE companies ADD COLUMN IF NOT EXISTS enable_workload BOOLEAN NOT NULL DEFAULT TRUE;
+        ALTER TABLE companies ADD COLUMN IF NOT EXISTS enable_sign_off BOOLEAN NOT NULL DEFAULT TRUE;
+    END IF;
+
+    CREATE TABLE IF NOT EXISTS task_dependencies (
+        id SERIAL PRIMARY KEY,
+        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+        predecessor_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        successor_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        dependency_type VARCHAR(40) NOT NULL DEFAULT 'FinishToStart',
+        lag_days INTEGER NOT NULL DEFAULT 0,
+        notes VARCHAR(500),
+        created_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_task_dependency_pair UNIQUE (predecessor_task_id, successor_task_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS deliverable_sign_offs (
+        id SERIAL PRIMARY KEY,
+        document_number VARCHAR(60) NOT NULL,
+        title VARCHAR(255) NOT NULL,
+        sign_off_type VARCHAR(50) NOT NULL DEFAULT 'UAT & BAST',
+        milestone_name VARCHAR(150),
+        description TEXT,
+        deliverable_items_json TEXT,
+        attachment_url VARCHAR(500),
+        status INTEGER NOT NULL DEFAULT 0,
+        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+        client_company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+        client_name VARCHAR(255) NOT NULL,
+        client_representative_name VARCHAR(150),
+        client_representative_title VARCHAR(150),
+        submitted_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        submitted_at TIMESTAMPTZ,
+        reviewed_by_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        reviewed_at TIMESTAMPTZ,
+        decision_notes TEXT,
+        digital_signature_hash VARCHAR(128),
+        revision_count INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS deliverable_sign_off_histories (
+        id SERIAL PRIMARY KEY,
+        sign_off_id INTEGER NOT NULL REFERENCES deliverable_sign_offs(id) ON DELETE CASCADE,
+        actor_user_id VARCHAR(450) REFERENCES asp_net_users(id) ON DELETE SET NULL,
+        actor_name VARCHAR(150) NOT NULL,
+        action VARCHAR(50) NOT NULL DEFAULT 'Created',
+        notes TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
 END $$;
 ";
             await _context.Database.ExecuteSqlRawAsync(sql);
@@ -5465,7 +6468,8 @@ END $$;
             "announcements", "projects", "tasks", "sessions", "attendances",
             "notes", "note_attachments", "documents", "issue_tickets", "issue_ticket_comments",
             "invoices", "invoice_items", "master_invoice_items", "invoice_payments", "master_item_categories", "user_messages", "timesheet_periods",
-            "company_timesheet_configs", "holidays", "sync_histories", "audit_logs"
+            "company_timesheet_configs", "holidays", "sync_histories", "audit_logs",
+            "task_dependencies", "deliverable_sign_offs", "deliverable_sign_off_histories"
         };
 
         foreach (var tbl in tables)

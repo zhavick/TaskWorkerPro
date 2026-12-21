@@ -32,7 +32,7 @@ export default function Sidebar({
     const pathname = usePathname();
     const { theme } = useTheme();
     const { appName } = useAppSettings();
-    const { isAdmin, isStaff, canManageCompany, isPurgeAdmin, enableDms, enableTicketing, enableInvoicing, enableGamification } = useCurrentUser();
+    const { isAdmin, isStaff, canManageCompany, isPurgeAdmin, enableDms, enableTicketing, enableInvoicing, enableWorkload, enableSignOff, enableGamification } = useCurrentUser();
     const isMobileDevice = useIsMobileDevice();
 
     // Query unread messages count untuk badge dinamis pada menu "Pesan & Komunikasi"
@@ -89,11 +89,13 @@ export default function Sidebar({
                     if (item.url === '/issues' && !enableTicketing) return false;
                     if ((item.url === '/invoices' || item.title === 'Invoice & Tagihan' || item.items?.some((sub: any) => sub.url?.startsWith('/invoices'))) && (!canManageCompany || !enableInvoicing)) return false;
                     if (item.url === '/documents' && !enableDms) return false;
+                    if (item.url === '/workload-planner' && !enableWorkload) return false;
+                    if (item.url === '/sign-offs' && !enableSignOff) return false;
                 }
                 return true;
             }),
         })).filter((section) => section.items.length > 0);
-    }, [isAdmin, isStaff, canManageCompany, isPurgeAdmin, enableDms, enableTicketing, enableInvoicing, enableGamification, isMobileSheet, isMobileDevice]);
+    }, [isAdmin, isStaff, canManageCompany, isPurgeAdmin, enableDms, enableTicketing, enableInvoicing, enableWorkload, enableSignOff, enableGamification, isMobileSheet, isMobileDevice]);
 
     // Compute which group should be open based on the current route
     const activeGroupKey = useMemo(

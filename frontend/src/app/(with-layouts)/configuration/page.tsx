@@ -78,6 +78,7 @@ import { TimesheetTemplateManager } from "@/components/configuration/timesheet-t
 import { MasterHolidaysManager } from "@/components/configuration/master-holidays-manager";
 import { MasterClientsManager } from "@/components/configuration/master-clients-manager";
 import { MasterItemCategoriesManager } from "@/components/configuration/master-item-categories-manager";
+import { MasterInvoiceItemsManager } from "@/components/configuration/master-invoice-items-manager";
 import { CompanyModuleMatrixManager } from "@/components/configuration/company-module-matrix-manager";
 import { CompanyStorageLimitManager } from "@/components/configuration/company-storage-limit-manager";
 import { GamificationSettingsManager } from "@/components/configuration/gamification-settings-manager";
@@ -112,8 +113,16 @@ export default function ConfigurationPage() {
 
   // Data Maintenance & Purge States
   const [purgeConfirmationOpen, setPurgeConfirmationOpen] = useState(false);
-  const [purgeMode, setPurgeMode] = useState<"all" | "selective">("all");
+  const [purgeMode, setPurgeMode] = useState<"all" | "company" | "selective">("all");
   const [confirmationInput, setConfirmationInput] = useState("");
+  const [selectedPurgeCompanyId, setSelectedPurgeCompanyId] = useState<number | null>(null);
+  const [companyPurgeOptions, setCompanyPurgeOptions] = useState({
+    purgeProjects: true,
+    purgeAttendances: true,
+    purgeNotes: true,
+    purgeNonAdminUsers: false,
+    purgeAuditAndHistories: false,
+  });
   const [selectiveOptions, setSelectiveOptions] = useState({
     purgeTasks: true,
     purgeProjects: true,
@@ -128,6 +137,9 @@ export default function ConfigurationPage() {
     AppName: "TrackerKerja Modern",
     CompanyDisplayName: "Wahana Central Holding",
     DefaultCurrency: "IDR",
+    TaskDurationAlignWithWorkingHours: "true",
+    DefaultWorkStartTime: "08:00",
+    DefaultWorkEndTime: "17:00",
     MaxChatAttachmentSizeMb: "25",
     LoginIllustrationUrl: "",
     LoginIllustrationType: "default",
@@ -168,7 +180,7 @@ export default function ConfigurationPage() {
 
   // Subtab for Master Data
   const [masterSubTab, setMasterSubTab] = useState<
-    "companies" | "clients" | "priorities" | "statuses" | "milestones" | "categories" | "itemCategories" | "timesheet" | "holidays"
+    "companies" | "clients" | "priorities" | "statuses" | "milestones" | "categories" | "itemCategories" | "invoiceItems" | "timesheet" | "holidays"
   >("companies");
 
   // ==========================================
@@ -272,6 +284,50 @@ export default function ConfigurationPage() {
     enabled: activeTab === "maintenance",
   });
 
+  const companiesWithTasks = useMemo(
+    () =>
+      ((maintenanceStats?.companiesWithTasks ?? []) as Array<{
+        companyId: number;
+        companyName: string;
+        companyCode: string;
+        companyAlias: string;
+        confirmationKeyword: string;
+        tasksCount: number;
+        subtasksCount: number;
+        projectsCount: number;
+        sessionsCount: number;
+        notesCount: number;
+        attendancesCount: number;
+        nonAdminUsersCount: number;
+      }>),
+    [maintenanceStats]
+  );
+
+  useEffect(() => {
+    if (companiesWithTasks.length > 0) {
+      if (
+        selectedPurgeCompanyId === null ||
+        !companiesWithTasks.some((c) => c.companyId === selectedPurgeCompanyId)
+      ) {
+        setSelectedPurgeCompanyId(companiesWithTasks[0].companyId);
+      }
+    } else if (selectedPurgeCompanyId !== null) {
+      setSelectedPurgeCompanyId(null);
+    }
+  }, [companiesWithTasks, selectedPurgeCompanyId]);
+
+  const selectedPurgeCompany = useMemo(
+    () => companiesWithTasks.find((c) => c.companyId === selectedPurgeCompanyId) ?? null,
+    [companiesWithTasks, selectedPurgeCompanyId]
+  );
+
+  const expectedPurgeKeyword =
+    purgeMode === "all"
+      ? "RESET-TOTAL"
+      : purgeMode === "company"
+        ? selectedPurgeCompany?.confirmationKeyword ?? "RESET-PARTIAL-"
+        : "KONFIRMASI";
+
   // Master Data Queries
   const { data: companies = [], isLoading: loadingCompanies, refetch: refetchCompanies } = useQuery<any[]>({
     queryKey: ["masterCompanies"],
@@ -332,6 +388,19 @@ export default function ConfigurationPage() {
     queryFn: async () => {
       const res = await apiClient.get("/master/item-categories");
       return res.data?.data || [];
+    },
+    enabled: activeTab === "master",
+  });
+
+  const { data: masterInvoiceItemsSummary = [] } = useQuery<any[]>({
+    queryKey: ["masterInvoiceItems", "all", "all"],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get("/invoices/items");
+        return res.data?.data || [];
+      } catch {
+        return [];
+      }
     },
     enabled: activeTab === "master",
   });
@@ -502,6 +571,33 @@ export default function ConfigurationPage() {
     },
   });
 
+  // ==========================================
+  // PRA-SINKRONISASI: BANDINGKAN JUMLAH DATA LOKAL (CHILD) vs HOST
+  // ==========================================
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareDirection, setCompareDirection] = useState<"push" | "pull">("push");
+  const [compareData, setCompareData] = useState<any | null>(null);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareError, setCompareError] = useState<string | null>(null);
+
+  const startSyncWithCompare = async (direction: "push" | "pull") => {
+    setCompareDirection(direction);
+    setCompareData(null);
+    setCompareError(null);
+    setCompareOpen(true);
+    setCompareLoading(true);
+    try {
+      const res = await apiClient.post("/sync/compare", { hostUrl, apiKey: syncApiKey, allowUntrustedSsl });
+      setCompareData(res.data);
+    } catch (err: any) {
+      setCompareError(
+        err.response?.data?.message || err.message || "Gagal membandingkan jumlah data dengan host induk"
+      );
+    } finally {
+      setCompareLoading(false);
+    }
+  };
+
   const handleSyncSuccess = async (data: any) => {
     // 1. Invalidate ALL queries across the entire TanStack React Query cache
     await queryClient.invalidateQueries();
@@ -544,10 +640,21 @@ export default function ConfigurationPage() {
       setSyncResultData(null);
       setSyncModalOpen(true);
 
-      const res = await apiClient.post("/sync/push", { hostUrl, apiKey: syncApiKey, includeFiles, allowUntrustedSsl });
+      const res = await apiClient.post(
+        "/sync/push",
+        { hostUrl, apiKey: syncApiKey, includeFiles, allowUntrustedSsl },
+        { timeout: 600_000 }
+      );
       return res.data;
     },
     onSuccess: (data: any) => {
+      if (data?.success === false) {
+        const failMsg = data?.message || "Gagal melakukan push ke host induk.";
+        setSyncModalStatus("error");
+        setSyncModalError(failMsg);
+        toast.error(failMsg);
+        return;
+      }
       setSyncModalStatus("success");
       setSyncResultData({
         recordsProcessed: data?.recordsProcessed,
@@ -580,10 +687,17 @@ export default function ConfigurationPage() {
         includeFiles, 
         allowUntrustedSsl,
         cleanBeforeSync,
-      }, { timeout: 300_000 });
+      }, { timeout: 600_000 });
       return res.data;
     },
     onSuccess: (data: any) => {
+      if (data?.success === false) {
+        const failMsg = data?.message || "Gagal melakukan pull dari host induk.";
+        setSyncModalStatus("error");
+        setSyncModalError(failMsg);
+        toast.error(failMsg);
+        return;
+      }
       setSyncModalStatus("success");
       setSyncResultData({
         recordsProcessed: data?.recordsProcessed,
@@ -617,6 +731,93 @@ export default function ConfigurationPage() {
     },
   });
 
+  const triggerBlobDownload = (blob: Blob, fileName: string) => {
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", fileName);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => window.URL.revokeObjectURL(url), 2000);
+  };
+
+  const executeSplitAwareExport = async (type: "zip" | "sql", withFiles: boolean) => {
+    const prepareUrl =
+      type === "zip"
+        ? `/sync/export-prepare?type=zip&includeFiles=${withFiles}`
+        : `/sync/export-prepare?type=sql`;
+
+    const prepRes = await apiClient.post(prepareUrl, null, { timeout: 600_000 });
+    const plan = prepRes.data as {
+      exportId: string;
+      baseFileName: string;
+      totalSizeBytes: number;
+      isSplit: boolean;
+      partCount: number;
+      reassembleHint?: string | null;
+      parts: Array<{ partNumber: number; fileName: string; sizeBytes: number; downloadUrl: string }>;
+    };
+
+    const details: string[] = [];
+    if (plan.isSplit) {
+      toast.info(
+        `Ukuran export ${(plan.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB (> 200 MB). Mengunduh otomatis dalam ${plan.partCount} part (@ 100 MB)...`
+      );
+      details.push(
+        `Ukuran total ${(plan.totalSizeBytes / (1024 * 1024)).toFixed(2)} MB melebihi 200 MB — otomatis dibagi menjadi ${plan.partCount} part (@ 100 MB).`
+      );
+    }
+
+    for (let idx = 0; idx < plan.parts.length; idx++) {
+      const part = plan.parts[idx];
+      if (plan.isSplit) {
+        toast.loading(
+          `Mengunduh Part ${part.partNumber}/${plan.partCount}: ${part.fileName} (${(part.sizeBytes / (1024 * 1024)).toFixed(1)} MB)...`,
+          { id: "syncSplitExportDownload" }
+        );
+      }
+
+      const partRes = await apiClient.get(part.downloadUrl, {
+        responseType: "blob",
+        timeout: 600_000,
+      });
+
+      const mime = plan.isSplit
+        ? "application/octet-stream"
+        : type === "zip"
+        ? "application/zip"
+        : "application/sql";
+      const blob = new Blob([partRes.data], { type: mime });
+      triggerBlobDownload(blob, part.fileName);
+
+      details.push(
+        plan.isSplit
+          ? `Part ${part.partNumber}/${plan.partCount}: ${part.fileName} (${(part.sizeBytes / (1024 * 1024)).toFixed(2)} MB)`
+          : `Berkas: ${part.fileName} (${(part.sizeBytes / (1024 * 1024)).toFixed(2)} MB)`
+      );
+
+      // Jeda singkat antar-part agar browser tidak memblokir multiple download
+      if (plan.isSplit && idx < plan.parts.length - 1) {
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    }
+
+    if (plan.isSplit) {
+      toast.dismiss("syncSplitExportDownload");
+      if (plan.reassembleHint) {
+        details.push(plan.reassembleHint);
+      }
+    }
+
+    return {
+      size: plan.totalSizeBytes,
+      isSplit: plan.isSplit,
+      partCount: plan.partCount,
+      details,
+    };
+  };
+
   const exportZipMutation = useMutation({
     mutationFn: async () => {
       setSyncModalType("export-zip");
@@ -626,20 +827,9 @@ export default function ConfigurationPage() {
       setSyncModalOpen(true);
 
       try {
-        const response = await apiClient.get(`/sync/export-package?includeFiles=${includeFiles}`, {
-          responseType: "blob",
-        });
-        const blob = new Blob([response.data], { type: "application/zip" });
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.setAttribute("download", `trackerkerja_sync_package_${Date.now()}.zip`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
-        return { size: blob.size };
+        return await executeSplitAwareExport("zip", includeFiles);
       } catch (err: any) {
+        toast.dismiss("syncSplitExportDownload");
         if (err.response?.data instanceof Blob) {
           try {
             const text = await err.response.data.text();
@@ -656,11 +846,15 @@ export default function ConfigurationPage() {
     },
     onSuccess: (res: any) => {
       setSyncModalStatus("success");
+      const msg = res?.isSplit
+        ? `Paket .ZIP (> 200 MB) berhasil dipecah dan diunduh dalam ${res.partCount} part (@ 100 MB)!`
+        : "Paket .ZIP mandiri berhasil dikemas dan diunduh!";
       setSyncResultData({
         fileSizeBytes: res?.size,
-        message: "Paket .ZIP mandiri berhasil dikemas dan diunduh!",
+        details: res?.details,
+        message: msg,
       });
-      toast.success("Paket .ZIP berhasil diunduh!");
+      toast.success(msg);
       refetchHistory();
       refetchPing();
     },
@@ -681,20 +875,9 @@ export default function ConfigurationPage() {
       setSyncModalOpen(true);
 
       try {
-        const response = await apiClient.get("/sync/export-sql", {
-          responseType: "blob",
-        });
-        const blob = new Blob([response.data], { type: "application/sql" });
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.setAttribute("download", `trackerkerja_sync_dump_${Date.now()}.sql`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
-        return { size: blob.size };
+        return await executeSplitAwareExport("sql", false);
       } catch (err: any) {
+        toast.dismiss("syncSplitExportDownload");
         if (err.response?.data instanceof Blob) {
           try {
             const text = await err.response.data.text();
@@ -711,11 +894,15 @@ export default function ConfigurationPage() {
     },
     onSuccess: (res: any) => {
       setSyncModalStatus("success");
+      const msg = res?.isSplit
+        ? `Skrip DML .SQL (> 200 MB) berhasil dipecah dan diunduh dalam ${res.partCount} part (@ 100 MB)!`
+        : "Skrip DML .SQL dump berhasil dihasilkan dan diunduh!";
       setSyncResultData({
         fileSizeBytes: res?.size,
-        message: "Skrip DML .SQL dump berhasil dihasilkan dan diunduh!",
+        details: res?.details,
+        message: msg,
       });
-      toast.success("Skrip DML .SQL berhasil diunduh!");
+      toast.success(msg);
       refetchHistory();
       refetchPing();
     },
@@ -1561,6 +1748,92 @@ export default function ConfigurationPage() {
             </div>
           </div>
 
+          {/* Pengaturan Durasi Pekerjaan Task & Jam Kerja */}
+          <div className="mt-8 pt-6 border-t border-gray-100 dark:border-gray-800">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                <Clock className="h-4 w-4" />
+              </span>
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                Pengaturan Durasi Pekerjaan Task & Jam Kerja
+              </h3>
+            </div>
+            <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+              Atur bagaimana sistem menentukan rentang waktu mulai dan selesai ketika pengguna memasukkan durasi pekerjaan pada Task.
+            </p>
+
+            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20 space-y-4">
+              <label className="flex items-start gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={
+                    String(settings.TaskDurationAlignWithWorkingHours ?? "true").toLowerCase() !== "false" &&
+                    String(settings.TaskDurationAlignWithWorkingHours ?? "true") !== "0"
+                  }
+                  onChange={(e) =>
+                    handleFieldChange("TaskDurationAlignWithWorkingHours", e.target.checked ? "true" : "false")
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
+                />
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-gray-900 dark:text-white">
+                      Sesuaikan dengan waktu kerja
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                        String(settings.TaskDurationAlignWithWorkingHours ?? "true").toLowerCase() !== "false"
+                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                          : "bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300"
+                      )}
+                    >
+                      {String(settings.TaskDurationAlignWithWorkingHours ?? "true").toLowerCase() !== "false"
+                        ? "Aktif (Sesuai Jam Kerja)"
+                        : "Nonaktif (Mulai Saat Ini)"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
+                    Jika <strong>dicentang</strong>, durasi pekerjaan yang ditambahkan pada Task akan dijadwalkan mengikuti rentang jam kerja pengguna (default{" "}
+                    <strong>{settings.DefaultWorkStartTime || "08:00"} – {settings.DefaultWorkEndTime || "17:00"}</strong> atau sesuai jadwal yang diubah pengguna pada halaman Presensi). Jika <strong>tidak dicentang</strong>, waktu pengerjaan akan dimulai dari <strong>waktu saat ini</strong>.
+                  </p>
+                </div>
+              </label>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-3 border-t border-emerald-200/60 dark:border-emerald-900/40">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-gray-700 dark:text-gray-300">
+                    Jam Masuk Kerja Default (Clock In)
+                  </label>
+                  <Input
+                    type="time"
+                    value={settings.DefaultWorkStartTime || "08:00"}
+                    onChange={(e) => handleFieldChange("DefaultWorkStartTime", e.target.value)}
+                    className="w-44 bg-white dark:bg-gray-900 font-semibold"
+                  />
+                  <span className="mt-1 block text-[11px] text-gray-500 dark:text-gray-400">
+                    Bawaan sistem: 08:00 pagi (pengguna dapat mengubah jadwal pribadinya di halaman Presensi).
+                  </span>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-gray-700 dark:text-gray-300">
+                    Jam Pulang Kerja Default (Clock Out)
+                  </label>
+                  <Input
+                    type="time"
+                    value={settings.DefaultWorkEndTime || "17:00"}
+                    onChange={(e) => handleFieldChange("DefaultWorkEndTime", e.target.value)}
+                    className="w-44 bg-white dark:bg-gray-900 font-semibold"
+                  />
+                  <span className="mt-1 block text-[11px] text-gray-500 dark:text-gray-400">
+                    Bawaan sistem: 17:00 sore.
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Pengaturan Ukuran Lampiran Berkas Percakapan / Chat */}
           <div className="mt-8 pt-6 border-t border-gray-100 dark:border-gray-800">
             <div className="flex items-center gap-2 mb-2">
@@ -2254,6 +2527,32 @@ export default function ConfigurationPage() {
 
             <button
               type="button"
+              onClick={() => setMasterSubTab("invoiceItems")}
+              className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition ${
+                masterSubTab === "invoiceItems"
+                  ? "border-indigo-600 bg-indigo-50/70 shadow-xs dark:border-indigo-500 dark:bg-indigo-950/30"
+                  : "border-gray-200 bg-white hover:border-gray-300 dark:border-gray-800 dark:bg-gray-900"
+              }`}
+            >
+              <div
+                className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                  masterSubTab === "invoiceItems"
+                    ? "bg-indigo-600 text-white"
+                    : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                }`}
+              >
+                <FileText className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-xs font-bold text-gray-900 dark:text-white">
+                  Rincian Item Invoice
+                </h3>
+                <p className="text-[11px] text-gray-500">{masterInvoiceItemsSummary.length} Item Katalog</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setMasterSubTab("timesheet")}
               className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition ${
                 masterSubTab === "timesheet"
@@ -2904,6 +3203,13 @@ export default function ConfigurationPage() {
           )}
 
           {/* ======================================================== */}
+          {/* SUBTAB 0D: MASTER DATA RINCIAN ITEM INVOICE */}
+          {/* ======================================================== */}
+          {masterSubTab === "invoiceItems" && (
+            <MasterInvoiceItemsManager />
+          )}
+
+          {/* ======================================================== */}
           {/* SUBTAB 5: TEMPLATE & PERIODE TIMESHEET */}
           {/* ======================================================== */}
           {masterSubTab === "timesheet" && (
@@ -3149,8 +3455,8 @@ export default function ConfigurationPage() {
 
                 <Button
                   size="sm"
-                  onClick={() => pushMutation.mutate()}
-                  disabled={pushMutation.isPending || !hostUrl.trim()}
+                  onClick={() => startSyncWithCompare("push")}
+                  disabled={pushMutation.isPending || compareLoading || !hostUrl.trim()}
                   className="gap-1.5 bg-indigo-600 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
                 >
                   <ArrowUpRight className="h-3.5 w-3.5" />
@@ -3159,8 +3465,8 @@ export default function ConfigurationPage() {
 
                 <Button
                   size="sm"
-                  onClick={() => pullMutation.mutate()}
-                  disabled={pullMutation.isPending || !hostUrl.trim()}
+                  onClick={() => startSyncWithCompare("pull")}
+                  disabled={pullMutation.isPending || compareLoading || !hostUrl.trim()}
                   className="gap-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 text-xs font-bold text-white shadow-xs hover:from-purple-700 hover:to-indigo-700"
                 >
                   <ArrowDownLeft className={`h-3.5 w-3.5 ${pullMutation.isPending ? "animate-bounce" : ""}`} />
@@ -3616,9 +3922,9 @@ export default function ConfigurationPage() {
             </div>
           </div>
 
-          {/* Bagian 3: Dua Mode Eksekusi Pembersihan */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Opsi A: Reset Total (Factory Reset) */}
+          {/* Bagian 3: Tiga Mode Eksekusi Pembersihan */}
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+            {/* Opsi 1: Reset Total (Factory Reset - RESET-TOTAL) */}
             <div className="flex flex-col justify-between rounded-2xl border-2 border-rose-200 bg-white p-6 shadow-xs dark:border-rose-950 dark:bg-gray-900">
               <div>
                 <div className="flex items-center gap-3">
@@ -3629,14 +3935,14 @@ export default function ConfigurationPage() {
                     <h4 className="text-sm font-bold text-gray-900 dark:text-white">
                       Opsi 1: Reset Total Data Operasional
                     </h4>
-                    <span className="text-xs text-rose-600 dark:text-rose-400">
-                      Factory Reset Data Operasional
+                    <span className="text-xs font-mono text-rose-600 dark:text-rose-400">
+                      RESET-TOTAL
                     </span>
                   </div>
                 </div>
 
                 <div className="mt-4 space-y-2 rounded-xl bg-rose-50/60 p-4 text-xs text-rose-900 dark:bg-rose-950/20 dark:text-rose-200">
-                  <p className="font-semibold">Menghapus secara permanen:</p>
+                  <p className="font-semibold">Menghapus secara permanen seluruh perusahaan:</p>
                   <ul className="list-disc space-y-1 pl-4 text-[11px] text-rose-800 dark:text-rose-300">
                     <li>Semua tugas, subtugas, dan sesi kerja</li>
                     <li>Semua proyek dan repositori</li>
@@ -3661,12 +3967,192 @@ export default function ConfigurationPage() {
                   className="w-full gap-2 bg-rose-600 text-white hover:bg-rose-700 shadow-md shadow-rose-600/20"
                 >
                   <Flame className="h-4 w-4" />
-                  Reset Seluruh Data Operasional
+                  Reset Seluruh Data (RESET-TOTAL)
                 </Button>
               </div>
             </div>
 
-            {/* Opsi B: Pembersihan Selektif / Modular */}
+            {/* Opsi 2: Reset Parsial per Perusahaan yang Memiliki Task (RESET-PARTIAL-<COMPANY ALIAS>) */}
+            <div className="flex flex-col justify-between rounded-2xl border-2 border-indigo-200 bg-white p-6 shadow-xs dark:border-indigo-950 dark:bg-gray-900">
+              <div>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
+                    <Building2 className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-gray-900 dark:text-white">
+                      Opsi 2: Reset Parsial per Perusahaan
+                    </h4>
+                    <span className="text-xs font-mono text-indigo-600 dark:text-indigo-400">
+                      RESET-PARTIAL-&lt;COMPANY ALIAS&gt;
+                    </span>
+                  </div>
+                </div>
+
+                <p className="mt-3 text-xs leading-relaxed text-gray-600 dark:text-gray-400">
+                  Bersihkan data operasional khusus pada <strong>satu perusahaan yang memiliki task</strong> saja. Data perusahaan lain yang sedang di-maintain tetap 100% utuh tanpa perlu proses import/eksport ulang.
+                </p>
+
+                {companiesWithTasks.length === 0 ? (
+                  <div className="mt-4 rounded-xl border border-dashed border-gray-200 bg-gray-50/70 p-4 text-center text-xs text-gray-500 dark:border-gray-800 dark:bg-gray-800/40 dark:text-gray-400">
+                    Tidak ada perusahaan yang memiliki data tugas (task) saat ini.
+                  </div>
+                ) : (
+                  <div className="mt-4 space-y-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                        Pilih Perusahaan (Hanya yang Memiliki Task)
+                      </label>
+                      <select
+                        value={selectedPurgeCompanyId ?? ""}
+                        onChange={(e) => setSelectedPurgeCompanyId(Number(e.target.value))}
+                        className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-900 focus:border-indigo-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                      >
+                        {companiesWithTasks.map((comp) => (
+                          <option key={comp.companyId} value={comp.companyId}>
+                            [{comp.companyAlias}] {comp.companyName} ({comp.tasksCount + comp.subtasksCount} task)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {selectedPurgeCompany && (
+                      <>
+                        <div className="rounded-xl bg-indigo-50/70 px-3 py-2 text-[11px] text-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-200">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-gray-600 dark:text-gray-400">Kode Konfirmasi:</span>
+                            <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                              {selectedPurgeCompany.confirmationKeyword}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="flex items-center gap-2.5 rounded-xl border border-indigo-100 bg-indigo-50/30 p-2 text-xs text-gray-800 dark:border-indigo-900/50 dark:bg-indigo-950/20 dark:text-gray-200">
+                            <input
+                              type="checkbox"
+                              checked={true}
+                              disabled
+                              className="h-4 w-4 rounded border-gray-300 text-indigo-600"
+                            />
+                            <div>
+                              <span className="font-semibold">Tugas, Subtugas &amp; Sesi Kerja (Wajib)</span>
+                              <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                                {selectedPurgeCompany.tasksCount} tugas, {selectedPurgeCompany.subtasksCount} subtugas, {selectedPurgeCompany.sessionsCount} sesi
+                              </p>
+                            </div>
+                          </label>
+
+                          <label className="flex items-center gap-2.5 rounded-xl border border-gray-100 p-2 text-xs text-gray-700 transition hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-gray-800/40 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={companyPurgeOptions.purgeProjects}
+                              onChange={(e) =>
+                                setCompanyPurgeOptions({
+                                  ...companyPurgeOptions,
+                                  purgeProjects: e.target.checked,
+                                })
+                              }
+                              className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <div>
+                              <span className="font-semibold">Proyek Milik {selectedPurgeCompany.companyAlias}</span>
+                              <p className="text-[10px] text-gray-400">
+                                {selectedPurgeCompany.projectsCount} proyek perusahaan ini
+                              </p>
+                            </div>
+                          </label>
+
+                          <label className="flex items-center gap-2.5 rounded-xl border border-gray-100 p-2 text-xs text-gray-700 transition hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-gray-800/40 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={companyPurgeOptions.purgeNotes}
+                              onChange={(e) =>
+                                setCompanyPurgeOptions({
+                                  ...companyPurgeOptions,
+                                  purgeNotes: e.target.checked,
+                                })
+                              }
+                              className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <div>
+                              <span className="font-semibold">Catatan Kerja (WorkNotes)</span>
+                              <p className="text-[10px] text-gray-400">
+                                {selectedPurgeCompany.notesCount} catatan perusahaan ini
+                              </p>
+                            </div>
+                          </label>
+
+                          <label className="flex items-center gap-2.5 rounded-xl border border-gray-100 p-2 text-xs text-gray-700 transition hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-gray-800/40 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={companyPurgeOptions.purgeAttendances}
+                              onChange={(e) =>
+                                setCompanyPurgeOptions({
+                                  ...companyPurgeOptions,
+                                  purgeAttendances: e.target.checked,
+                                })
+                              }
+                              className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <div>
+                              <span className="font-semibold">Presensi Karyawan Perusahaan</span>
+                              <p className="text-[10px] text-gray-400">
+                                {selectedPurgeCompany.attendancesCount} rekaman absensi perusahaan ini
+                              </p>
+                            </div>
+                          </label>
+
+                          <label className="flex items-center gap-2.5 rounded-xl border border-gray-100 p-2 text-xs text-gray-700 transition hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-gray-800/40 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={companyPurgeOptions.purgeNonAdminUsers}
+                              onChange={(e) =>
+                                setCompanyPurgeOptions({
+                                  ...companyPurgeOptions,
+                                  purgeNonAdminUsers: e.target.checked,
+                                })
+                              }
+                              className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <div>
+                              <span className="font-semibold">User Non-Admin Perusahaan</span>
+                              <p className="text-[10px] text-gray-400">
+                                {selectedPurgeCompany.nonAdminUsersCount} user biasa (Admin tetap aman)
+                              </p>
+                            </div>
+                          </label>
+                        </div>
+
+                        <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                          ✓ Perusahaan lain, Master Data, &amp; Admin 100% aman.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-gray-100 dark:border-gray-800">
+                <Button
+                  onClick={() => {
+                    if (!selectedPurgeCompany) return;
+                    setPurgeMode("company");
+                    setConfirmationInput("");
+                    setPurgeConfirmationOpen(true);
+                  }}
+                  disabled={!selectedPurgeCompany}
+                  className="w-full gap-2 bg-indigo-600 text-white hover:bg-indigo-700 shadow-md shadow-indigo-600/20 disabled:opacity-50"
+                >
+                  <Building2 className="h-4 w-4" />
+                  {selectedPurgeCompany
+                    ? `Reset Parsial (${selectedPurgeCompany.companyAlias})`
+                    : "Pilih Perusahaan Ber-Task"}
+                </Button>
+              </div>
+            </div>
+
+            {/* Opsi 3: Pembersihan Selektif / Modular Lintas Sistem */}
             <div className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-6 shadow-xs dark:border-gray-800 dark:bg-gray-900">
               <div>
                 <div className="flex items-center gap-3">
@@ -3675,10 +4161,10 @@ export default function ConfigurationPage() {
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-gray-900 dark:text-white">
-                      Opsi 2: Pembersihan Modular / Selektif
+                      Opsi 3: Pembersihan Modular Global
                     </h4>
                     <span className="text-xs text-gray-500">
-                      Pilih kategori data yang ingin dibersihkan
+                      Pilih kategori data lintas perusahaan (KONFIRMASI)
                     </span>
                   </div>
                 </div>
@@ -4664,7 +5150,9 @@ export default function ConfigurationPage() {
               <ShieldAlert className="h-5 w-5" />
               {purgeMode === "all"
                 ? "Konfirmasi Reset Total Operasional"
-                : "Konfirmasi Pembersihan Data Terpilih"}
+                : purgeMode === "company"
+                  ? `Konfirmasi Reset Parsial (${selectedPurgeCompany?.companyAlias ?? ""})`
+                  : "Konfirmasi Pembersihan Data Terpilih"}
             </DialogTitle>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -4672,8 +5160,10 @@ export default function ConfigurationPage() {
               <p className="font-bold">PERINGATAN: Tindakan ini permanen!</p>
               <p className="mt-1 leading-relaxed">
                 {purgeMode === "all"
-                  ? "Seluruh data tugas, sesi kerja, proyek, absensi, catatan, dan akun non-admin akan dihapus permanen. Administrator, master data, dan pengumuman akan tetap aman."
-                  : "Kategori data yang dipilih akan dihapus secara permanen dari basis data. Master data dan akun admin tetap aman."}
+                  ? "Seluruh data tugas, sesi kerja, proyek, absensi, catatan, dan akun non-admin di seluruh perusahaan akan dihapus permanen. Administrator, master data, dan pengumuman akan tetap aman."
+                  : purgeMode === "company" && selectedPurgeCompany
+                    ? `Hanya data operasional terpilih milik perusahaan "${selectedPurgeCompany.companyName}" [${selectedPurgeCompany.companyAlias}] yang akan dihapus permanen. Seluruh data perusahaan lain, akun Administrator, serta Master Data tetap 100% utuh tanpa perlu proses import/eksport ulang.`
+                    : "Kategori data yang dipilih akan dihapus secara permanen dari basis data. Master data dan akun admin tetap aman."}
               </p>
             </div>
 
@@ -4681,8 +5171,8 @@ export default function ConfigurationPage() {
               <span className="font-semibold text-gray-700 dark:text-gray-300">
                 Ketik kata kunci konfirmasi berikut untuk melanjutkan:
               </span>
-              <div className="mt-1 font-mono text-sm font-bold tracking-wider text-rose-600 dark:text-rose-400">
-                {purgeMode === "all" ? "RESET-TOTAL" : "KONFIRMASI"}
+              <div className="mt-1 break-all font-mono text-sm font-bold tracking-wider text-rose-600 dark:text-rose-400">
+                {expectedPurgeKeyword}
               </div>
             </div>
 
@@ -4690,7 +5180,7 @@ export default function ConfigurationPage() {
               <Input
                 value={confirmationInput}
                 onChange={(e) => setConfirmationInput(e.target.value)}
-                placeholder={purgeMode === "all" ? "Ketik RESET-TOTAL" : "Ketik KONFIRMASI"}
+                placeholder={`Ketik ${expectedPurgeKeyword}`}
                 className="font-mono text-center tracking-widest text-sm"
                 autoFocus
               />
@@ -4708,10 +5198,27 @@ export default function ConfigurationPage() {
               <Button
                 size="sm"
                 onClick={() => {
+                  if (purgeMode === "company" && selectedPurgeCompany) {
+                    purgeMutation.mutate({
+                      purgeAll: false,
+                      purgeAllOperational: false,
+                      targetCompanyId: selectedPurgeCompany.companyId,
+                      purgeCompanyAll: false,
+                      confirmationKeyword: confirmationInput.trim().toUpperCase(),
+                      purgeTasks: true,
+                      purgeProjects: companyPurgeOptions.purgeProjects,
+                      purgeAttendances: companyPurgeOptions.purgeAttendances,
+                      purgeNotes: companyPurgeOptions.purgeNotes,
+                      purgeNonAdminUsers: companyPurgeOptions.purgeNonAdminUsers,
+                      purgeAuditAndHistories: companyPurgeOptions.purgeAuditAndHistories,
+                    });
+                    return;
+                  }
+
                   purgeMutation.mutate({
                     purgeAll: purgeMode === "all",
                     purgeAllOperational: purgeMode === "all",
-                    confirmationKeyword: confirmationInput,
+                    confirmationKeyword: confirmationInput.trim().toUpperCase(),
                     purgeTasks: purgeMode === "all" ? true : selectiveOptions.purgeTasks,
                     purgeProjects: purgeMode === "all" ? true : selectiveOptions.purgeProjects,
                     purgeAttendances: purgeMode === "all" ? true : selectiveOptions.purgeAttendances,
@@ -4722,9 +5229,8 @@ export default function ConfigurationPage() {
                 }}
                 disabled={
                   purgeMutation.isPending ||
-                  (purgeMode === "all"
-                    ? confirmationInput !== "RESET-TOTAL"
-                    : confirmationInput !== "KONFIRMASI")
+                  (purgeMode === "company" && !selectedPurgeCompany) ||
+                  confirmationInput.trim().toUpperCase() !== expectedPurgeKeyword
                 }
                 className="gap-1.5 bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50"
               >
@@ -4736,7 +5242,11 @@ export default function ConfigurationPage() {
                 ) : (
                   <>
                     <Trash2 className="h-3.5 w-3.5" />
-                    {purgeMode === "all" ? "Eksekusi Reset Total" : "Eksekusi Pembersihan"}
+                    {purgeMode === "all"
+                      ? "Eksekusi Reset Total"
+                      : purgeMode === "company"
+                        ? `Reset Parsial (${selectedPurgeCompany?.companyAlias ?? ""})`
+                        : "Eksekusi Pembersihan"}
                   </>
                 )}
               </Button>
@@ -4814,6 +5324,132 @@ export default function ConfigurationPage() {
                     Konfirmasi Reset Poin
                   </>
                 )}
+              </Button>
+            </div>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Pra-Sinkronisasi: Perbandingan Jumlah Data Lokal vs Host */}
+      <Dialog isOpen={compareOpen} onOpenChange={setCompareOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Database className="h-5 w-5 text-indigo-600" />
+              Perbandingan Jumlah Data Sebelum {compareDirection === "push" ? "Push" : "Pull"}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody className="space-y-4">
+            {compareLoading && (
+              <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                <RefreshCw className="h-4 w-4 animate-spin" />
+                Mengambil jumlah data dari server lokal dan host induk...
+              </div>
+            )}
+
+            {compareError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200">
+                <p className="font-bold">Perbandingan gagal, sinkronisasi dibatalkan demi keamanan data.</p>
+                <p className="mt-1">{compareError}</p>
+              </div>
+            )}
+
+            {compareData && (() => {
+              const risks: string[] = compareDirection === "push" ? compareData.pushRisks ?? [] : compareData.pullRisks ?? [];
+              const destLabel = compareDirection === "push" ? "host induk" : "server lokal (child)";
+              return (
+                <>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {compareDirection === "push"
+                      ? "Push: data server lokal (child) dikirim ke host induk."
+                      : "Pull: data host induk diimpor ke server lokal (child)."}{" "}
+                    Total: lokal <b>{compareData.localTotal}</b> baris, host <b>{compareData.hostTotal}</b> baris.
+                  </p>
+
+                  <div className="max-h-72 overflow-auto rounded-xl border border-gray-200 dark:border-gray-800">
+                    <table className="w-full text-xs">
+                      <thead className="sticky top-0 bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-300">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-semibold">Data</th>
+                          <th className="px-3 py-2 text-right font-semibold">Lokal (Child)</th>
+                          <th className="px-3 py-2 text-right font-semibold">Host Induk</th>
+                          <th className="px-3 py-2 text-right font-semibold">Selisih</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(compareData.rows ?? []).map((r: any) => {
+                          const diff = r.host - r.local;
+                          return (
+                            <tr key={r.key} className="border-t border-gray-100 dark:border-gray-800">
+                              <td className="px-3 py-1.5">{r.label}</td>
+                              <td className="px-3 py-1.5 text-right font-mono">{r.local}</td>
+                              <td className="px-3 py-1.5 text-right font-mono">{r.host}</td>
+                              <td
+                                className={cn(
+                                  "px-3 py-1.5 text-right font-mono font-bold",
+                                  diff === 0 ? "text-emerald-600" : diff > 0 ? "text-amber-600" : "text-rose-600"
+                                )}
+                              >
+                                {diff === 0 ? "Sama" : diff > 0 ? `Host +${diff}` : `Lokal +${-diff}`}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {!compareData.hasDifferences ? (
+                    <div className="rounded-xl bg-emerald-50 p-3 text-xs font-medium text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
+                      Jumlah data lokal dan host sama. Aman untuk dilanjutkan.
+                    </div>
+                  ) : risks.length > 0 ? (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                      <p className="flex items-center gap-1.5 font-bold">
+                        <AlertTriangle className="h-4 w-4" /> Peringatan: {destLabel} memiliki data lebih banyak
+                      </p>
+                      <p className="mt-1 leading-relaxed">
+                        Jumlah data berikut di {destLabel} lebih banyak daripada sumber, sehingga berisiko tertimpa / tidak sesuai:{" "}
+                        <b>{risks.join(", ")}</b>. Pastikan arah sinkronisasi sudah benar sebelum melanjutkan.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-sky-50 p-3 text-xs text-sky-900 dark:bg-sky-950/30 dark:text-sky-200">
+                      Ada selisih jumlah data, namun {destLabel} tidak memiliki data lebih banyak dari sumber. Data baru akan ditambahkan.
+                    </div>
+                  )}
+
+                  {compareDirection === "pull" && cleanBeforeSync && (
+                    <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+                      Opsi "Kosongkan data lokal sebelum sinkronisasi" aktif: seluruh data lokal ({compareData.localTotal} baris) akan dihapus sebelum data host diimpor.
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setCompareOpen(false)}>
+                Batal
+              </Button>
+              <Button
+                size="sm"
+                disabled={compareLoading || !compareData}
+                onClick={() => {
+                  setCompareOpen(false);
+                  if (compareDirection === "push") pushMutation.mutate();
+                  else pullMutation.mutate();
+                }}
+                className={cn(
+                  "text-white",
+                  (compareDirection === "push" ? compareData?.pushRisks : compareData?.pullRisks)?.length > 0
+                    ? "bg-amber-600 hover:bg-amber-700"
+                    : "bg-indigo-600 hover:bg-indigo-700"
+                )}
+              >
+                {(compareDirection === "push" ? compareData?.pushRisks : compareData?.pullRisks)?.length > 0
+                  ? `Tetap Lanjutkan ${compareDirection === "push" ? "Push" : "Pull"}`
+                  : `Lanjutkan ${compareDirection === "push" ? "Push" : "Pull"}`}
               </Button>
             </div>
           </DialogBody>

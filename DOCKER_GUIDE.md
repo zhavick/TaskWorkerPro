@@ -1,8 +1,8 @@
 # Panduan Resmi Docker Containerization & Deployment
 ## TaskWorker Pro (TrackerKerja Modern)
 
-> **Versi Rilis:** v4.5 (Enterprise Payment Module, Harmonized Configuration UX, Custom Lottie Login, MaktabIT Seeding & 500MB Multi-Instance Sync Edition)  
-> **Terakhir Diperbarui:** 26 November 2026  
+> **Versi Rilis:** v4.8 (Company-Scoped Partial Data Purge `RESET-PARTIAL-<ALIAS>`, Complete Task Excel Export, Auto-Batched Large Sync, Remote Host CLI Import & Auto-Split 100MB Sync Export Edition)  
+> **Terakhir Diperbarui:** 17 Desember 2026  
 > **Target Infrastruktur:** Docker Engine 24+, Docker Compose v2, Linux/Windows Host (Bridge Network)
 
 Panduan ini mendokumentasikan tata cara kontainerisasi, konfigurasi Docker Compose, persistent volumes, environment variables, dan pemeliharaan produksi untuk aplikasi **TaskWorker Pro**.
@@ -215,3 +215,44 @@ proxy_set_header Connection "upgrade";
 
 ### 7.3 Sinkronisasi Antar Instance
 Endpoint `/api/sync/*` yang bisa diakses tanpa login hanya menerima `SYNC_API_KEY` dari `.env` atau kunci di tabel `SystemSettings`. Kunci lama yang pernah ter-commit (`TK-SYNC-...` dan `TRACKERKERJA_SYNC_SECRET_DEFAULT_2026`) selalu ditolak. Kosongkan `SYNC_API_KEY` untuk menonaktifkan akses sync via API key.
+
+
+### 7.4 Impor Paket Sinkronisasi via CLI Server & Auto-Split Download (> 200 MB)
+- **Impor Langsung dari Server Induk via CLI (5 Parameter Wajib Otorisasi Admin)**:
+  - Linux / macOS / Docker Host:
+    ```bash
+    ./import-cli.sh \
+      --token "TOKEN_SINKRONISASI_ATAU_JWT" \
+      --admin-password "PASSWORD_ADMIN" \
+      --host "https://tracker.saidilmuna.space" \
+      --ssl true \
+      --clean false \
+      --docker trackerkerja_backend
+    ```
+    *(Atau jalankan `./import-cli.sh --remote --docker trackerkerja_backend` untuk prompt interaktif 5 parameter di terminal).*
+  - Windows PowerShell:
+    ```powershell
+    .\import-cli.ps1 `
+      -Token "TOKEN_SINKRONISASI_ATAU_JWT" `
+      -AdminPassword "PASSWORD_ADMIN" `
+      -HostUrl "https://tracker.saidilmuna.space" `
+      -Ssl true `
+      -Clean false
+    ```
+    *(Atau jalankan `.\import-cli.ps1 -Remote` untuk prompt interaktif).*
+- **Impor Paket File Lokal (`.ZIP` / `.SQL`) via Terminal Server / Docker**:
+  - Linux / macOS / Docker Host:
+    ```bash
+    ./import-cli.sh /path/to/trackerkerja_sync_package.zip --clean false --docker trackerkerja_backend
+    ```
+  - Windows PowerShell:
+    ```powershell
+    .\import-cli.ps1 -File "C:\path\to\trackerkerja_sync_package.zip" -Clean false
+    ```
+- **Auto-Split Download Paket Ekspor > 200 MB & Auto-Batching Sinkronisasi**:
+  - Jika hasil ekspor `.ZIP` atau `.SQL` dari menu Konfigurasi melebihi **200 MB**, backend otomatis memecahnya menjadi partisi **100 MB** (`POST /api/sync/export/prepare` & `GET /api/sync/export/part/{token}/{partNumber}`) agar aman melewati reverse proxy dan batas browser.
+  - Pengiriman sinkronisasi (*Push/Import*) berskala besar otomatis dipartisi oleh `SyncBatchPlanner` berdasarkan domain data & jendela waktu bulanan (`yyyy-MM`) serta *chunked binary upload* `20 MB` (`POST /api/sync/receive-file-chunk`), sehingga bebas dari error batas serialisasi JSON > 289 MB.
+- **Pembersihan Data Parsial per Perusahaan (`RESET-PARTIAL-<COMPANY ALIAS>`)**:
+  - Untuk mereset data operasional satu perusahaan yang memiliki task tanpa mengganggu perusahaan lain di dalam container produksi (tanpa perlu eksport/import ulang perusahaan yang di-*maintain*), buka `/configuration` → tab **Pemeliharaan Data**, pilih perusahaan ber-task pada **Opsi 2**, dan konfirmasi dengan `RESET-PARTIAL-<COMPANY ALIAS>` (atau gunakan `RESET-TOTAL` untuk reset menyeluruh).
+- **Catatan Deploy Docker & Seed Terbaru**:
+  - PostgreSQL menjalankan skrip di `./database/init` (`01_init_schema.sql`, `sync_data.sql`, dst.) secara otomatis saat volume `pgdata` masih kosong (deploy baru). Jika Anda men-deploy pada server yang sudah memiliki volume `pgdata` lama, jalankan `./import-cli.sh trackerkerja_sync_package_1796995184847.zip --docker trackerkerja_backend` (atau rekreasi volume `pgdata` pada deploy fresh) agar database dan volume `backend_uploads` ikut diperbarui.

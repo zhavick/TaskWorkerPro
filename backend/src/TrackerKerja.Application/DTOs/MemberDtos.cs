@@ -21,7 +21,7 @@ public record UserCareerItemRequest(
     int? EndMonth,
     bool IsCurrent,
     string JobTitle,
-    string Position,
+    string? Position = "",
     string? Description = null
 );
 
@@ -37,8 +37,8 @@ public record UserSkillItemRequest(
 );
 
 public record UpdateProfileDetailsRequest(
-    List<UserCareerItemRequest> Careers,
-    List<UserSkillItemRequest> Skills
+    List<UserCareerItemRequest>? Careers = null,
+    List<UserSkillItemRequest>? Skills = null
 );
 
 public record UserProfileDto(
@@ -66,7 +66,9 @@ public record UserProfileDto(
     string? Hobby = null,
     List<UserCareerDto>? Careers = null,
     List<UserSkillDto>? Skills = null,
-    DateTimeOffset? LastLoginAt = null
+    DateTimeOffset? LastLoginAt = null,
+    bool EnableWorkload = true,
+    bool EnableSignOff = true
 );
 
 public record MemberListItemDto(

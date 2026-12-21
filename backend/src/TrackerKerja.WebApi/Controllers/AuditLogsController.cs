@@ -341,6 +341,8 @@ public class AuditLogsController : ControllerBase
             "Faktur & Invoicing",
             "Tiket & Bantuan",
             "Manajemen Dokumen (DMS)",
+            "Gantt & Beban Kerja Tim",
+            "UAT & BAST Digital",
             "Laporan & Rekapitulasi",
             "Profil & Multi-Perusahaan",
             "Konfigurasi Sistem",

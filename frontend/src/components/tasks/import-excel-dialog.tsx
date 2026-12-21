@@ -69,6 +69,10 @@ export interface TaskImportRow {
   picEmail?: string | null;
   differences?: string[];
   hasDifferences?: boolean;
+  isDuplicateInFile?: boolean;
+  duplicateOfRowIndex?: number | null;
+  sheetName?: string | null;
+  excelRowNumber?: number;
 }
 
 export interface TaskImportPreview {
@@ -81,6 +85,19 @@ export interface TaskImportPreview {
   updatedCount?: number;
   unchangedCount?: number;
   newCount?: number;
+  duplicateInFileCount?: number;
+  skippedEmptyRowsCount?: number;
+  processedSheets?: string[];
+  ignoredSheets?: string[];
+}
+
+export interface ImportDiscrepancyItem {
+  rowIndex: number;
+  excelRowNumber: number;
+  sheetName?: string | null;
+  title: string;
+  category: string;
+  reason: string;
 }
 
 export interface ImportResult {
@@ -89,6 +106,10 @@ export interface ImportResult {
   totalProjectsCreated: number;
   totalUsersCreated?: number;
   totalUpdated?: number;
+  totalCreated?: number;
+  totalDuplicatesInFile?: number;
+  totalSkipped?: number;
+  discrepancies?: ImportDiscrepancyItem[];
   messages: string[];
 }
 
@@ -122,11 +143,18 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
   // Preview & Selection State
   const [previewData, setPreviewData] = useState<TaskImportPreview | null>(null);
   const [selectedRowIndexes, setSelectedRowIndexes] = useState<Set<number>>(new Set());
-  const [filterTab, setFilterTab] = useState<"all" | "new" | "update" | "unchanged" | "valid" | "warning" | "error">("all");
+  const [filterTab, setFilterTab] = useState<"all" | "new" | "update" | "unchanged" | "duplicate" | "valid" | "warning" | "error">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Result state
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+
+  // Live Progress Bar States (Upload/Preview & Commit/Import)
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadStage, setUploadStage] = useState<string>("");
+  const [commitProgress, setCommitProgress] = useState<number>(0);
+  const [commitStage, setCommitStage] = useState<string>("");
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
   // Companies Query (for tenant/company selection)
   const { data: companies = [], isLoading: loadingCompanies } = useQuery<any[]>({
@@ -202,14 +230,37 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
       if (!selectedCompanyId) throw new Error("Silakan pilih perusahaan tujuan terlebih dahulu.");
       if (!selectedFile) throw new Error("Silakan pilih file Excel terlebih dahulu.");
 
+      setUploadProgress(5);
+      setUploadStage("Mengunggah berkas Excel ke server...");
+      setElapsedSeconds(0);
+
       const formData = new FormData();
       formData.append("file", selectedFile);
       formData.append("companyId", selectedCompanyId.toString());
 
-      const res = await apiClient.post(`/tasks/import/preview?companyId=${selectedCompanyId}`, formData);
+      const res = await apiClient.post(
+        `/tasks/import/preview?companyId=${selectedCompanyId}`,
+        formData,
+        {
+          onUploadProgress: (progressEvent) => {
+            if (progressEvent.total && progressEvent.total > 0) {
+              const rawPct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+              const scaled = Math.min(60, Math.max(5, Math.round(5 + rawPct * 0.55)));
+              setUploadProgress(scaled);
+              if (rawPct >= 100) {
+                setUploadStage("Berkas diterima server, membaca lembar kerja (sheet)...");
+              } else {
+                setUploadStage(`Mengunggah berkas Excel ke server (${rawPct}%)...`);
+              }
+            }
+          },
+        }
+      );
       return res.data;
     },
     onSuccess: (data) => {
+      setUploadProgress(100);
+      setUploadStage("Analisis selesai!");
       const preview: TaskImportPreview = data.data;
       setPreviewData(preview);
 
@@ -226,6 +277,8 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
       toast.success(`Pratinjau siap: ${preview.totalRows} baris terdeteksi.`);
     },
     onError: (err: any) => {
+      setUploadProgress(0);
+      setUploadStage("");
       const errorMsg = err.response?.data?.message || err.message || "Gagal memproses file Excel.";
       toast.error(errorMsg);
     },
@@ -237,6 +290,10 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
       if (!selectedCompanyId) throw new Error("Silakan pilih perusahaan tujuan terlebih dahulu.");
       if (!previewData) throw new Error("Data pratinjau tidak ditemukan.");
       if (selectedRowIndexes.size === 0) throw new Error("Pilih setidaknya satu baris tugas yang valid untuk diimpor.");
+
+      setCommitProgress(8);
+      setCommitStage(`Mengirim ${selectedRowIndexes.size} baris tugas ke server...`);
+      setElapsedSeconds(0);
 
       const payload = {
         companyId: selectedCompanyId,
@@ -251,10 +308,27 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
         autoApproveNewUsers,
       };
 
-      const res = await apiClient.post(`/tasks/import/commit?companyId=${selectedCompanyId}`, payload);
+      const res = await apiClient.post(
+        `/tasks/import/commit?companyId=${selectedCompanyId}`,
+        payload,
+        {
+          onUploadProgress: (progressEvent) => {
+            if (progressEvent.total && progressEvent.total > 0) {
+              const rawPct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+              const scaled = Math.min(30, Math.max(8, Math.round(8 + rawPct * 0.22)));
+              setCommitProgress(scaled);
+              if (rawPct >= 100) {
+                setCommitStage("Memproses proyek, akun PIC, dan menyimpan tugas...");
+              }
+            }
+          },
+        }
+      );
       return res.data;
     },
     onSuccess: (data) => {
+      setCommitProgress(100);
+      setCommitStage("Impor selesai!");
       const result: ImportResult = data.data;
       setImportResult(result);
       setStep("result");
@@ -275,10 +349,56 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
       onSuccess?.();
     },
     onError: (err: any) => {
+      setCommitProgress(0);
+      setCommitStage("");
       const errorMsg = err.response?.data?.message || err.message || "Gagal menyimpan data impor.";
       toast.error(errorMsg);
     },
   });
+
+  // Smooth server-processing progress ticker for Upload/Preview
+  useEffect(() => {
+    if (!previewMutation.isPending) return;
+    const timer = setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+      setUploadProgress((prev) => {
+        if (prev < 60) return prev;
+        if (prev >= 94) return prev;
+        const stepInc = prev < 78 ? 4 : prev < 88 ? 2 : 1;
+        const next = Math.min(94, prev + stepInc);
+        if (next >= 85) {
+          setUploadStage("Memvalidasi baris, mendeteksi duplikasi, dan menyiapkan pratinjau...");
+        } else if (next >= 70) {
+          setUploadStage("Mencocokkan proyek dan personil (PIC) di database...");
+        }
+        return next;
+      });
+    }, 600);
+    return () => clearInterval(timer);
+  }, [previewMutation.isPending]);
+
+  // Smooth server-processing progress ticker for Commit/Import
+  useEffect(() => {
+    if (!commitMutation.isPending) return;
+    const totalSelected = selectedRowIndexes.size;
+    const timer = setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+      setCommitProgress((prev) => {
+        if (prev >= 95) return prev;
+        const stepInc = prev < 50 ? 6 : prev < 80 ? 3 : 1;
+        const next = Math.min(95, prev + stepInc);
+        if (next >= 85) {
+          setCommitStage("Menyinkronkan relasi tugas, catatan, dan finalisasi transaksi...");
+        } else if (next >= 55) {
+          setCommitStage(`Menyimpan & memperbarui ${totalSelected} tugas ke database...`);
+        } else if (next >= 30) {
+          setCommitStage("Mempersiapkan proyek & akun personil (PIC)...");
+        }
+        return next;
+      });
+    }, 550);
+    return () => clearInterval(timer);
+  }, [commitMutation.isPending, selectedRowIndexes.size]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -392,9 +512,10 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
       if (filterTab === "valid" && !isValid) return false;
       if (filterTab === "warning" && !isWarning) return false;
       if (filterTab === "error" && !isError) return false;
-      if (filterTab === "new" && (row.isUpdate || isError)) return false;
-      if (filterTab === "update" && (!row.isUpdate || (!row.hasDifferences && (!row.differences || row.differences.length === 0)))) return false;
-      if (filterTab === "unchanged" && (!row.isUpdate || row.hasDifferences || (row.differences && row.differences.length > 0))) return false;
+      if (filterTab === "duplicate" && !row.isDuplicateInFile) return false;
+      if (filterTab === "new" && (row.isUpdate || row.isDuplicateInFile || isError)) return false;
+      if (filterTab === "update" && (row.isDuplicateInFile || !row.isUpdate || (!row.hasDifferences && (!row.differences || row.differences.length === 0)))) return false;
+      if (filterTab === "unchanged" && (row.isDuplicateInFile || !row.isUpdate || row.hasDifferences || (row.differences && row.differences.length > 0))) return false;
 
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
@@ -743,9 +864,44 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
               )}
             </div>
 
+            {/* Upload & Analysis Progress Bar */}
+            {previewMutation.isPending && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/30 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                    <span className="truncate">{uploadStage || "Mengunggah & menganalisis file Excel..."}</span>
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0 font-mono">
+                    <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80">
+                      {elapsedSeconds} dtk
+                    </span>
+                    <span className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                      {uploadProgress}%
+                    </span>
+                  </div>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-emerald-200/70 dark:bg-emerald-900/50">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 transition-all duration-300 ease-out animate-pulse"
+                    style={{ width: `${Math.max(4, uploadProgress)}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80">
+                  Mohon tunggu, jangan menutup jendela ini selama proses upload dan analisis berjalan.
+                </p>
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={handleClose} className="text-xs font-medium">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleClose}
+                disabled={previewMutation.isPending}
+                className="text-xs font-medium"
+              >
                 Batal
               </Button>
               <Button
@@ -799,32 +955,69 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
 
             {/* Top Stat Summary Cards */}
             {(() => {
-              const newCount = previewData.newCount ?? previewData.rows.filter(r => !r.isUpdate && r.validationStatus !== "Error" && r.validationStatus !== 2).length;
-              const updatedCount = previewData.updatedCount ?? previewData.rows.filter(r => r.isUpdate && (r.hasDifferences || (r.differences && r.differences.length > 0))).length;
-              const unchangedCount = previewData.unchangedCount ?? previewData.rows.filter(r => r.isUpdate && !r.hasDifferences && (!r.differences || r.differences.length === 0)).length;
+              const duplicateInFileCount = previewData.duplicateInFileCount ?? previewData.rows.filter(r => r.isDuplicateInFile).length;
+              const newCount = previewData.newCount ?? previewData.rows.filter(r => !r.isDuplicateInFile && !r.isUpdate && r.validationStatus !== "Error" && r.validationStatus !== 2).length;
+              const updatedCount = previewData.updatedCount ?? previewData.rows.filter(r => !r.isDuplicateInFile && r.isUpdate && (r.hasDifferences || (r.differences && r.differences.length > 0))).length;
+              const unchangedCount = previewData.unchangedCount ?? previewData.rows.filter(r => !r.isDuplicateInFile && r.isUpdate && !r.hasDifferences && (!r.differences || r.differences.length === 0)).length;
+              const hasDiscrepancyReason = duplicateInFileCount > 0 || updatedCount > 0 || unchangedCount > 0 || previewData.errorCount > 0 || (previewData.skippedEmptyRowsCount ?? 0) > 0 || (previewData.ignoredSheets?.length ?? 0) > 0;
 
               return (
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-2 text-center dark:border-gray-800 dark:bg-gray-800/40">
-                    <span className="text-[10px] text-gray-500 font-medium">Total Baris</span>
-                    <p className="text-base font-extrabold text-gray-900 dark:text-white">{previewData.totalRows}</p>
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                    <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-2 text-center dark:border-gray-800 dark:bg-gray-800/40">
+                      <span className="text-[10px] text-gray-500 font-medium">Total Baris</span>
+                      <p className="text-base font-extrabold text-gray-900 dark:text-white">{previewData.totalRows}</p>
+                    </div>
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-2 text-center dark:border-emerald-900/40 dark:bg-emerald-950/20">
+                      <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">Tugas Baru</span>
+                      <p className="text-base font-extrabold text-emerald-700 dark:text-emerald-400">{newCount}</p>
+                    </div>
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-2 text-center dark:border-amber-900/40 dark:bg-amber-950/20">
+                      <span className="text-[10px] text-amber-700 dark:text-amber-400 font-medium">Diperbarui</span>
+                      <p className="text-base font-extrabold text-amber-700 dark:text-amber-400">{updatedCount}</p>
+                    </div>
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-2 text-center dark:border-blue-900/40 dark:bg-blue-950/20">
+                      <span className="text-[10px] text-blue-700 dark:text-blue-400 font-medium">Sudah Ada</span>
+                      <p className="text-base font-extrabold text-blue-700 dark:text-blue-400">{unchangedCount}</p>
+                    </div>
+                    <div className="rounded-xl border border-purple-200 bg-purple-50/60 p-2 text-center dark:border-purple-900/40 dark:bg-purple-950/20">
+                      <span className="text-[10px] text-purple-700 dark:text-purple-400 font-medium">Duplikat File</span>
+                      <p className="text-base font-extrabold text-purple-700 dark:text-purple-400">{duplicateInFileCount}</p>
+                    </div>
+                    <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-2 text-center dark:border-rose-900/40 dark:bg-rose-950/20">
+                      <span className="text-[10px] text-rose-700 dark:text-rose-400 font-medium">Error (Ditolak)</span>
+                      <p className="text-base font-extrabold text-rose-700 dark:text-rose-400">{previewData.errorCount}</p>
+                    </div>
                   </div>
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-2 text-center dark:border-emerald-900/40 dark:bg-emerald-950/20">
-                    <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">Tugas Baru</span>
-                    <p className="text-base font-extrabold text-emerald-700 dark:text-emerald-400">{newCount}</p>
-                  </div>
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-2 text-center dark:border-amber-900/40 dark:bg-amber-950/20">
-                    <span className="text-[10px] text-amber-700 dark:text-amber-400 font-medium">Diperbarui (Diff)</span>
-                    <p className="text-base font-extrabold text-amber-700 dark:text-amber-400">{updatedCount}</p>
-                  </div>
-                  <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-2 text-center dark:border-blue-900/40 dark:bg-blue-950/20">
-                    <span className="text-[10px] text-blue-700 dark:text-blue-400 font-medium">Sama Persis</span>
-                    <p className="text-base font-extrabold text-blue-700 dark:text-blue-400">{unchangedCount}</p>
-                  </div>
-                  <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-2 text-center dark:border-rose-900/40 dark:bg-rose-950/20">
-                    <span className="text-[10px] text-rose-700 dark:text-rose-400 font-medium">Error (Ditolak)</span>
-                    <p className="text-base font-extrabold text-rose-700 dark:text-rose-400">{previewData.errorCount}</p>
-                  </div>
+
+                  {hasDiscrepancyReason && (
+                    <div className="rounded-xl border border-amber-200/90 bg-amber-50/70 p-3 text-[11px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200 space-y-1">
+                      <div className="flex items-center gap-1.5 font-bold text-xs text-amber-800 dark:text-amber-300">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        <span>Indikasi Selisih & Rekonsiliasi Data Excel</span>
+                      </div>
+                      <p className="leading-relaxed">
+                        Dari <strong>{previewData.totalRows} baris</strong> terbaca, estimasi penambahan tugas baru adalah <strong>{newCount} tugas</strong>:
+                        {duplicateInFileCount > 0 && (
+                          <> <strong>{duplicateInFileCount} baris duplikat</strong> di dalam file Excel akan digabung otomatis;</>
+                        )}
+                        {(updatedCount + unchangedCount) > 0 && (
+                          <> <strong>{updatedCount + unchangedCount} baris sudah terdaftar</strong> di sistem ({updatedCount} diperbarui, {unchangedCount} sama persis — tidak dibuat duplikat baru);</>
+                        )}
+                        {previewData.errorCount > 0 && (
+                          <> <strong>{previewData.errorCount} baris error</strong> ditolak karena tidak valid;</>
+                        )}
+                        {(previewData.skippedEmptyRowsCount ?? 0) > 0 && (
+                          <> <strong>{previewData.skippedEmptyRowsCount} baris kosong</strong> dilewati.</>
+                        )}
+                      </p>
+                      {previewData.ignoredSheets && previewData.ignoredSheets.length > 0 && (
+                        <p className="text-[10px] opacity-85">
+                          Sheet diabaikan: <strong>{previewData.ignoredSheets.join(", ")}</strong>
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -894,15 +1087,17 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
               {/* Filter Tabs */}
               <div className="flex flex-wrap items-center gap-1">
                 {(() => {
-                  const newCount = previewData.newCount ?? previewData.rows.filter(r => !r.isUpdate && r.validationStatus !== "Error" && r.validationStatus !== 2).length;
-                  const updatedCount = previewData.updatedCount ?? previewData.rows.filter(r => r.isUpdate && (r.hasDifferences || (r.differences && r.differences.length > 0))).length;
-                  const unchangedCount = previewData.unchangedCount ?? previewData.rows.filter(r => r.isUpdate && !r.hasDifferences && (!r.differences || r.differences.length === 0)).length;
+                  const duplicateInFileCount = previewData.duplicateInFileCount ?? previewData.rows.filter(r => r.isDuplicateInFile).length;
+                  const newCount = previewData.newCount ?? previewData.rows.filter(r => !r.isDuplicateInFile && !r.isUpdate && r.validationStatus !== "Error" && r.validationStatus !== 2).length;
+                  const updatedCount = previewData.updatedCount ?? previewData.rows.filter(r => !r.isDuplicateInFile && r.isUpdate && (r.hasDifferences || (r.differences && r.differences.length > 0))).length;
+                  const unchangedCount = previewData.unchangedCount ?? previewData.rows.filter(r => !r.isDuplicateInFile && r.isUpdate && !r.hasDifferences && (!r.differences || r.differences.length === 0)).length;
 
                   const tabs = [
                     { id: "all", label: "Semua", count: previewData.totalRows },
                     { id: "new", label: "Baru", count: newCount },
                     { id: "update", label: "Diperbarui", count: updatedCount },
-                    { id: "unchanged", label: "Sama", count: unchangedCount },
+                    { id: "unchanged", label: "Sudah Ada", count: unchangedCount },
+                    { id: "duplicate", label: "Duplikat File", count: duplicateInFileCount },
                     { id: "error", label: "Error", count: previewData.errorCount },
                   ] as const;
 
@@ -1020,6 +1215,15 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
                               <span className="font-semibold text-gray-900 dark:text-white truncate">
                                 {row.title || <span className="text-rose-500 italic">(Kosong)</span>}
                               </span>
+                              {row.isDuplicateInFile && (
+                                <span
+                                  className="inline-flex items-center gap-0.5 rounded bg-purple-100 px-1.5 py-0.5 text-[9px] font-bold text-purple-800 dark:bg-purple-950 dark:text-purple-300 shrink-0"
+                                  title={`Duplikat di dalam file Excel dengan baris #${row.duplicateOfRowIndex || "?"}; akan digabung saat simpan`}
+                                >
+                                  <Copy className="h-2.5 w-2.5" />
+                                  Duplikat #{row.duplicateOfRowIndex || "?"}
+                                </span>
+                              )}
                               {row.isUpdate ? (
                                 (row.hasDifferences || (row.differences && row.differences.length > 0)) ? (
                                   <span
@@ -1158,12 +1362,42 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
               </table>
             </div>
 
+            {/* Commit / Import Execution Progress Bar */}
+            {commitMutation.isPending && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/30 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-2 font-semibold text-indigo-800 dark:text-indigo-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                    <span className="truncate">{commitStage || "Menyimpan data impor ke database..."}</span>
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0 font-mono">
+                    <span className="text-[11px] text-indigo-700/80 dark:text-indigo-400/80">
+                      {elapsedSeconds} dtk
+                    </span>
+                    <span className="rounded-md bg-indigo-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                      {commitProgress}%
+                    </span>
+                  </div>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-indigo-200/70 dark:bg-indigo-900/50">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-emerald-500 to-teal-500 transition-all duration-300 ease-out animate-pulse"
+                    style={{ width: `${Math.max(5, commitProgress)}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-indigo-700/80 dark:text-indigo-400/80">
+                  Sedang memproses {selectedRowIndexes.size} baris terpilih. Mohon tunggu hingga proses selesai.
+                </p>
+              </div>
+            )}
+
             {/* Footer Actions */}
             <div className="flex items-center justify-between pt-2">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setStep("upload")}
+                disabled={commitMutation.isPending}
                 className="text-xs font-medium gap-1"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
@@ -1214,7 +1448,7 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
                   </span>
                 </div>
               )}
-              <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs">
+              <div className="mt-3 grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-xs">
                 <div className="rounded-lg bg-white/80 p-2.5 shadow-xs dark:bg-gray-900">
                   <div className="flex items-center justify-center text-gray-500 mb-1">
                     <FileCheck className="h-4 w-4" />
@@ -1225,13 +1459,13 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
                   <p className="text-[10px] text-gray-500">Baris Diproses</p>
                 </div>
                 <div className="rounded-lg bg-white/80 p-2.5 shadow-xs dark:bg-gray-900">
-                  <div className="flex items-center justify-center text-indigo-600 mb-1">
+                  <div className="flex items-center justify-center text-emerald-600 mb-1">
                     <ListTodo className="h-4 w-4" />
                   </div>
-                  <span className="font-extrabold text-base text-indigo-600 dark:text-indigo-400">
-                    {importResult.totalImported}
+                  <span className="font-extrabold text-base text-emerald-600 dark:text-emerald-400">
+                    {importResult.totalCreated ?? Math.max(0, importResult.totalImported - (importResult.totalUpdated ?? 0))}
                   </span>
-                  <p className="text-[10px] text-gray-500">Tugas Total</p>
+                  <p className="text-[10px] text-gray-500">Tugas Baru Masuk</p>
                 </div>
                 <div className="rounded-lg bg-white/80 p-2.5 shadow-xs dark:bg-gray-900">
                   <div className="flex items-center justify-center text-amber-600 mb-1">
@@ -1240,28 +1474,82 @@ export function ImportExcelDialog({ open, onOpenChange, onSuccess }: ImportExcel
                   <span className="font-extrabold text-base text-amber-600 dark:text-amber-400">
                     {importResult.totalUpdated ?? 0}
                   </span>
-                  <p className="text-[10px] text-gray-500">Diperbarui</p>
+                  <p className="text-[10px] text-gray-500">Diperbarui (Ada)</p>
                 </div>
                 <div className="rounded-lg bg-white/80 p-2.5 shadow-xs dark:bg-gray-900">
-                  <div className="flex items-center justify-center text-emerald-600 mb-1">
+                  <div className="flex items-center justify-center text-purple-600 mb-1">
+                    <Copy className="h-4 w-4" />
+                  </div>
+                  <span className="font-extrabold text-base text-purple-600 dark:text-purple-400">
+                    {importResult.totalDuplicatesInFile ?? 0}
+                  </span>
+                  <p className="text-[10px] text-gray-500">Duplikat di File</p>
+                </div>
+                <div className="rounded-lg bg-white/80 p-2.5 shadow-xs dark:bg-gray-900">
+                  <div className="flex items-center justify-center text-rose-600 mb-1">
+                    <AlertTriangle className="h-4 w-4" />
+                  </div>
+                  <span className="font-extrabold text-base text-rose-600 dark:text-rose-400">
+                    {importResult.totalSkipped ?? 0}
+                  </span>
+                  <p className="text-[10px] text-gray-500">Dilewati / Error</p>
+                </div>
+                <div className="rounded-lg bg-white/80 p-2.5 shadow-xs dark:bg-gray-900">
+                  <div className="flex items-center justify-center text-indigo-600 mb-1">
                     <FolderPlus className="h-4 w-4" />
                   </div>
-                  <span className="font-extrabold text-base text-emerald-600 dark:text-emerald-400">
-                    {importResult.totalProjectsCreated}
+                  <span className="font-extrabold text-base text-indigo-600 dark:text-indigo-400">
+                    {importResult.totalProjectsCreated} / {importResult.totalUsersCreated ?? 0}
                   </span>
-                  <p className="text-[10px] text-gray-500">Proyek Baru</p>
-                </div>
-                <div className="rounded-lg bg-white/80 p-2.5 shadow-xs dark:bg-gray-900">
-                  <div className="flex items-center justify-center text-blue-600 mb-1">
-                    <UserPlus className="h-4 w-4" />
-                  </div>
-                  <span className="font-extrabold text-base text-blue-600 dark:text-blue-400">
-                    {importResult.totalUsersCreated ?? 0}
-                  </span>
-                  <p className="text-[10px] text-gray-500">Akun Personil</p>
+                  <p className="text-[10px] text-gray-500">Proyek / User Baru</p>
                 </div>
               </div>
             </div>
+
+            {/* Rincian Indikasi Selisih, Duplikasi, dan Baris yang Tidak Menjadi Tugas Baru */}
+            {importResult.discrepancies && importResult.discrepancies.length > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs dark:border-amber-900/50 dark:bg-amber-950/30 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>
+                      Rincian Selisih &amp; Indikasi Duplikasi ({importResult.discrepancies.length} Baris)
+                    </span>
+                  </div>
+                </div>
+                <p className="text-[11px] text-amber-800/90 dark:text-amber-200/90">
+                  Berikut rincian baris Excel yang tidak menambah jumlah tugas baru (karena duplikat di dalam file, sudah ada di sistem, error validasi, atau tidak dipilih):
+                </p>
+                <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                  {importResult.discrepancies.map((d, idx) => (
+                    <div
+                      key={`${d.rowIndex}-${idx}`}
+                      className="rounded-lg border border-amber-200/70 bg-white/85 px-2.5 py-1.5 dark:border-amber-900/40 dark:bg-gray-900/80 flex flex-col gap-0.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="font-bold text-[11px] text-gray-900 dark:text-white truncate max-w-[260px]">
+                          Baris #{d.excelRowNumber || d.rowIndex}{d.sheetName ? ` (${d.sheetName})` : ""}: {d.title}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-bold shrink-0 ${
+                            d.category.includes("Duplikat")
+                              ? "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300"
+                              : d.category.includes("Error")
+                                ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                                : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                          }`}
+                        >
+                          {d.category}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-gray-600 dark:text-gray-400">
+                        {d.reason}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Generated Accounts Credential Card */}
             {(importResult.totalUsersCreated ?? 0) > 0 && (

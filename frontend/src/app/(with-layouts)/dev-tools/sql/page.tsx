@@ -254,15 +254,46 @@ export default function SqlStudioPage() {
     toast.success("File .sql berhasil diunduh.");
   };
 
-  // Save Query with Name
+  const saveSqlNoteMutation = useMutation({
+    mutationFn: async () => {
+      if (!saveQueryName.trim()) {
+        throw new Error("Silakan masukkan judul catatan kueri.");
+      }
+      const sqlToSave = outputSql.trim() || inputSql.trim();
+      if (!sqlToSave) {
+        throw new Error("Kueri SQL tidak boleh kosong.");
+      }
+      const res = await apiClient.post("/sqltools/format", {
+        sql: sqlToSave,
+        dialect: selectedDialect,
+        casing,
+        comma: commaPosition,
+        indentSpaces,
+        name: saveQueryName.trim(),
+        taskId: selectedTaskId,
+      });
+      return res.data;
+    },
+    onSuccess: (res: any) => {
+      const formatted = res?.data?.formattedSql;
+      if (formatted) {
+        setOutputSql(formatted);
+      }
+      toast.success("Kueri SQL berhasil disimpan sebagai Catatan!");
+      setShowSaveModal(false);
+      setSaveQueryName("");
+      queryClient.invalidateQueries({ queryKey: ["sqlHistories"] });
+      queryClient.invalidateQueries({ queryKey: ["notesList"] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || err?.message || "Gagal menyimpan kueri SQL ke Catatan.");
+    },
+  });
+
+  // Save Query as Note
   const handleSaveQuery = () => {
-    if (!saveQueryName.trim()) {
-      toast.error("Silakan masukkan nama kueri.");
-      return;
-    }
-    formatMutation.mutate({ name: saveQueryName, taskId: selectedTaskId });
-    setShowSaveModal(false);
-    setSaveQueryName("");
+    if (saveSqlNoteMutation.isPending) return;
+    saveSqlNoteMutation.mutate();
   };
 
   // Run format on mount once
@@ -310,7 +341,7 @@ export default function SqlStudioPage() {
             className="gap-1.5 text-xs font-semibold border-indigo-200 text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/40 dark:text-indigo-400"
           >
             <Save className="h-3.5 w-3.5" />
-            Simpan Kueri
+            Simpan ke Catatan
           </Button>
 
           <Button
@@ -780,19 +811,19 @@ export default function SqlStudioPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Modal Simpan Kueri */}
-      <Dialog open={showSaveModal} onOpenChange={setShowSaveModal}>
+      {/* Modal Simpan Kueri sebagai Catatan */}
+      <Dialog isOpen={showSaveModal} onOpenChange={setShowSaveModal}>
         <DialogContent className="max-w-md bg-white p-6 shadow-2xl dark:bg-gray-900">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-gray-900 dark:text-white">
-              Simpan Kueri SQL ke Riwayat
+              Simpan Kueri SQL sebagai Catatan
             </DialogTitle>
           </DialogHeader>
 
           <div className="mt-4 space-y-4">
             <div>
               <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                Nama Kueri / Deskripsi Singkat
+                Judul Catatan Kueri *
               </label>
               <Input
                 placeholder="Contoh: Query Rekapitulasi Finansial Bulanan"
@@ -818,11 +849,12 @@ export default function SqlStudioPage() {
                 Batal
               </Button>
               <Button
+                type="button"
                 onClick={handleSaveQuery}
-                disabled={!saveQueryName.trim()}
+                disabled={saveSqlNoteMutation.isPending || !saveQueryName.trim()}
                 className="bg-indigo-600 text-white hover:bg-indigo-700"
               >
-                Simpan
+                {saveSqlNoteMutation.isPending ? "Menyimpan..." : "Simpan sebagai Catatan"}
               </Button>
             </div>
           </div>

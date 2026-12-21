@@ -165,11 +165,24 @@ export default function NotificationCenterPage() {
   const markAsReadMutation = useMutation({
     mutationFn: async (id: number) => {
       await apiClient.put(`/notifications/${id}/read`);
+      return id;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications-header"] });
+    onSuccess: async (readId: number) => {
+      queryClient.setQueryData(["notifications", page, selectedCategory], (old: any) => {
+        if (!old?.data) return old;
+        return {
+          ...old,
+          data: old.data.map((n: NotificationItem) =>
+            n.id === readId ? { ...n, isRead: true, readAt: new Date().toISOString() } : n
+          ),
+        };
+      });
+      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications-header"] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || "Gagal menandai notifikasi sebagai dibaca.");
     },
   });
 
@@ -177,23 +190,49 @@ export default function NotificationCenterPage() {
     mutationFn: async () => {
       await apiClient.put("/notifications/read-all");
     },
-    onSuccess: () => {
+    onSuccess: async () => {
+      queryClient.setQueryData(["notifications", page, selectedCategory], (old: any) => {
+        if (!old?.data) return old;
+        return {
+          ...old,
+          data: old.data.map((n: NotificationItem) => ({
+            ...n,
+            isRead: true,
+            readAt: n.readAt || new Date().toISOString(),
+          })),
+        };
+      });
       toast.success("Semua notifikasi berhasil ditandai sebagai dibaca.");
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications-header"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications-header"] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || "Gagal menandai semua notifikasi sebagai dibaca.");
     },
   });
 
   const deleteNotificationMutation = useMutation({
     mutationFn: async (id: number) => {
       await apiClient.delete(`/notifications/${id}`);
+      return id;
     },
-    onSuccess: () => {
+    onSuccess: async (deletedId: number) => {
+      queryClient.setQueryData(["notifications", page, selectedCategory], (old: any) => {
+        if (!old?.data) return old;
+        return {
+          ...old,
+          total: Math.max(0, (old.total ?? old.data.length) - 1),
+          data: old.data.filter((n: NotificationItem) => n.id !== deletedId),
+        };
+      });
       toast.success("Notifikasi berhasil dihapus.");
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications-header"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications-header"] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || "Gagal menghapus notifikasi.");
     },
   });
 
@@ -211,18 +250,19 @@ export default function NotificationCenterPage() {
       });
       return res.data;
     },
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       toast.success(data.message || "Siaran notifikasi berhasil dikirimkan!");
       setIsBroadcastModalOpen(false);
       setBroadcastTitle("");
       setBroadcastMessage("");
       setBroadcastActionUrl("");
       setBroadcastTargetUserId("");
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications-unread-count"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications-header"] });
     },
     onError: (err: any) => {
-      toast.error(err.message || err.response?.data?.message || "Gagal mengirim siaran.");
+      toast.error(err?.response?.data?.message || err?.message || "Gagal mengirim siaran.");
     },
   });
 
@@ -509,7 +549,7 @@ export default function NotificationCenterPage() {
       )}
 
       {/* Admin Broadcast Modal Dialog */}
-      <Dialog open={isBroadcastModalOpen} onOpenChange={setIsBroadcastModalOpen}>
+      <Dialog isOpen={isBroadcastModalOpen} onOpenChange={setIsBroadcastModalOpen}>
         <DialogContent className="max-w-lg bg-white p-6 shadow-2xl dark:bg-gray-900">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-gray-900 dark:text-white">
@@ -602,6 +642,7 @@ export default function NotificationCenterPage() {
                 Batal
               </Button>
               <Button
+                type="button"
                 size="sm"
                 onClick={() => broadcastMutation.mutate()}
                 disabled={broadcastMutation.isPending || !broadcastTitle.trim() || !broadcastMessage.trim()}

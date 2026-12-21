@@ -27,6 +27,48 @@ public class NotificationsController : ControllerBase
         _notificationService = notificationService;
     }
 
+    private bool IsCurrentUserAdmin()
+    {
+        return _tenantService.IsAdmin
+            || _tenantService.IsSuperAdmin
+            || User?.IsInRole("Administrator") == true
+            || User?.IsInRole("Admin") == true
+            || User?.IsInRole("SuperAdmin") == true;
+    }
+
+    private async Task<int?> ResolveCompanyIdAsync(string? userId)
+    {
+        if (_tenantService.CompanyId.HasValue)
+        {
+            var exists = await _context.Companies
+                .IgnoreQueryFilters()
+                .AnyAsync(c => c.Id == _tenantService.CompanyId.Value);
+            if (exists) return _tenantService.CompanyId.Value;
+        }
+
+        if (!string.IsNullOrEmpty(userId))
+        {
+            var userComp = await _context.Users
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => u.CompanyId)
+                .FirstOrDefaultAsync();
+            if (userComp.HasValue)
+            {
+                var exists = await _context.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == userComp.Value);
+                if (exists) return userComp.Value;
+            }
+        }
+
+        return await _context.Companies
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .OrderBy(c => c.Id)
+            .Select(c => (int?)c.Id)
+            .FirstOrDefaultAsync();
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetNotifications([FromQuery] NotificationFilterRequest filter)
     {
@@ -36,9 +78,9 @@ public class NotificationsController : ControllerBase
             return Unauthorized(new { success = false, message = "Sesi tidak valid." });
         }
 
-        await EnsureSamplingNotificationsAsync(currentUserId, _tenantService.CompanyId);
-
+        // Gunakan IgnoreQueryFilters agar notifikasi milik user sendiri (lintas companyId) selalu terbaca konsisten
         var query = _context.UserNotifications
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(n => n.UserId == currentUserId);
 
@@ -94,9 +136,8 @@ public class NotificationsController : ControllerBase
             return Unauthorized(new { success = false, message = "Sesi tidak valid." });
         }
 
-        await EnsureSamplingNotificationsAsync(currentUserId, _tenantService.CompanyId);
-
         var count = await _context.UserNotifications
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(n => n.UserId == currentUserId && !n.IsRead)
             .CountAsync();
@@ -108,56 +149,18 @@ public class NotificationsController : ControllerBase
         });
     }
 
-    private async Task EnsureSamplingNotificationsAsync(string userId, int? companyId)
-    {
-        var hasNotifications = await _context.UserNotifications.AnyAsync(n => n.UserId == userId);
-        if (!hasNotifications)
-        {
-            var cid = companyId ?? 1;
-            var samples = new List<UserNotification>
-            {
-                new UserNotification
-                {
-                    UserId = userId,
-                    CompanyId = cid,
-                    Title = "Pengumuman Sistem: Selamat Datang di Pusat Notifikasi TrackerKerja",
-                    Message = "Pusat notifikasi resmi telah aktif. Pantau siaran umum, pembaruan aplikasi, pengumuman manajemen, dan jadwal kerja tim secara terpusat.",
-                    Category = "Announcement",
-                    ActionUrl = "/guide",
-                    IsRead = false,
-                    CreatedAt = DateTimeOffset.UtcNow.AddHours(-2)
-                },
-                new UserNotification
-                {
-                    UserId = userId,
-                    CompanyId = cid,
-                    Title = "Aktivitas Tugas: Tinjau Pekerjaan & Progres Papan Kanban",
-                    Message = "Notifikasi khusus personal: Anda memiliki tugas dan milestone yang perlu ditinjau. Buka modul Tugas atau Papan Kanban untuk memperbarui progres status pengerjaan Anda.",
-                    Category = "Task",
-                    ActionUrl = "/tasks",
-                    IsRead = false,
-                    CreatedAt = DateTimeOffset.UtcNow.AddMinutes(-30)
-                }
-            };
-
-            _context.UserNotifications.AddRange(samples);
-            try
-            {
-                await _context.SaveChangesAsync();
-            }
-            catch
-            {
-                // Silently ignore if already seeded concurrently
-            }
-        }
-    }
-
     [HttpPut("{id}/read")]
     public async Task<IActionResult> MarkAsRead(int id)
     {
         var currentUserId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            return Unauthorized(new { success = false, message = "Sesi tidak valid." });
+        }
+
         var notification = await _context.UserNotifications
-            .FirstOrDefaultAsync(n => n.Id == id && n.UserId == currentUserId);
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(n => n.Id == id && (n.UserId == currentUserId || IsCurrentUserAdmin()));
 
         if (notification == null)
         {
@@ -182,7 +185,13 @@ public class NotificationsController : ControllerBase
     public async Task<IActionResult> MarkAllAsRead()
     {
         var currentUserId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            return Unauthorized(new { success = false, message = "Sesi tidak valid." });
+        }
+
         var unreadNotifications = await _context.UserNotifications
+            .IgnoreQueryFilters()
             .Where(n => n.UserId == currentUserId && !n.IsRead)
             .ToListAsync();
 
@@ -206,8 +215,14 @@ public class NotificationsController : ControllerBase
     public async Task<IActionResult> DeleteNotification(int id)
     {
         var currentUserId = _tenantService.UserId;
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            return Unauthorized(new { success = false, message = "Sesi tidak valid." });
+        }
+
         var notification = await _context.UserNotifications
-            .FirstOrDefaultAsync(n => n.Id == id && n.UserId == currentUserId);
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(n => n.Id == id && (n.UserId == currentUserId || IsCurrentUserAdmin()));
 
         if (notification == null)
         {
@@ -227,7 +242,7 @@ public class NotificationsController : ControllerBase
     [HttpPost("broadcast")]
     public async Task<IActionResult> Broadcast([FromBody] BroadcastNotificationRequest request)
     {
-        if (!_tenantService.IsAdmin)
+        if (!IsCurrentUserAdmin())
         {
             return StatusCode(403, new { success = false, message = "Hanya Administrator yang dapat mengirimkan siaran notifikasi." });
         }
@@ -237,23 +252,32 @@ public class NotificationsController : ControllerBase
             return BadRequest(new { success = false, message = "Judul dan pesan siaran harus diisi." });
         }
 
-        var companyId = _tenantService.CompanyId ?? 1;
         var currentUserId = _tenantService.UserId;
+        var resolvedCompanyId = await ResolveCompanyIdAsync(currentUserId);
+        if (!resolvedCompanyId.HasValue)
+        {
+            return BadRequest(new { success = false, message = "Tidak ditemukan perusahaan aktif untuk mengirim notifikasi." });
+        }
 
         if (!string.IsNullOrEmpty(request.TargetUserId))
         {
-            var targetUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == request.TargetUserId);
-            if (targetUser != null && !_tenantService.IsSuperAdmin && targetUser.CompanyId.HasValue && targetUser.CompanyId.Value != companyId)
+            var targetUser = await _context.Users
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == request.TargetUserId);
+            if (targetUser == null)
             {
-                return StatusCode(403, new { success = false, message = "Target pengguna bukan bagian dari perusahaan Anda." });
+                return NotFound(new { success = false, message = "Pengguna tujuan tidak ditemukan." });
             }
+
+            var targetCompanyId = targetUser.CompanyId ?? resolvedCompanyId.Value;
 
             await _notificationService.SendNotificationAsync(
                 request.TargetUserId,
-                companyId,
+                targetCompanyId,
                 request.Title,
                 request.Message,
-                request.Category,
+                string.IsNullOrWhiteSpace(request.Category) ? "Broadcast" : request.Category,
                 request.ActionUrl,
                 currentUserId
             );
@@ -266,13 +290,35 @@ public class NotificationsController : ControllerBase
         }
 
         var sentCount = await _notificationService.BroadcastCompanyAsync(
-            companyId,
+            resolvedCompanyId.Value,
             request.Title,
             request.Message,
-            request.Category,
+            string.IsNullOrWhiteSpace(request.Category) ? "Broadcast" : request.Category,
             request.ActionUrl,
             currentUserId
         );
+
+        // Pastikan admin pengirim juga menerima salinan siaran jika belum masuk dalam daftar company tersebut
+        if (!string.IsNullOrEmpty(currentUserId))
+        {
+            var adminAlreadyReceived = await _context.UserNotifications
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .AnyAsync(n => n.UserId == currentUserId && n.Title == request.Title.Trim() && n.CreatedAt >= DateTimeOffset.UtcNow.AddSeconds(-10));
+            if (!adminAlreadyReceived)
+            {
+                await _notificationService.SendNotificationAsync(
+                    currentUserId,
+                    resolvedCompanyId.Value,
+                    request.Title,
+                    request.Message,
+                    string.IsNullOrWhiteSpace(request.Category) ? "Broadcast" : request.Category,
+                    request.ActionUrl,
+                    currentUserId
+                );
+                sentCount++;
+            }
+        }
 
         return Ok(new
         {

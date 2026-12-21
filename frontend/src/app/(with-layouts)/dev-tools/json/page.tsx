@@ -136,8 +136,9 @@ export default function JsonFormatterPage() {
 
   const saveSnippetMutation = useMutation({
     mutationFn: async () => {
-      if (!snippetName.trim()) throw new Error("Nama snippet harus diisi.");
+      if (!snippetName.trim()) throw new Error("Judul catatan harus diisi.");
       const contentToSave = output.trim() || input.trim();
+      if (!contentToSave) throw new Error("Payload JSON tidak boleh kosong.");
       const res = await apiClient.post("/dev-tools/json/format", {
         jsonString: contentToSave,
         name: snippetName.trim(),
@@ -145,14 +146,18 @@ export default function JsonFormatterPage() {
       });
       return res.data;
     },
-    onSuccess: () => {
-      toast.success("Snippet JSON berhasil disimpan dan ditautkan ke tugas!");
+    onSuccess: (data: any) => {
+      if (data?.formatted) {
+        setOutput(data.formatted);
+      }
+      toast.success("JSON berhasil disimpan sebagai Catatan!");
       setSaveModalOpen(false);
       setSnippetName("");
       queryClient.invalidateQueries({ queryKey: ["jsonHistories"] });
+      queryClient.invalidateQueries({ queryKey: ["notesList"] });
     },
     onError: (err: any) => {
-      toast.error(err.message || err.response?.data?.message || "Gagal menyimpan snippet");
+      toast.error(err?.response?.data?.message || err?.message || "Gagal menyimpan JSON ke Catatan");
     },
   });
 
@@ -217,7 +222,7 @@ export default function JsonFormatterPage() {
             className="gap-1.5 text-xs border-indigo-200 text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/40 dark:text-indigo-400"
           >
             <Save className="h-4 w-4" />
-            Simpan Snippet
+            Simpan ke Catatan
           </Button>
 
           <Button
@@ -355,13 +360,13 @@ export default function JsonFormatterPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Save className="h-5 w-5 text-indigo-600" />
-              Simpan Snippet JSON
+              Simpan JSON sebagai Catatan
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div>
               <label className="mb-1 block text-xs font-bold text-gray-700 dark:text-gray-300">
-                Nama / Label Snippet *
+                Judul Catatan *
               </label>
               <Input
                 value={snippetName}
@@ -383,16 +388,17 @@ export default function JsonFormatterPage() {
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" size="sm" onClick={() => setSaveModalOpen(false)}>
+              <Button type="button" variant="outline" size="sm" onClick={() => setSaveModalOpen(false)}>
                 Batal
               </Button>
               <Button
+                type="button"
                 size="sm"
                 onClick={() => saveSnippetMutation.mutate()}
                 disabled={saveSnippetMutation.isPending || !snippetName.trim()}
                 className="bg-indigo-600 text-white hover:bg-indigo-700"
               >
-                {saveSnippetMutation.isPending ? "Menyimpan..." : "Simpan Snippet"}
+                {saveSnippetMutation.isPending ? "Menyimpan..." : "Simpan sebagai Catatan"}
               </Button>
             </div>
           </div>
