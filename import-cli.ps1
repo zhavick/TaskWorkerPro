@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     TrackerKerja Modern — CLI Import Data (Server Induk / File Lokal .ZIP & .SQL).
 .DESCRIPTION
