@@ -1,9 +1,9 @@
 # Buku Panduan Pengguna (User Guide)
 # Work Tracker Pro (TrackerKerja Modern)
 
-> **Versi Aplikasi**: 4.9 (Gantt Chart & Workload Planner, UAT & BAST Digital, Matriks Modul Perusahaan, Profil Lengkap & Profil Publik, Selisih Pembayaran Invoice, Aturan Repositori Dokumen, Timesheet Otomatis 8 Jam)  
+> **Versi Aplikasi**: 4.10 (Sinkronisasi Resumable Checkpoint, Notifikasi Invoice `Sent` ke Perusahaan Client & Akses Lihat Read-Only, Gantt & Workload Planner, UAT & BAST Digital, Suite QA SIT/UAT)  
 > **Target Pengguna**: Seluruh Karyawan, System Analyst, Developer, QA, Technical Writer, Project Lead, dan Administrator  
-> **Terakhir Diperbarui**: 19 Desember 2026  
+> **Terakhir Diperbarui**: 23 Desember 2026  
 
 ---
 
@@ -1472,3 +1472,20 @@ Di **Konfigurasi → Matriks Modul Perusahaan** tersedia sakelar per perusahaan 
 - **Repositori Dokumen**: berkas `.zip` diizinkan selama tidak melebihi batas ukuran file perusahaan; dokumen MS Office tidak dipratinjau (tombol tengah berfungsi sebagai **Unduh**); dokumen Markdown (`.md`) dipratinjau dalam format Markdown; pengunggah dapat mengedit dokumennya, sedangkan **PM hingga Admin** dapat mengedit dan menghapus.
 - **Profil**: lengkapi **Jenis Kelamin** (Laki-laki/Perempuan), **Agama**, dan **Hobi**; tab **Karir** menampilkan riwayat pekerjaan dalam bentuk timeline (perusahaan, bulan/tahun masuk dan keluar, jabatan, posisi); **Skill** maksimal 10 dengan persentase berbentuk progress bar. Cover profil kini lebih besar.
 - **Profil publik** (`/profile/[id]`): dapat dibuka dari direktori anggota; menampilkan foto & cover, *last login*, ringkasan tugas, proyek, dan chart.
+
+---
+
+## 33. Pembaruan v4.10: Sinkronisasi Resumable (Checkpoint) & Notifikasi Invoice ke Client
+
+> Terakhir diperbarui: 23 Desember 2026.
+
+### 33.1 Melanjutkan Sinkronisasi yang Gagal di Tengah Jalan (Checkpoint & Resume)
+1. Jika proses **Push Multi-Batch**, pengiriman berkas besar, atau **Impor ZIP** gagal/terputus di tengah jalan, progres batch yang sudah berhasil akan tersimpan otomatis.
+2. Buka **Konfigurasi → Sinkronisasi**. Bila ada checkpoint belum tuntas, banner **Checkpoint Sinkronisasi Tersedia** akan muncul beserta informasi jumlah batch yang sudah selesai dan yang tersisa.
+3. Klik **Lanjutkan (Resume)** untuk mengirimkan/memproses **hanya bagian yang belum terimport** saja tanpa mengulang dari awal.
+4. Gunakan tombol **Reset & Mulai Ulang** jika Anda memang ingin memulai ulang seluruh sinkronisasi dari batch pertama.
+
+### 33.2 Notifikasi Invoice Terkirim (`Sent`) & Melihat Invoice dari Perusahaan Lain
+1. **Sisi Perusahaan Pengirim**: Buka menu **Invoice** (`/invoices`), lalu ubah status invoice dari *Draft* menjadi **`Sent` (Terkirim)** (melalui dropdown status atau form edit).
+2. **Sisi Perusahaan Client**: Seluruh user aktif & disetujui pada perusahaan client tersebut otomatis menerima **notifikasi di lonceng & `/notifications`** dengan informasi nama perusahaan pengirim, nomor invoice, nominal, dan tanggal jatuh tempo.
+3. **Membuka View Invoice (Mode Baca)**: Klik notifikasi tersebut (membuka `/invoices?viewInvoiceId={id}`) atau buka menu **Invoice** (untuk PM/Admin client). Invoice tampil dalam **mode baca (*read-only*)** dan dapat dicetak/diunduh sebagai PDF, tanpa hak mengubah status, mengedit, menambah pembayaran, atau menghapus.

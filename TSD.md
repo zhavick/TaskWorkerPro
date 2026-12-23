@@ -2,11 +2,11 @@
 # WORK TRACKER PRO (TRACKERKERJA MODERN)
 
 > **Dokumen Spesifikasi Teknis: Arsitektur Pengambilan Data, Controller, API Endpoint, Layanan Backend, Desain Basis Data Relasional, dan Otomasi Deployment**  
-> **Versi Sistem:** v4.9 Gantt Chart & Workload Planner, Digital UAT/BAST Sign-Off, Company Module Matrix Extension & Updated In-App User Manual Edition  
+> **Versi Sistem:** v4.10 Resumable Checkpoint Sync, Client Invoice `Sent` Notifications & Read-Only View, & Updated SIT/UAT QA Suite Edition  
 > **Target Framework:** Next.js 16 (React 19, TypeScript), .NET 8.0 (C# 12 Web API), Entity Framework Core 8  
 > **Mesin Basis Data:** PostgreSQL 16 & SQLite 3 (Write-Ahead Logging / WAL Mode)  
 > **Status Dokumen:** Approved & Published  
-> **Tanggal Rilis:** 19 Desember 2026  
+> **Tanggal Rilis:** 23 Desember 2026  
 
 ---
 
@@ -2828,3 +2828,27 @@ Perusahaan klien dengan `EnableSignOff = false` tetap dapat melihat dan memutusk
 - `WorkloadAndSignOffModulesTests` (6 test): dependensi & deteksi siklus, kapasitas & filter skill, impor/ekspor Excel dan guard modul, siklus persetujuan klien dengan revisi dan segel SHA-256, impor/ekspor sign-off dan guard modul, matriks modul + audit + parser SQL dump.
 - Hasil terakhir: rangkaian `WorkloadAndSignOffModulesTests`, `NewEnterpriseModulesTests`, dan `SyncServiceTests` lulus **61/61**; `dotnet build -c Release` 0 error; `tsc --noEmit` dan `next build` frontend berhasil (56 rute).
 - Build Docker (`docker compose build`) tidak dapat dijalankan pada lingkungan verifikasi ini karena daemon Docker tidak tersedia; build setara dilakukan langsung dengan `npm run build`.
+
+---
+
+## Lampiran E: Pembaruan Teknis v4.10 (23 Desember 2026)
+
+### E.1 Resumable Checkpoint Sync (`SyncCheckpointStore`, `SyncService`, `SyncController`)
+- **`SyncCheckpointStore.cs`**: menyimpan state checkpoint secara atomik ke `<uploads>/.sync-checkpoints/<hash>.json` (tanpa migrasi DB). Folder `.sync-checkpoints` dikecualikan dari `SyncBatchPlanner.PlanFileUploadBatches`.
+- **Kunci Deterministik Stabil**: `BuildDataSliceKey` memakai `data|{DomainLabel}|{PeriodLabel}` (kebal terhadap penambahan setting `Sync_ApiKey` saat batch 1 sukses); `BuildFileSliceKey` & `BuildFileChunkKey` melindungi resume berkas dan *chunk* 15 MB.
+- **DTO & Endpoint**:
+  - `SyncPushRequest` menambahkan `ResumeFromCheckpoint = true` & `ResetCheckpoint = false`.
+  - `GET /api/sync/checkpoints?direction=&target=` — daftar checkpoint aktif.
+  - `DELETE /api/sync/checkpoints?direction=&target=` — reset checkpoint.
+- **Alur ZIP Import**: `ImportPackageZipAsync` melewatkan berkas yang sudah diekstrak dengan ukuran identik dan `MergeDatabaseDataInBatchesAsync` melewatkan batch data yang sudah selesai pada checkpoint.
+- **Pengujian**: `SyncResumeCheckpointTests` (**5/5 lulus**).
+
+### E.2 Invoice `Sent` Notification & Read-Only Client View (`InvoicesController`, `EnterpriseDtos`)
+- **`EnterpriseDtos.cs`**: `InvoiceDto` menambahkan field opsional `IsReceivedFromOtherCompany = false` dan `RecipientCompanyId = null`.
+- **`InvoicesController.cs`**:
+  - Injeksi opsional `INotificationService?`.
+  - `ResolveClientCompanyIdAsync(Invoice)`: memetakan perusahaan penerima melalui `Client.SourceCompanyId`, atau fallback kecocokan `ClientEmail` / `ClientName` terhadap `Companies` (menghindari perusahaan pengirim sendiri).
+  - `NotifyClientCompanyInvoiceSentAsync(Invoice)`: dipicu saat status berubah ke `InvoiceStatus.Sent` (baik di `PATCH /api/invoices/{id}/status` maupun `PUT /api/invoices/{id}`; tidak duplikat saat `Sent -> Sent`), mengirim notifikasi kategori `"Invoice"` dengan `ActionUrl = "/invoices?viewInvoiceId={id}"` ke semua user `IsActive && IsApproved` pada perusahaan client.
+  - `GetInvoices` & `GetInvoiceById`: memakai `.IgnoreQueryFilters()` terkontrol agar user perusahaan client penerima dapat membaca invoice berstatus selain `Draft`/`Cancelled` (`GetInvoiceById` mengizinkan user non-PM perusahaan client dalam mode baca); aksi tulis tetap dibatasi ke perusahaan pengirim + PM ke atas.
+- **Frontend (`invoices/page.tsx`)**: membaca `?viewInvoiceId=` untuk auto-open modal pratinjau read-only, menampilkan badge/banner penerima, dan menyembunyikan kontrol ubah status/edit/pembayaran/hapus saat `isReceivedFromOtherCompany === true`.
+- **Pengujian**: `InvoiceClientSharingTests` (**2/2 lulus**), `tsc --noEmit` (**0 error**).

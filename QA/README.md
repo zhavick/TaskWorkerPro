@@ -1,8 +1,8 @@
 # Standar Operasional Prosedur (SOP) Quality Assurance (QA), SIT & UAT
-## Work Tracker Pro (TrackerKerja Modern) — v4.8
+## Work Tracker Pro (TrackerKerja Modern) — v4.10
 
-> **Versi Dokumen**: v4.8 (SIT & UAT Ready Edition)  
-> **Terakhir Diperbarui**: 21 Desember 2026  
+> **Versi Dokumen**: v4.10 (SIT & UAT Ready Edition)  
+> **Terakhir Diperbarui**: 23 Desember 2026  
 > **Basis Sistem**: Next.js 16 (Frontend) · ASP.NET Core 8.0 Web API · PostgreSQL 16 / SQLite · SignalR  
 > **Unit Test Backend**: 58 file test / 399 `[Fact]` & `[Theory]` test cases
 
@@ -64,6 +64,7 @@ Fokus SIT: integrasi **Frontend ↔ API ↔ PostgreSQL/SQLite ↔ SignalR ↔ Ba
 | `SIT-EXCEL-01` | `EXCEL` | Impor Excel Rekonsiliasi & Re-Export 6 Kolom | `POST /api/tasks/import/preview` → `commit` → `GET /api/tasks/export` (Standar & ARMS) | Preview menampilkan duplikat file & selisih baris; tugas berjudul sama di proyek berbeda tidak saling menimpa; hasil ekspor mengisi `start_date`, `jenis_task`, `module_name`, `complete_date`, `kendala`, dan `solusi`. |
 | `SIT-NOTIF-01` | `NOTIF` | Preferensi Notifikasi & Persistensi Read/Delete | `PUT /api/profile/notification-preferences` (matikan `deadline-reminder` / `announcement-modal`) → `GET /api/notifications` → `PUT /{id}/read` → `DELETE /{id}` | Notifikasi yang dimatikan tidak terkirim; notifikasi yang dibaca/dihapus **tidak muncul kembali** sebagai *unread* setelah reload. |
 | `SIT-INV-01` | `INV`/`PAY` | Siklus Invoice → Master Item → Pembayaran | `POST /api/invoices/items` → `POST /api/invoices` → `POST /api/invoices/payments` → `GET /api/invoices/summary` | Total invoice & sisa tagihan akurat, KPI kas masuk di `/api/invoices/payments` terbarui seketika. |
+| `SIT-INV-02` | `INV`/`NOTIF` | Notifikasi Invoice `Sent` & Akses Baca Client | `PATCH /api/invoices/{id}/status` (`Sent`) → cek `GET /api/notifications` user client → `GET /api/invoices/{id}` (non-PM client) | Semua user aktif perusahaan client menerima notifikasi (tautan `/invoices?viewInvoiceId={id}`); client dapat membaca mode *read-only* (`isReceivedFromOtherCompany = true`), `Draft` & ubah status tetap `403`. |
 | `SIT-DMS-01` | `DMS` | Upload Dokumen & Validasi Kuota Storage | `GET /api/companies/storage-quota` → `POST /api/documents/upload` (uji di bawah & di atas batas) | File valid tersimpan dan kuota terakumulasi; file melebihi batas/kuota ditolak dengan pesan jelas. |
 | `SIT-DEV-01` | `DEV`/`NOTE` | Format SQL/JSON → Simpan ke `WorkNote` | `POST /api/dev-tools/json/format` & `/sql/format` → simpan catatan → `GET /api/notes` | Catatan baru tersimpan di DB (tanpa bentrok ID sequence PostgreSQL) dan dapat dibuka kembali di `/notes`. |
 | `SIT-MASTER-01` | `MASTER` | Master Hari Libur Lintas Perusahaan | `POST /api/master-data/holidays` → `GET /api/master-data/holidays` | Data hari libur baru langsung muncul di respons & grid UI tanpa perlu reload manual. |
@@ -72,6 +73,7 @@ Fokus SIT: integrasi **Frontend ↔ API ↔ PostgreSQL/SQLite ↔ SignalR ↔ Ba
 | `SIT-SYNC-02` | `SYNC` | Auto-Batching Anti-Overflow JSON & Chunk 20 MB | Push/Import dataset besar melalui `SyncBatchPlanner` & `POST /api/sync/receive-file-chunk` | Tidak terjadi error `The JSON value of length ... is too large`; batch terbagi per tier domain & bulan `yyyy-MM` dan lampiran terkirim per chunk 20 MB. |
 | `SIT-SYNC-03` | `SYNC` | CLI Import dari Server Induk (5 Parameter) | Jalankan `import-cli.ps1 -Remote` atau `import-cli.sh --remote` (`token`, `admin-password`, `host`, `ssl`, `clean`) | Password admin salah ditolak; password valid menarik & mengimpor paket tanpa timeout HTTP. |
 | `SIT-SYNC-04` | `SYNC` | Background ZIP Restore & Status | `POST /api/sync/import-package?background=true` → polling `GET /api/sync/import-status` | Proses berjalan asinkron di latar belakang, API tetap responsif, status progres akurat hingga selesai. |
+| `SIT-SYNC-05` | `SYNC` | Resumable Checkpoint Sync | Gagalkan Push di tengah batch → `GET /api/sync/checkpoints` → ulangi Push (`ResumeFromCheckpoint = true`) | Batch yang sudah sukses dilewati (*skipped*), hanya batch tersisa yang dikirim, dan checkpoint otomatis terhapus setelah tuntas. |
 | `SIT-PURGE-01` | `PURGE` | Filter Perusahaan Ber-Task (`companiesWithTasks`) | `GET /api/settings/maintenance/stats` | Hanya perusahaan dengan `>= 1` task yang masuk daftar `companiesWithTasks` dengan keyword `RESET-PARTIAL-<ALIAS>`. |
 | `SIT-PURGE-02` | `PURGE` | Validasi & Isolasi `RESET-PARTIAL-<COMPANY ALIAS>` | `POST /api/settings/maintenance/purge` (uji alias salah, perusahaan 0 task, lalu perusahaan ber-task valid) | Alias salah & perusahaan 0 task ditolak (`400 BadRequest`); perusahaan target terhapus sesuai opsi sementara **data perusahaan lain 100% utuh** tanpa FK violation. |
 | `SIT-PURGE-03` | `PURGE` | `RESET-TOTAL` & `VACUUM` | `POST /api/settings/maintenance/purge` (`RESET-TOTAL`) → `POST /api/settings/maintenance/shrink` | Seluruh data operasional terhapus; Admin, Master Data, dan Pengumuman tetap aman; VACUUM sukses. |

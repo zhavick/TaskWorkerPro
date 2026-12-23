@@ -1,8 +1,8 @@
 # Panduan Resmi Docker Containerization & Deployment
 ## TaskWorker Pro (TrackerKerja Modern)
 
-> **Versi Rilis:** v4.8 (Company-Scoped Partial Data Purge `RESET-PARTIAL-<ALIAS>`, Complete Task Excel Export, Auto-Batched Large Sync, Remote Host CLI Import & Auto-Split 100MB Sync Export Edition)  
-> **Terakhir Diperbarui:** 17 Desember 2026  
+> **Versi Rilis:** v4.9 (Resumable Checkpoint Sync, Client Invoice `Sent` Notifications & Read-Only View, & Updated SIT/UAT QA Suite Edition)  
+> **Terakhir Diperbarui:** 23 Desember 2026  
 > **Target Infrastruktur:** Docker Engine 24+, Docker Compose v2, Linux/Windows Host (Bridge Network)
 
 Panduan ini mendokumentasikan tata cara kontainerisasi, konfigurasi Docker Compose, persistent volumes, environment variables, dan pemeliharaan produksi untuk aplikasi **TaskWorker Pro**.
@@ -252,6 +252,7 @@ Endpoint `/api/sync/*` yang bisa diakses tanpa login hanya menerima `SYNC_API_KE
 - **Auto-Split Download Paket Ekspor > 200 MB & Auto-Batching Sinkronisasi**:
   - Jika hasil ekspor `.ZIP` atau `.SQL` dari menu Konfigurasi melebihi **200 MB**, backend otomatis memecahnya menjadi partisi **100 MB** (`POST /api/sync/export/prepare` & `GET /api/sync/export/part/{token}/{partNumber}`) agar aman melewati reverse proxy dan batas browser.
   - Pengiriman sinkronisasi (*Push/Import*) berskala besar otomatis dipartisi oleh `SyncBatchPlanner` berdasarkan domain data & jendela waktu bulanan (`yyyy-MM`) serta *chunked binary upload* `20 MB` (`POST /api/sync/receive-file-chunk`), sehingga bebas dari error batas serialisasi JSON > 289 MB.
+  - Progres setiap batch disimpan otomatis di volume `backend_uploads/.sync-checkpoints` (`SyncCheckpointStore`); bila gagal di tengah jalan, percobaan berikutnya cukup melanjutkan bagian yang belum terimport (`GET/DELETE /api/sync/checkpoints`).
 - **Pembersihan Data Parsial per Perusahaan (`RESET-PARTIAL-<COMPANY ALIAS>`)**:
   - Untuk mereset data operasional satu perusahaan yang memiliki task tanpa mengganggu perusahaan lain di dalam container produksi (tanpa perlu eksport/import ulang perusahaan yang di-*maintain*), buka `/configuration` → tab **Pemeliharaan Data**, pilih perusahaan ber-task pada **Opsi 2**, dan konfirmasi dengan `RESET-PARTIAL-<COMPANY ALIAS>` (atau gunakan `RESET-TOTAL` untuk reset menyeluruh).
 - **Catatan Deploy Docker & Seed Terbaru**:

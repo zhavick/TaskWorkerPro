@@ -5,14 +5,14 @@
 
 ### INFORMASI DOKUMEN
 - **Nama Aplikasi**: Work Tracker Pro (TrackerKerja Modern)
-- **Versi Dokumen**: 4.9 (Gantt Chart & Workload Planner, Digital UAT/BAST Sign-Off, Company Module Matrix Extension, Enhanced Timesheet/Invoice/DMS/Profile & Updated In-App User Manual Edition)
+- **Versi Dokumen**: 4.10 (Resumable Checkpoint Sync, Client Invoice `Sent` Notifications & Read-Only View, & Updated SIT/UAT QA Suite Edition)
 - **Status**: Disetujui & Terimplementasi Penuh (Production-Ready)
 - **Target Platform**: Web Application (Next.js 16 TurboPack Frontend / ASP.NET Core 8.0 Web API / Docker Multi-Container)
 - **Basis Data**: Entity Framework Core 8.0 dengan PostgreSQL 16 & SQLite Database Engine
 - **Engine Spreadsheet**: ClosedXML 0.104.2 (Format ARMS Resmi, Template Standar 26-Kolom Multi-Sheet `Task Tracker v2.xlsx`, & Timesheet Personal)
 - **Dokumentasi REST API**: OpenAPI 3.0 via Swashbuckle Swagger UI (`/swagger`) dengan Strict JWT Bearer Authorization & Postman Collection (125+ Endpoints)
 - **Repositori Source Code**: [https://github.com/zhavick/TaskWorkerPro.git](https://github.com/zhavick/TaskWorkerPro.git) (Branch `modern`)
-- **Tanggal Rilis & Pembaruan**: 19 Desember 2026
+- **Tanggal Rilis & Pembaruan**: 23 Desember 2026
 
 ---
 
@@ -1333,3 +1333,21 @@ dotnet run --urls=http://localhost:5000
 ### D.5 Pembaruan Dokumentasi & User Manual In-App
 - `README.md`, `FSD.md`, `TSD.md`, `USER_GUIDE.md`, `POSTMAN_GUIDE.md` serta salinan di `documents/` diperbarui ke v4.9.
 - Halaman `/guide` dan modal bantuan (`?`) diperbarui ke v4.9 dengan bab baru untuk Gantt & Workload Planner, UAT & BAST Digital, dan ringkasan fitur v4.9.
+
+---
+
+## Lampiran E: Pembaruan Fungsional v4.10
+
+> Tanggal pembaruan: 23 Desember 2026. Lampiran ini merangkum penambahan fungsional sejak rilis v4.9.
+
+### E.1 Sinkronisasi Lanjutan (Resumable Checkpoint)
+- Apabila proses sinkronisasi (**Push Multi-Batch**, pengiriman *chunk* berkas besar, atau **Impor ZIP**) terputus/gagal di tengah jalan, progres batch yang telah sukses otomatis tersimpan.
+- Ketika Administrator menjalankan sinkronisasi kembali, sistem hanya melanjutkan pengiriman/pemrosesan **bagian yang belum terimport** sehingga tidak perlu mengulang dari awal.
+- Halaman `/configuration` → tab **Sinkronisasi** menyediakan banner **Checkpoint Sinkronisasi Tersedia** dengan tombol **Lanjutkan (Resume)** dan **Reset & Mulai Ulang**.
+
+### E.2 Notifikasi Invoice Terkirim (`Sent`) & Akses Lihat Read-Only bagi Perusahaan Client
+- Ketika invoice diubah statusnya menjadi **`Sent` (Terkirim)**, seluruh user aktif & disetujui di perusahaan client penerima otomatis menerima notifikasi di dalam aplikasi bahwa mereka menerima invoice dari perusahaan pengirim (beserta tautan langsung `/invoices?viewInvoiceId={id}`).
+- User perusahaan client (termasuk non-PM) dapat membuka dan mencetak PDF invoice tersebut dalam mode baca (*read-only*). Invoice berstatus `Draft` tetap disembunyikan dan seluruh aksi ubah/hapus/bayar tetap dibatasi untuk perusahaan pengirim.
+
+### E.3 Pembaruan Dokumentasi & Skrip QA untuk SIT/UAT
+- Folder `QA/` (`QA/README.md` dan `QA/sanity_test_runner.py`) diperbarui ke standar **26 modul** untuk mendukung siklus pengujian **SIT** & **UAT**.

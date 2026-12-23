@@ -1,6 +1,6 @@
 # 🚀 Work Tracker Pro (TrackerKerja Modern)
 
-> **Enterprise Work Task Management, Gantt Chart & Workload Capacity Planner, Digital UAT & BAST Deliverable Sign-Off (SHA-256 Seal), Multi-Timer & Auto-8h Timesheet Tracking, Attendance Management, Master Client & Invoice Shortfall Billing (PM+ Guard), Cross-Company Client Sharing & Messaging, Company Module Matrix, Auto-Batched Sync, Remote CLI Import, & MaktabIT Multi-Tenancy Platform (v4.9 Gantt & Workload Planner, Digital UAT/BAST Sign-Off, Enhanced DMS/Invoice/Profile & Updated In-App User Manual Edition)**
+> **Enterprise Work Task Management, Gantt Chart & Workload Capacity Planner, Digital UAT & BAST Deliverable Sign-Off (SHA-256 Seal), Multi-Timer & Auto-8h Timesheet Tracking, Attendance Management, Master Client & Invoice Shortfall Billing (with Client `Sent` Notifications & Read-Only View), Cross-Company Client Sharing & Messaging, Company Module Matrix, Resumable Checkpoint Sync, Remote CLI Import, & MaktabIT Multi-Tenancy Platform (v4.10 Resumable Sync Checkpoints, Client Invoice Notifications & Read-Only View, & SIT/UAT QA Suite Edition)**
 
 [![Next.js 16](https://img.shields.io/badge/Next.js-16%20TurboPack-black?logo=next.js&logoColor=white)](https://nextjs.org/)
 [![ASP.NET Core 8.0](https://img.shields.io/badge/ASP.NET%20Core-8.0%20Web%20API-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
@@ -15,9 +15,20 @@
 
 ---
 
-## 🌟 Fitur Unggulan Sistem (v4.9 Modern)
+## 🌟 Fitur Unggulan Sistem (v4.10 Modern)
 
-### 🆕 Pembaruan v4.9 (19 Desember 2026)
+### 🆕 Pembaruan v4.10 (23 Desember 2026)
+- **Sinkronisasi Resumable berbasis Checkpoint (`SyncCheckpointStore`, `GET/DELETE /api/sync/checkpoints`)**:
+  - Ketika proses sinkronisasi (**Push Multi-Batch**, **Chunk Berkas 15 MB**, atau **Impor ZIP**) gagal di tengah jalan, progres batch yang sudah sukses otomatis tersimpan pada checkpoint disk (`.sync-checkpoints/`).
+  - Saat sinkronisasi dijalankan ulang, sistem **otomatis melewati batch yang sudah terimport** dan hanya memproses bagian yang belum selesai tanpa mengulang dari awal.
+  - Halaman `/configuration` → tab **Sinkronisasi** menampilkan banner **Checkpoint Sinkronisasi Tersedia** dengan jumlah batch selesai/tersisa, pesan error terakhir, tombol **Lanjutkan (Resume)**, dan **Reset & Mulai Ulang**.
+- **Notifikasi Invoice `Sent` ke Perusahaan Client & Akses Lihat Read-Only (`/invoices?viewInvoiceId={id}`)**:
+  - Saat status invoice diubah menjadi **`Sent` (Terkirim)** (melalui `PATCH /api/invoices/{id}/status` maupun `PUT /api/invoices/{id}`), seluruh user aktif & disetujui pada perusahaan client penerima (via `Client.SourceCompanyId` atau kecocokan email/nama perusahaan) otomatis menerima notifikasi kategori **`Invoice`** berisi nama perusahaan pengirim, nomor invoice, nominal, jatuh tempo, dan tautan langsung.
+  - User perusahaan client (termasuk non-PM) dapat membuka invoice yang diterima dalam **mode baca (*read-only*)** dan mencetak PDF, sedangkan invoice `Draft` atau milik perusahaan lain tetap ditolak (`403 Forbidden`) serta aksi edit/status/pembayaran/hapus tetap terbatas bagi perusahaan pengirim.
+- **Pembaruan Folder `QA/` untuk SIT & UAT (26 Modul)**:
+  - `QA/README.md` dan `QA/sanity_test_runner.py` telah dimutakhirkan mencakup seluruh 26 modul sistem (beserta opsi CLI `--base-url`, `--email`, `--password`, `--timeout`), 20 skenario SIT, 16 skenario UAT berbasis peran, dan template *Sign-Off Certificate*.
+
+### 🔄 Pembaruan v4.9 (19 Desember 2026)
 - **Modul Gantt Chart, Task Dependency & Kapasitas Beban Kerja Tim (`/workload-planner`)**:
   - **Visualisasi Timeline Gantt Interaktif**: Pemetaan jadwal seluruh tugas proyek secara kronologis lengkap dengan indikator kemajuan (`0–100%`), penanda *Blocked Task* (tugas tertahan karena pendahulu belum selesai), serta deteksi otomatis **Konflik Jadwal** (*Schedule Conflict*).
   - **Manajemen Relasi Ketergantungan Tugas (`Task Dependencies`)**: Mendukung tipe ketergantungan `FinishToStart (FS)`, `StartToStart (SS)`, `FinishToFinish (FF)`, dan `Blocker` dengan pengaturan *Lag Days* serta proteksi algoritma BFS pencegah *Circular Dependency* (ketergantungan melingkar).

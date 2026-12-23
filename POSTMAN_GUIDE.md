@@ -1,4 +1,4 @@
-# Panduan Pengujian API dengan Postman (TaskWorker Pro v4.9)
+# Panduan Pengujian API dengan Postman (TaskWorker Pro v4.10)
 
 Dokumen ini memuat petunjuk resmi penggunaan **Postman Collection** dan **Postman Environment** untuk pengujian otomatis (automated testing) seluruh endpoint sistem **TaskWorker Pro (TrackerKerja Modern)**.
 
@@ -177,6 +177,10 @@ newman run TrackerKerja_Postman_Collection.json -e TrackerKerja_Postman_Environm
 | `POST` | `/api/sync/export/prepare` | Menyiapkan ekspor `.ZIP`/`.SQL`; otomatis memecah ke part 100 MB bila > 200 MB. |
 | `GET` | `/api/sync/export/part/{token}/{partNumber}` | Mengunduh bagian (part) paket ekspor sinkronisasi. |
 | `POST` | `/api/sync/receive-file-chunk` | Menerima streaming berkas lampiran per chunk (20 MB) pada sinkronisasi multi-batch skala besar. |
+| `GET` | `/api/sync/checkpoints?direction=&target=` | Melihat checkpoint sinkronisasi aktif yang belum selesai untuk dilanjutkan (*resume*). |
+| `DELETE` | `/api/sync/checkpoints?direction=&target=` | Menghapus checkpoint sinkronisasi agar proses berikutnya dimulai dari awal. |
+| `PATCH` | `/api/invoices/{id}/status` | Mengubah status invoice; perubahan ke `Sent` otomatis mengirim notifikasi ke user aktif perusahaan client. |
+| `GET` | `/api/invoices/{id}` | Membaca detail invoice (termasuk mode baca bagi user perusahaan client penerima invoice non-draft). |
 | `GET` | `/api/settings/maintenance/stats` | Mengambil statistik rekod operasional serta daftar perusahaan yang memiliki task (`companiesWithTasks`) beserta kata kunci `RESET-PARTIAL-<COMPANY ALIAS>`. |
 | `POST` | `/api/settings/maintenance/purge` | Menjalankan pembersihan data: `RESET-TOTAL` (penuh), `RESET-PARTIAL-<COMPANY ALIAS>` (terisolasi pada perusahaan ber-task), atau `KONFIRMASI` (modular global). |
 | `GET` | `/api/tasks/duplicates` | Mendeteksi daftar tugas terduplikasi. |
