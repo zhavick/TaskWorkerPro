@@ -121,7 +121,9 @@ public record InvoiceDto(
     string? PaymentProofUrl = null,
     string? PaymentNotes = null,
     decimal PaidAmount = 0m,
-    decimal ShortfallAmount = 0m
+    decimal ShortfallAmount = 0m,
+    bool IsReceivedFromOtherCompany = false,
+    int? RecipientCompanyId = null
 );
 
 public class RecordInvoicePaymentRequest

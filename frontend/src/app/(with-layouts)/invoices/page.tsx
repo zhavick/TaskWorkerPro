@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
 import {
@@ -179,6 +179,33 @@ export default function InvoicesPage() {
 
   // Preview Print Modal State
   const [previewInvoice, setPreviewInvoice] = useState<any | null>(null);
+  const [viewInvoiceIdParam, setViewInvoiceIdParam] = useState<number | null>(null);
+  const [directViewLoading, setDirectViewLoading] = useState(false);
+
+  // Auto-open invoice preview when navigating from notification link (/invoices?viewInvoiceId=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const rawId = new URLSearchParams(window.location.search).get("viewInvoiceId");
+    const parsedId = rawId ? Number(rawId) : NaN;
+    if (!Number.isFinite(parsedId) || parsedId <= 0) return;
+
+    setViewInvoiceIdParam(parsedId);
+    setDirectViewLoading(true);
+    apiClient
+      .get(`/invoices/${parsedId}`)
+      .then((res) => {
+        if (res.data?.data) {
+          setPreviewInvoice(res.data.data);
+        }
+      })
+      .catch((err) => {
+        toast.error(
+          err?.response?.data?.message ||
+            "Invoice tidak ditemukan atau Anda tidak memiliki akses."
+        );
+      })
+      .finally(() => setDirectViewLoading(false));
+  }, []);
 
   // Payment Modal State
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -502,8 +529,8 @@ export default function InvoicesPage() {
         return old.map((inv) => (inv.id === id ? { ...inv, status: newStatus } : inv));
       });
     },
-    onSuccess: ({ id, newStatus }) => {
-      toast.success("Status invoice berhasil diperbarui!");
+    onSuccess: ({ id, newStatus, data }) => {
+      toast.success(data?.message || "Status invoice berhasil diperbarui!");
       queryClient.setQueriesData<any[]>({ queryKey: ["invoicesList"] }, (old) => {
         if (!old || !Array.isArray(old)) return old;
         return old.map((inv) => (inv.id === id ? { ...inv, status: newStatus } : inv));
@@ -1101,7 +1128,7 @@ export default function InvoicesPage() {
     }
   };
 
-  if (!isUserLoading && !canManageCompany) {
+  if (!isUserLoading && !canManageCompany && !viewInvoiceIdParam) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-8">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 mb-4 shadow-sm">
@@ -1117,7 +1144,7 @@ export default function InvoicesPage() {
     );
   }
 
-  if (!isAdmin && !enableInvoicing) {
+  if (!isAdmin && !enableInvoicing && !viewInvoiceIdParam) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-8">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 mb-4 shadow-sm">
@@ -1355,20 +1382,26 @@ export default function InvoicesPage() {
                   </td>
                   <td className="px-5 py-4 text-right">
                     <div className="flex items-center justify-end gap-1.5">
-                      {/* Status Selector */}
-                      <select
-                        value={parseInvoiceStatus(inv.status)}
-                        onChange={(e) =>
-                          updateStatusMutation.mutate({ id: inv.id, newStatus: Number(e.target.value) })
-                        }
-                        className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                      >
-                        <option value={0}>Draft</option>
-                        <option value={1}>Sent (Terkirim)</option>
-                        <option value={2}>Paid (Lunas)</option>
-                        <option value={3}>Overdue (Jatuh Tempo)</option>
-                        <option value={4}>Cancelled (Dibatalkan)</option>
-                      </select>
+                      {inv.isReceivedFromOtherCompany ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                          Diterima ({inv.companyName || "Perusahaan Lain"})
+                        </span>
+                      ) : (
+                        /* Status Selector */
+                        <select
+                          value={parseInvoiceStatus(inv.status)}
+                          onChange={(e) =>
+                            updateStatusMutation.mutate({ id: inv.id, newStatus: Number(e.target.value) })
+                          }
+                          className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                        >
+                          <option value={0}>Draft</option>
+                          <option value={1}>Sent (Terkirim)</option>
+                          <option value={2}>Paid (Lunas)</option>
+                          <option value={3}>Overdue (Jatuh Tempo)</option>
+                          <option value={4}>Cancelled (Dibatalkan)</option>
+                        </select>
+                      )}
 
                       {/* PDF Viewer / Print Button */}
                       <Button
@@ -1386,25 +1419,27 @@ export default function InvoicesPage() {
                         size="sm"
                         variant="outline"
                         onClick={() => setPreviewInvoice(inv)}
-                        title="Pratinjau Nota"
+                        title={inv.isReceivedFromOtherCompany ? "Lihat Invoice (Mode Baca)" : "Pratinjau Nota"}
                         className="text-xs"
                       >
                         <Eye className="h-3.5 w-3.5" />
                       </Button>
 
-                      {/* Tambah / Kelola Pembayaran */}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleOpenPaymentModal(inv)}
-                        title={parseInvoiceStatus(inv.status) === 2 ? "Lihat / Ubah Data Pembayaran" : "Tambah Pembayaran"}
-                        className="text-xs text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
-                      >
-                        <CreditCard className="h-3.5 w-3.5" />
-                      </Button>
+                      {/* Tambah / Kelola Pembayaran (hanya perusahaan pengirim) */}
+                      {!inv.isReceivedFromOtherCompany && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleOpenPaymentModal(inv)}
+                          title={parseInvoiceStatus(inv.status) === 2 ? "Lihat / Ubah Data Pembayaran" : "Tambah Pembayaran"}
+                          className="text-xs text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                        >
+                          <CreditCard className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
 
-                      {/* Edit */}
-                      {(isProjectManager || isAdmin) && (
+                      {/* Edit (hanya perusahaan pengirim) */}
+                      {!inv.isReceivedFromOtherCompany && (isProjectManager || isAdmin) && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -1416,8 +1451,8 @@ export default function InvoicesPage() {
                         </Button>
                       )}
 
-                      {/* Delete */}
-                      {(isProjectManager || isAdmin) && (
+                      {/* Delete (hanya perusahaan pengirim) */}
+                      {!inv.isReceivedFromOtherCompany && (isProjectManager || isAdmin) && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -2166,35 +2201,44 @@ export default function InvoicesPage() {
 
           {/* Modal Actions */}
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4 dark:border-gray-800 print:hidden">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-gray-500">Ubah Status:</span>
-              <select
-                value={parseInvoiceStatus(previewInvoice?.status)}
-                onChange={(e) => {
-                  const newSt = Number(e.target.value);
-                  updateStatusMutation.mutate({ id: previewInvoice.id, newStatus: newSt });
-                  setPreviewInvoice((prev: any) => (prev ? { ...prev, status: newSt } : prev));
-                }}
-                className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-              >
-                <option value={0}>Draft</option>
-                <option value={1}>Sent (Terkirim)</option>
-                <option value={2}>Paid (Lunas)</option>
-                <option value={3}>Overdue (Jatuh Tempo)</option>
-                <option value={4}>Cancelled (Dibatalkan)</option>
-              </select>
-            </div>
+            {previewInvoice?.isReceivedFromOtherCompany ? (
+              <div className="inline-flex items-center gap-2 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+                <Building2 className="h-3.5 w-3.5" />
+                Invoice diterima dari {previewInvoice?.companyName || "Perusahaan Lain"} (Mode Baca)
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-gray-500">Ubah Status:</span>
+                <select
+                  value={parseInvoiceStatus(previewInvoice?.status)}
+                  onChange={(e) => {
+                    const newSt = Number(e.target.value);
+                    updateStatusMutation.mutate({ id: previewInvoice.id, newStatus: newSt });
+                    setPreviewInvoice((prev: any) => (prev ? { ...prev, status: newSt } : prev));
+                  }}
+                  className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                >
+                  <option value={0}>Draft</option>
+                  <option value={1}>Sent (Terkirim)</option>
+                  <option value={2}>Paid (Lunas)</option>
+                  <option value={3}>Overdue (Jatuh Tempo)</option>
+                  <option value={4}>Cancelled (Dibatalkan)</option>
+                </select>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* Tombol Tangani Pembayaran untuk invoice terbuka */}
-              <Button
-                type="button"
-                onClick={() => handleOpenPaymentModal(previewInvoice)}
-                className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700 font-bold shadow-md shadow-emerald-500/20"
-              >
-                <CreditCard className="h-4 w-4" />
-                {parseInvoiceStatus(previewInvoice?.status) === 2 ? "Ubah Pembayaran" : "Tambah Pembayaran"}
-              </Button>
+              {/* Tombol Tangani Pembayaran (hanya perusahaan pengirim) */}
+              {!previewInvoice?.isReceivedFromOtherCompany && (
+                <Button
+                  type="button"
+                  onClick={() => handleOpenPaymentModal(previewInvoice)}
+                  className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700 font-bold shadow-md shadow-emerald-500/20"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  {parseInvoiceStatus(previewInvoice?.status) === 2 ? "Ubah Pembayaran" : "Tambah Pembayaran"}
+                </Button>
+              )}
 
               <Button variant="outline" onClick={() => setPreviewInvoice(null)}>
                 Tutup

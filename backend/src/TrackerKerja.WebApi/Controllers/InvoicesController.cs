@@ -17,15 +17,21 @@ public class InvoicesController : ControllerBase
     private readonly AppDbContext _context;
     private readonly ICurrentTenantService _tenantService;
     private readonly IWebHostEnvironment? _environment;
+    private readonly INotificationService? _notificationService;
 
     private static bool _tablesChecked = false;
     private static readonly SemaphoreSlim _tableLock = new(1, 1);
 
-    public InvoicesController(AppDbContext context, ICurrentTenantService tenantService, IWebHostEnvironment? environment = null)
+    public InvoicesController(
+        AppDbContext context,
+        ICurrentTenantService tenantService,
+        IWebHostEnvironment? environment = null,
+        INotificationService? notificationService = null)
     {
         _context = context;
         _tenantService = tenantService;
         _environment = environment;
+        _notificationService = notificationService;
     }
 
     private async Task EnsureInvoiceTablesAsync()
@@ -221,7 +227,10 @@ public class InvoicesController : ControllerBase
                dbUser.JobTitle.Equals("PM", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static InvoiceDto MapToInvoiceDto(Invoice inv) => new InvoiceDto(
+    private static InvoiceDto MapToInvoiceDto(
+        Invoice inv,
+        bool isReceivedFromOtherCompany = false,
+        int? recipientCompanyId = null) => new InvoiceDto(
         inv.Id,
         inv.InvoiceNumber,
         inv.CompanyId,
@@ -256,8 +265,174 @@ public class InvoicesController : ControllerBase
         inv.PaymentProofUrl,
         inv.PaymentNotes,
         inv.PaidAmount,
-        inv.ShortfallAmount
+        inv.ShortfallAmount,
+        isReceivedFromOtherCompany,
+        recipientCompanyId
     );
+
+    private async Task<int?> ResolveClientCompanyIdAsync(Invoice invoice)
+    {
+        if (invoice.ClientId.HasValue)
+        {
+            var client = await _context.Clients.IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == invoice.ClientId.Value);
+            if (client?.SourceCompanyId.HasValue == true && client.SourceCompanyId.Value != invoice.CompanyId)
+            {
+                return client.SourceCompanyId.Value;
+            }
+        }
+
+        var clientEmail = invoice.ClientEmail?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(clientEmail))
+        {
+            var compByEmail = await _context.Companies.IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c =>
+                    c.Id != invoice.CompanyId &&
+                    c.ContactEmail != null &&
+                    c.ContactEmail.ToLower() == clientEmail);
+            if (compByEmail != null) return compByEmail.Id;
+        }
+
+        var clientName = invoice.ClientName?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(clientName))
+        {
+            var compByName = await _context.Companies.IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c =>
+                    c.Id != invoice.CompanyId &&
+                    c.Name.ToLower() == clientName);
+            if (compByName != null) return compByName.Id;
+        }
+
+        return null;
+    }
+
+    private async Task<(HashSet<int> ClientIds, string? CompanyNameLower, string? CompanyEmailLower)> GetCompanyClientMatchContextAsync(int userCompanyId)
+    {
+        var comp = await _context.Companies.IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == userCompanyId);
+        var clientIds = (await _context.Clients.IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => c.SourceCompanyId == userCompanyId)
+            .Select(c => c.Id)
+            .ToListAsync())
+            .ToHashSet();
+
+        return (
+            clientIds,
+            comp?.Name?.Trim().ToLowerInvariant(),
+            comp?.ContactEmail?.Trim().ToLowerInvariant()
+        );
+    }
+
+    private static bool IsInvoiceDirectedToCompany(
+        Invoice inv,
+        int userCompanyId,
+        HashSet<int> clientIds,
+        string? companyNameLower,
+        string? companyEmailLower)
+    {
+        if (inv.CompanyId == userCompanyId) return false;
+        if (inv.Status == InvoiceStatus.Draft || inv.Status == InvoiceStatus.Cancelled) return false;
+
+        if (inv.ClientId.HasValue && clientIds.Contains(inv.ClientId.Value))
+        {
+            return true;
+        }
+        if (!string.IsNullOrWhiteSpace(companyEmailLower) &&
+            !string.IsNullOrWhiteSpace(inv.ClientEmail) &&
+            string.Equals(inv.ClientEmail.Trim(), companyEmailLower, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (!string.IsNullOrWhiteSpace(companyNameLower) &&
+            !string.IsNullOrWhiteSpace(inv.ClientName) &&
+            string.Equals(inv.ClientName.Trim(), companyNameLower, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private async Task<int> NotifyClientCompanyInvoiceSentAsync(Invoice invoice)
+    {
+        var recipientCompanyId = await ResolveClientCompanyIdAsync(invoice);
+        if (!recipientCompanyId.HasValue || recipientCompanyId.Value == invoice.CompanyId)
+        {
+            return 0;
+        }
+
+        var senderCompany = await _context.Companies.IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == invoice.CompanyId);
+        var senderName = senderCompany?.Name ?? "Perusahaan Pengirim";
+
+        var recipientUsers = await _context.Users.IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(u => u.CompanyId == recipientCompanyId.Value && u.IsActive && u.IsApproved)
+            .Select(u => u.Id)
+            .ToListAsync();
+
+        if (recipientUsers.Count == 0)
+        {
+            return 0;
+        }
+
+        var title = $"Invoice Baru dari {senderName}";
+        var message = $"Anda menerima invoice {invoice.InvoiceNumber} dari {senderName} senilai Rp {invoice.TotalAmount:N0}. Jatuh tempo: {invoice.DueDate:dd MMM yyyy}.";
+        var actionUrl = $"/invoices?viewInvoiceId={invoice.Id}";
+
+        int notifiedCount = 0;
+        foreach (var targetUserId in recipientUsers)
+        {
+            try
+            {
+                if (_notificationService != null)
+                {
+                    await _notificationService.SendNotificationAsync(
+                        targetUserId,
+                        recipientCompanyId.Value,
+                        title,
+                        message,
+                        "Invoice",
+                        actionUrl,
+                        _tenantService.UserId);
+                    notifiedCount++;
+                }
+                else
+                {
+                    _context.UserNotifications.Add(new UserNotification
+                    {
+                        UserId = targetUserId,
+                        CompanyId = recipientCompanyId.Value,
+                        Title = title,
+                        Message = message,
+                        Category = "Invoice",
+                        ActionUrl = actionUrl,
+                        IsRead = false,
+                        CreatedAt = DateTimeOffset.UtcNow,
+                        CreatedByUserId = _tenantService.UserId
+                    });
+                    notifiedCount++;
+                }
+            }
+            catch
+            {
+                // Jangan gagalkan perubahan status invoice bila satu notifikasi gagal
+            }
+        }
+
+        if (_notificationService == null && notifiedCount > 0)
+        {
+            await _context.SaveChangesAsync();
+        }
+
+        return notifiedCount;
+    }
 
     private async Task RecalculateInvoicePaymentsAsync(Invoice invoice, decimal addedAmount = 0m, int? excludePaymentId = null)
     {
@@ -313,24 +488,13 @@ public class InvoicesController : ControllerBase
         await EnsureInvoiceTablesAsync();
         var userCompanyId = await GetUserCompanyIdAsync();
         var query = _context.Invoices
+            .IgnoreQueryFilters()
             .Include(inv => inv.Company)
             .Include(inv => inv.Project)
             .Include(inv => inv.CreatedByUser)
             .Include(inv => inv.Items)
             .AsNoTracking()
             .AsQueryable();
-
-        if (!_tenantService.IsSuperAdmin)
-        {
-            if (userCompanyId.HasValue)
-            {
-                query = query.Where(inv => inv.CompanyId == userCompanyId.Value);
-            }
-        }
-        else if (companyId.HasValue)
-        {
-            query = query.Where(inv => inv.CompanyId == companyId.Value);
-        }
 
         if (projectId.HasValue)
         {
@@ -345,16 +509,40 @@ public class InvoicesController : ControllerBase
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim().ToLower();
-            query = query.Where(inv => inv.InvoiceNumber.ToLower().Contains(s) || 
+            query = query.Where(inv => inv.InvoiceNumber.ToLower().Contains(s) ||
                                        inv.ClientName.ToLower().Contains(s) ||
                                        (inv.ClientEmail != null && inv.ClientEmail.ToLower().Contains(s)));
         }
 
-        var invoices = await query
+        var allMatching = await query
             .OrderByDescending(inv => inv.CreatedAt)
             .ToListAsync();
 
-        var dtos = invoices.Select(MapToInvoiceDto).ToList();
+        List<InvoiceDto> dtos;
+        if (_tenantService.IsSuperAdmin)
+        {
+            var filtered = companyId.HasValue
+                ? allMatching.Where(inv => inv.CompanyId == companyId.Value).ToList()
+                : allMatching;
+            dtos = filtered.Select(inv => MapToInvoiceDto(inv, false, null)).ToList();
+        }
+        else if (userCompanyId.HasValue)
+        {
+            var (clientIds, compNameLower, compEmailLower) = await GetCompanyClientMatchContextAsync(userCompanyId.Value);
+            dtos = allMatching
+                .Where(inv => inv.CompanyId == userCompanyId.Value ||
+                              IsInvoiceDirectedToCompany(inv, userCompanyId.Value, clientIds, compNameLower, compEmailLower))
+                .Select(inv =>
+                {
+                    var isReceived = inv.CompanyId != userCompanyId.Value;
+                    return MapToInvoiceDto(inv, isReceived, isReceived ? userCompanyId.Value : null);
+                })
+                .ToList();
+        }
+        else
+        {
+            dtos = allMatching.Select(inv => MapToInvoiceDto(inv, false, null)).ToList();
+        }
 
         return Ok(new { success = true, data = dtos });
     }
@@ -483,8 +671,8 @@ public class InvoicesController : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetInvoiceById(int id)
     {
-        if (!await IsUserProjectManagerOrAboveAsync()) return AccessDeniedResult();
         var inv = await _context.Invoices
+            .IgnoreQueryFilters()
             .Include(i => i.Company)
             .Include(i => i.Project)
             .Include(i => i.CreatedByUser)
@@ -498,12 +686,27 @@ public class InvoicesController : ControllerBase
         }
 
         var userCompanyId = await GetUserCompanyIdAsync();
-        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && inv.CompanyId != userCompanyId.Value)
+        var isOwnerCompany = userCompanyId.HasValue && inv.CompanyId == userCompanyId.Value;
+        var isReceivedByClientCompany = false;
+
+        if (!_tenantService.IsSuperAdmin && userCompanyId.HasValue && !isOwnerCompany)
         {
-            return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses invoice ini." });
+            var (clientIds, compNameLower, compEmailLower) = await GetCompanyClientMatchContextAsync(userCompanyId.Value);
+            isReceivedByClientCompany = IsInvoiceDirectedToCompany(inv, userCompanyId.Value, clientIds, compNameLower, compEmailLower);
+            if (!isReceivedByClientCompany)
+            {
+                return StatusCode(403, new { success = false, message = "Anda tidak berhak mengakses invoice ini." });
+            }
+        }
+        else if (!_tenantService.IsSuperAdmin && isOwnerCompany && !await IsUserProjectManagerOrAboveAsync())
+        {
+            return AccessDeniedResult();
         }
 
-        var dto = MapToInvoiceDto(inv);
+        var dto = MapToInvoiceDto(
+            inv,
+            isReceivedFromOtherCompany: isReceivedByClientCompany,
+            recipientCompanyId: isReceivedByClientCompany ? userCompanyId : null);
 
         return Ok(new { success = true, data = dto });
     }
@@ -853,6 +1056,7 @@ public class InvoicesController : ControllerBase
             }
         }
 
+        var previousStatus = invoice.Status;
         invoice.ProjectId = request.ProjectId;
         invoice.ClientId = updatedClientId;
         invoice.ClientName = !string.IsNullOrWhiteSpace(updatedClientName) ? updatedClientName : invoice.ClientName;
@@ -910,6 +1114,12 @@ public class InvoicesController : ControllerBase
         try
         {
             await _context.SaveChangesAsync();
+
+            int clientNotifiedCount = 0;
+            if (previousStatus != InvoiceStatus.Sent && request.Status == InvoiceStatus.Sent)
+            {
+                clientNotifiedCount = await NotifyClientCompanyInvoiceSentAsync(invoice);
+            }
 
             var comp = await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == invoice.CompanyId);
             var proj = invoice.ProjectId.HasValue
@@ -976,6 +1186,7 @@ public class InvoicesController : ControllerBase
             return StatusCode(403, new { success = false, message = "Anda tidak berhak mengubah status invoice ini." });
         }
 
+        var previousStatus = invoice.Status;
         invoice.Status = request.Status;
         if (request.Status == InvoiceStatus.Paid)
         {
@@ -1010,7 +1221,17 @@ public class InvoicesController : ControllerBase
 
         await _context.SaveChangesAsync();
 
-        return Ok(new { success = true, message = "Status invoice berhasil diperbarui.", data = invoice });
+        int clientNotifiedCount = 0;
+        if (previousStatus != InvoiceStatus.Sent && request.Status == InvoiceStatus.Sent)
+        {
+            clientNotifiedCount = await NotifyClientCompanyInvoiceSentAsync(invoice);
+        }
+
+        var statusMsg = clientNotifiedCount > 0
+            ? $"Status invoice berhasil diperbarui ke Terkirim. Notifikasi telah dikirim ke {clientNotifiedCount} pengguna perusahaan client."
+            : "Status invoice berhasil diperbarui.";
+
+        return Ok(new { success = true, message = statusMsg, notifiedUsersCount = clientNotifiedCount, data = invoice });
     }
 
     [HttpPost("{id:int}/payment")]
