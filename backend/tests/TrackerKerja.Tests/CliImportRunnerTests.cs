@@ -98,6 +98,11 @@ public class CliImportRunnerTests
                 RecordsProcessed = 85
             });
         }
+
+        public IReadOnlyList<SyncCheckpointSummaryDto> GetActiveSyncCheckpoints(string? direction = null, string? target = null)
+            => Array.Empty<SyncCheckpointSummaryDto>();
+
+        public bool ClearSyncCheckpoint(string direction, string target) => false;
     }
 
     [Fact]

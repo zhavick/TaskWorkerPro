@@ -632,8 +632,42 @@ export default function ConfigurationPage() {
     refetchPing();
   };
 
-  const pushMutation = useMutation({
+  // Query active resumable sync checkpoint for current Host URL
+  const {
+    data: pushCheckpoints = [],
+    refetch: refetchPushCheckpoints,
+  } = useQuery<any[]>({
+    queryKey: ["syncCheckpoints", hostUrl.trim()],
+    queryFn: async () => {
+      if (!hostUrl.trim()) return [];
+      const res = await apiClient.get("/sync/checkpoints", {
+        params: { direction: "push", target: hostUrl.trim() },
+      });
+      return res.data?.data ?? [];
+    },
+    enabled: activeTab === "sync" && hostUrl.trim().length > 0,
+  });
+
+  const activePushCheckpoint = pushCheckpoints.length > 0 ? pushCheckpoints[0] : null;
+
+  const resetCheckpointMutation = useMutation({
     mutationFn: async () => {
+      const res = await apiClient.delete("/sync/checkpoints", {
+        params: { direction: "push", target: hostUrl.trim() },
+      });
+      return res.data;
+    },
+    onSuccess: (data: any) => {
+      toast.success(data?.message || "Checkpoint sinkronisasi berhasil direset.");
+      refetchPushCheckpoints();
+    },
+    onError: (err: any) => {
+      toast.error(err.response?.data?.message || "Gagal mereset checkpoint sinkronisasi.");
+    },
+  });
+
+  const pushMutation = useMutation({
+    mutationFn: async (opts?: { resumeFromCheckpoint?: boolean; resetCheckpoint?: boolean }) => {
       setSyncModalType("push");
       setSyncModalStatus("running");
       setSyncModalError(null);
@@ -642,7 +676,14 @@ export default function ConfigurationPage() {
 
       const res = await apiClient.post(
         "/sync/push",
-        { hostUrl, apiKey: syncApiKey, includeFiles, allowUntrustedSsl },
+        {
+          hostUrl,
+          apiKey: syncApiKey,
+          includeFiles,
+          allowUntrustedSsl,
+          resumeFromCheckpoint: opts?.resumeFromCheckpoint ?? true,
+          resetCheckpoint: opts?.resetCheckpoint ?? false,
+        },
         { timeout: 600_000 }
       );
       return res.data;
@@ -653,6 +694,7 @@ export default function ConfigurationPage() {
         setSyncModalStatus("error");
         setSyncModalError(failMsg);
         toast.error(failMsg);
+        refetchPushCheckpoints();
         return;
       }
       setSyncModalStatus("success");
@@ -663,6 +705,7 @@ export default function ConfigurationPage() {
         message: data?.message || "Data berhasil di-push ke host induk!",
       });
       toast.success(data.message || "Data berhasil di-push ke host induk!");
+      refetchPushCheckpoints();
       handleSyncSuccess(data);
     },
     onError: (err: any) => {
@@ -670,6 +713,7 @@ export default function ConfigurationPage() {
       const errMsg = err.response?.data?.message || err.message || "Gagal melakukan push ke host induk";
       setSyncModalError(errMsg);
       toast.error(errMsg);
+      refetchPushCheckpoints();
     },
   });
 
@@ -3440,6 +3484,52 @@ export default function ConfigurationPage() {
                 </div>
               </div>
 
+              {/* Resumable Checkpoint Banner */}
+              {activePushCheckpoint && (
+                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs dark:border-amber-900/50 dark:bg-amber-950/30">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-1">
+                      <p className="font-bold text-amber-900 dark:text-amber-300">
+                        Checkpoint Sinkronisasi Tersedia ({activePushCheckpoint.completedBatches}/{activePushCheckpoint.totalPlannedBatches} batch selesai)
+                      </p>
+                      <p className="text-amber-800 dark:text-amber-200/90">
+                        {activePushCheckpoint.remainingBatches} batch belum terimport ({activePushCheckpoint.completedRecordsCount} rekod &amp; {activePushCheckpoint.completedFilesCount} berkas sudah masuk). Melanjutkan hanya akan mengirim bagian yang belum terimport.
+                      </p>
+                      {activePushCheckpoint.lastErrorMessage && (
+                        <p className="text-[11px] text-rose-700 dark:text-rose-300 break-words">
+                          Error terakhir: {activePushCheckpoint.lastErrorMessage}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          pushMutation.mutate({
+                            resumeFromCheckpoint: true,
+                            resetCheckpoint: false,
+                          })
+                        }
+                        disabled={pushMutation.isPending}
+                        className="gap-1.5 bg-amber-600 text-xs font-semibold text-white hover:bg-amber-700"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${pushMutation.isPending ? "animate-spin" : ""}`} />
+                        Lanjutkan (Resume)
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => resetCheckpointMutation.mutate()}
+                        disabled={resetCheckpointMutation.isPending || pushMutation.isPending}
+                        className="text-xs"
+                      >
+                        Reset &amp; Mulai Ulang
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Action Buttons */}
               <div className="mt-6 flex flex-wrap items-center gap-2 pt-4 border-t border-gray-100 dark:border-gray-800">
                 <Button
@@ -5437,7 +5527,7 @@ export default function ConfigurationPage() {
                 disabled={compareLoading || !compareData}
                 onClick={() => {
                   setCompareOpen(false);
-                  if (compareDirection === "push") pushMutation.mutate();
+                  if (compareDirection === "push") pushMutation.mutate({ resumeFromCheckpoint: true, resetCheckpoint: false });
                   else pullMutation.mutate();
                 }}
                 className={cn(
@@ -5467,7 +5557,7 @@ export default function ConfigurationPage() {
         errorMessage={syncModalError}
         onRetry={() => {
           if (syncModalType === "pull") pullMutation.mutate();
-          else if (syncModalType === "push") pushMutation.mutate();
+          else if (syncModalType === "push") pushMutation.mutate({ resumeFromCheckpoint: true, resetCheckpoint: false });
           else if (syncModalType === "import-package" && importFile) importPackageMutation.mutate(importFile);
           else if (syncModalType === "export-zip") exportZipMutation.mutate();
           else if (syncModalType === "export-sql") exportSqlMutation.mutate();

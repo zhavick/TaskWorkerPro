@@ -36,7 +36,25 @@ public record SyncPushRequest
     public string ApiKey { get; init; } = string.Empty;
     public bool IncludeFiles { get; init; } = true;
     public bool AllowUntrustedSsl { get; init; } = false;
+    public bool ResumeFromCheckpoint { get; init; } = true;
+    public bool ResetCheckpoint { get; init; } = false;
 }
+
+public record SyncCheckpointSummaryDto(
+    string Direction,
+    string Target,
+    string Status,
+    int TotalPlannedBatches,
+    int CompletedBatches,
+    int CompletedDataBatches,
+    int CompletedFileBatches,
+    int RemainingBatches,
+    int CompletedRecordsCount,
+    int CompletedFilesCount,
+    string? LastErrorMessage,
+    DateTimeOffset StartedAt,
+    DateTimeOffset UpdatedAt
+);
 
 public record SyncPullRequest
 {

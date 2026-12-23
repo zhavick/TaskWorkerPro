@@ -447,6 +447,41 @@ public class SyncController : ControllerBase
         return Ok(new { success = true });
     }
 
+    [HttpGet("checkpoints")]
+    [Authorize]
+    public IActionResult GetCheckpoints([FromQuery] string? direction = null, [FromQuery] string? target = null)
+    {
+        if (!IsAdmin())
+        {
+            return Forbid();
+        }
+        var checkpoints = _syncService.GetActiveSyncCheckpoints(direction, target);
+        return Ok(new { success = true, data = checkpoints });
+    }
+
+    [HttpDelete("checkpoints")]
+    [Authorize]
+    public IActionResult DeleteCheckpoint([FromQuery] string direction = "push", [FromQuery] string target = "")
+    {
+        if (!IsAdmin())
+        {
+            return Forbid();
+        }
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return BadRequest(new { success = false, message = "Parameter 'target' wajib diisi." });
+        }
+        var removed = _syncService.ClearSyncCheckpoint(direction, target);
+        return Ok(new
+        {
+            success = true,
+            removed,
+            message = removed
+                ? "Checkpoint sinkronisasi berhasil direset. Sinkronisasi berikutnya akan dimulai dari awal."
+                : "Tidak ada checkpoint aktif untuk target tersebut."
+        });
+    }
+
     [HttpGet("history")]
     [HttpGet("summary")]
     [Authorize]

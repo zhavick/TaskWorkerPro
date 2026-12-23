@@ -19,6 +19,7 @@ public class SyncService : ISyncService
 {
     private readonly AppDbContext _context;
     private readonly string _uploadBasePath;
+    private readonly SyncCheckpointStore _checkpointStore;
     private readonly IHttpClientFactory? _httpClientFactory;
     private readonly ILogger<SyncService>? _logger;
 
@@ -46,6 +47,7 @@ public class SyncService : ISyncService
     {
         _context = context;
         _uploadBasePath = Path.GetFullPath(uploadBasePath);
+        _checkpointStore = new SyncCheckpointStore(_uploadBasePath);
         _httpClientFactory = httpClientFactory;
         _logger = logger;
 
@@ -53,6 +55,16 @@ public class SyncService : ISyncService
         {
             Directory.CreateDirectory(_uploadBasePath);
         }
+    }
+
+    public IReadOnlyList<SyncCheckpointSummaryDto> GetActiveSyncCheckpoints(string? direction = null, string? target = null)
+    {
+        return _checkpointStore.ListIncomplete(direction, target);
+    }
+
+    public bool ClearSyncCheckpoint(string direction, string target)
+    {
+        return _checkpointStore.Delete(direction, target);
     }
 
     public async Task<SyncPingResponse> GetLocalPingInfoAsync()
@@ -396,6 +408,13 @@ public class SyncService : ISyncService
                     throw new InvalidOperationException($"Zip Slip detected: {entry.FullName}");
                 }
 
+                // Lewati berkas jika sudah berhasil diekstrak pada percobaan sebelumnya dengan ukuran sama
+                if (File.Exists(destinationPath) && new FileInfo(destinationPath).Length == entry.Length)
+                {
+                    extractedFilesCount++;
+                    continue;
+                }
+
                 var destinationDir = Path.GetDirectoryName(destinationPath);
                 if (!string.IsNullOrEmpty(destinationDir))
                 {
@@ -411,9 +430,16 @@ public class SyncService : ISyncService
             var mergedCount = 0;
             if (dataEntry != null)
             {
+                var samplePaths = archive.Entries
+                    .Where(e => !string.IsNullOrWhiteSpace(e.Name))
+                    .Select(e => e.FullName)
+                    .Take(50)
+                    .ToList();
+                var zipCheckpointTarget = SyncCheckpointStore.BuildZipImportTargetKey(ms.Length, dataEntry.Length, archive.Entries.Count, samplePaths);
+
                 await using var dataStream = dataEntry.Open();
                 var data = await JsonSerializer.DeserializeAsync<SyncDatabaseData>(dataStream, JsonOptions) ?? new SyncDatabaseData();
-                mergedCount = await MergeDatabaseDataInBatchesAsync(data);
+                mergedCount = await MergeDatabaseDataInBatchesAsync(data, checkpointTarget: zipCheckpointTarget);
             }
             else if (sqlEntry != null)
             {
@@ -1565,37 +1591,100 @@ public class SyncService : ISyncService
 
     private async Task<int> MergeDatabaseDataInBatchesAsync(
         SyncDatabaseData data,
-        int maxRecordsPerBatch = SyncBatchPlanner.DefaultMaxRecordsPerBatch)
+        int maxRecordsPerBatch = SyncBatchPlanner.DefaultMaxRecordsPerBatch,
+        string? checkpointTarget = null)
     {
         var totalCount = SyncBatchPlanner.CountTotalRecords(data);
-        if (totalCount <= maxRecordsPerBatch)
+        if (totalCount <= maxRecordsPerBatch && string.IsNullOrEmpty(checkpointTarget))
         {
             return await MergeDatabaseDataAsync(data);
         }
 
         var slices = SyncBatchPlanner.PartitionDataByDomainAndTime(data, maxRecordsPerBatch);
-        var totalMerged = 0;
-        for (int i = 0; i < slices.Count; i++)
+        SyncCheckpointState? checkpoint = null;
+        if (!string.IsNullOrEmpty(checkpointTarget))
         {
-            var slice = slices[i];
-            var progressPct = 18 + (int)Math.Round((i + 1.0) / Math.Max(1, slices.Count) * 78.0);
-            SyncImportJobTracker.UpdateCurrentProgress(
-                Math.Clamp(progressPct, 18, 96),
-                $"Memproses Batch {i + 1}/{slices.Count}: {slice.DomainLabel} (Periode {slice.PeriodLabel})...",
-                totalMerged);
-
-            totalMerged += await MergeDatabaseDataAsync(slice.Data);
-            _context.ChangeTracker.Clear();
-            await Task.Yield();
+            checkpoint = _checkpointStore.Load("import_zip", checkpointTarget) ?? new SyncCheckpointState
+            {
+                Direction = "import_zip",
+                Target = checkpointTarget,
+                Status = "InProgress",
+                TotalPlannedBatches = slices.Count
+            };
+            checkpoint.TotalPlannedBatches = slices.Count;
+            checkpoint.Status = "InProgress";
         }
 
-        return totalMerged;
+        var totalMerged = checkpoint?.CompletedRecordsCount ?? 0;
+        try
+        {
+            for (int i = 0; i < slices.Count; i++)
+            {
+                var slice = slices[i];
+                var sliceKey = SyncCheckpointStore.BuildDataSliceKey(slice);
+                if (checkpoint != null && checkpoint.CompletedBatchKeys.Contains(sliceKey))
+                {
+                    var skipPct = 18 + (int)Math.Round((i + 1.0) / Math.Max(1, slices.Count) * 78.0);
+                    SyncImportJobTracker.UpdateCurrentProgress(
+                        Math.Clamp(skipPct, 18, 96),
+                        $"Melewati Batch {i + 1}/{slices.Count} (sudah terimport): {slice.DomainLabel} ({slice.PeriodLabel})...",
+                        totalMerged);
+                    continue;
+                }
+
+                var progressPct = 18 + (int)Math.Round((i + 1.0) / Math.Max(1, slices.Count) * 78.0);
+                SyncImportJobTracker.UpdateCurrentProgress(
+                    Math.Clamp(progressPct, 18, 96),
+                    $"Memproses Batch {i + 1}/{slices.Count}: {slice.DomainLabel} (Periode {slice.PeriodLabel})...",
+                    totalMerged);
+
+                var mergedSlice = await MergeDatabaseDataAsync(slice.Data);
+                totalMerged += mergedSlice;
+
+                if (checkpoint != null)
+                {
+                    checkpoint.CompletedBatchKeys.Add(sliceKey);
+                    checkpoint.CompletedDataBatches++;
+                    checkpoint.CompletedRecordsCount = totalMerged;
+                    _checkpointStore.Save(checkpoint);
+                }
+
+                _context.ChangeTracker.Clear();
+                await Task.Yield();
+            }
+
+            if (checkpoint != null && !string.IsNullOrEmpty(checkpointTarget))
+            {
+                _checkpointStore.Delete("import_zip", checkpointTarget);
+            }
+
+            return totalMerged;
+        }
+        catch (Exception ex)
+        {
+            if (checkpoint != null)
+            {
+                checkpoint.Status = "Failed";
+                checkpoint.LastErrorMessage = ex.Message;
+                _checkpointStore.Save(checkpoint);
+            }
+            throw;
+        }
     }
 
     public async Task<SyncOperationResult> PushToHostAsync(SyncPushRequest request, string? triggeredByUserId)
     {
         var cleanUrl = request.HostUrl.TrimEnd('/');
         var candidates = await GetCandidateApiKeysAsync(request.ApiKey);
+
+        if (request.ResetCheckpoint || !request.ResumeFromCheckpoint)
+        {
+            _checkpointStore.Delete("push", cleanUrl);
+        }
+
+        var hasActiveCheckpoint = request.ResumeFromCheckpoint &&
+                                  !request.ResetCheckpoint &&
+                                  _checkpointStore.Load("push", cleanUrl) != null;
 
         if (request.IncludeFiles)
         {
@@ -1612,6 +1701,7 @@ public class SyncService : ISyncService
         int totalEntities = dbOnlyPayload.Manifest.EntityCount;
 
         bool shouldBatchProactively =
+            hasActiveCheckpoint ||
             totalEntities > SyncBatchPlanner.DefaultMaxRecordsPerBatch ||
             fileBatches.Count > 1 ||
             (fileBatches.Count == 1 &&
@@ -1787,7 +1877,30 @@ public class SyncService : ISyncService
         int totalRecordsProcessed = 0;
         int totalFilesSent = 0;
         int executedBatches = 0;
+        int skippedBatches = 0;
         string? workingKey = null;
+
+        var checkpoint = (request.ResumeFromCheckpoint && !request.ResetCheckpoint)
+            ? _checkpointStore.Load("push", cleanUrl)
+            : null;
+        if (checkpoint == null)
+        {
+            checkpoint = new SyncCheckpointState
+            {
+                Direction = "push",
+                Target = cleanUrl,
+                Status = "InProgress",
+                TotalPlannedBatches = totalPlannedBatches,
+                StartedAt = DateTimeOffset.UtcNow
+            };
+        }
+        else
+        {
+            checkpoint.TotalPlannedBatches = totalPlannedBatches;
+            checkpoint.Status = "InProgress";
+            checkpoint.LastErrorMessage = null;
+        }
+        _checkpointStore.Save(checkpoint);
 
         try
         {
@@ -1795,6 +1908,15 @@ public class SyncService : ISyncService
             for (int i = 0; i < dataSlices.Count; i++)
             {
                 var slice = dataSlices[i];
+                var sliceKey = SyncCheckpointStore.BuildDataSliceKey(slice);
+                if (checkpoint.CompletedBatchKeys.Contains(sliceKey))
+                {
+                    skippedBatches++;
+                    batchDetails.Add(
+                        $"Batch Data {i + 1}/{dataSlices.Count} [{slice.DomainLabel} | Periode {slice.PeriodLabel}]: dilewati (sudah terimport sebelumnya)");
+                    continue;
+                }
+
                 var (sentOk, keyUsed, recs, subBatches, errMsg) = await SendDataSliceWithAutoSplitAsync(
                     cleanUrl,
                     workingKey != null ? new List<string> { workingKey } : candidateKeys,
@@ -1805,11 +1927,15 @@ public class SyncService : ISyncService
 
                 if (!sentOk)
                 {
+                    checkpoint.Status = "Failed";
+                    checkpoint.LastErrorMessage = $"Batch data {i + 1}/{totalPlannedBatches} [{slice.DomainLabel} - Periode {slice.PeriodLabel}] gagal: {errMsg}";
+                    _checkpointStore.Save(checkpoint);
+
                     return await RecordAndReturnBatchFailureAsync(
                         cleanUrl,
                         triggeredByUserId,
-                        $"Batch data {i + 1}/{totalPlannedBatches} [{slice.DomainLabel} - Periode {slice.PeriodLabel}] gagal: {errMsg}",
-                        totalRecordsProcessed,
+                        $"{checkpoint.LastErrorMessage} (Progres tersimpan: {checkpoint.CompletedDataBatches + checkpoint.CompletedFileBatches}/{totalPlannedBatches} batch selesai — jalankan ulang sinkronisasi untuk melanjutkan bagian yang belum terimport.)",
+                        checkpoint.CompletedRecordsCount,
                         batchDetails);
                 }
 
@@ -1821,6 +1947,11 @@ public class SyncService : ISyncService
 
                 executedBatches += subBatches;
                 totalRecordsProcessed += recs;
+                checkpoint.CompletedBatchKeys.Add(sliceKey);
+                checkpoint.CompletedDataBatches++;
+                checkpoint.CompletedRecordsCount += recs;
+                _checkpointStore.Save(checkpoint);
+
                 batchDetails.Add(
                     $"Batch Data {i + 1}/{dataSlices.Count} [{slice.DomainLabel} | Periode {slice.PeriodLabel}]: {slice.RecordCount} rekod berhasil dikirim" +
                     (subBatches > 1 ? $" ({subBatches} sub-batch)" : ""));
@@ -1842,7 +1973,10 @@ public class SyncService : ISyncService
                     emptyPayload);
                 if (!ok)
                 {
-                    return await RecordAndReturnBatchFailureAsync(cleanUrl, triggeredByUserId, err ?? "Gagal mengirim payload kosong.", 0, batchDetails);
+                    checkpoint.Status = "Failed";
+                    checkpoint.LastErrorMessage = err ?? "Gagal mengirim payload kosong.";
+                    _checkpointStore.Save(checkpoint);
+                    return await RecordAndReturnBatchFailureAsync(cleanUrl, triggeredByUserId, checkpoint.LastErrorMessage, 0, batchDetails);
                 }
                 if (!string.IsNullOrEmpty(keyUsed))
                 {
@@ -1856,6 +1990,15 @@ public class SyncService : ISyncService
             for (int fIdx = 0; fIdx < fileSlices.Count; fIdx++)
             {
                 var fileSlice = fileSlices[fIdx];
+                var fileKey = SyncCheckpointStore.BuildFileSliceKey(fileSlice);
+                if (checkpoint.CompletedBatchKeys.Contains(fileKey))
+                {
+                    skippedBatches++;
+                    batchDetails.Add(
+                        $"Batch Berkas {fIdx + 1}/{fileSlices.Count} [Periode {fileSlice.PeriodLabel}]: dilewati (sudah terimport sebelumnya)");
+                    continue;
+                }
+
                 var keysToUse = workingKey != null ? new List<string> { workingKey } : candidateKeys;
 
                 var (fileOk, keyUsed, subFileBatches, fileErr) = await SendFileSliceWithAutoSplitAsync(
@@ -1863,15 +2006,20 @@ public class SyncService : ISyncService
                     keysToUse,
                     request.AllowUntrustedSsl,
                     dbOnlyPayload.Manifest.SourceInstance,
-                    fileSlice);
+                    fileSlice,
+                    checkpoint);
 
                 if (!fileOk)
                 {
+                    checkpoint.Status = "Failed";
+                    checkpoint.LastErrorMessage = $"Batch berkas {fIdx + 1}/{fileSlices.Count} [Periode {fileSlice.PeriodLabel}] gagal: {fileErr}";
+                    _checkpointStore.Save(checkpoint);
+
                     return await RecordAndReturnBatchFailureAsync(
                         cleanUrl,
                         triggeredByUserId,
-                        $"Batch berkas {fIdx + 1}/{fileSlices.Count} [Periode {fileSlice.PeriodLabel}] gagal: {fileErr}",
-                        totalRecordsProcessed,
+                        $"{checkpoint.LastErrorMessage} (Progres tersimpan: {checkpoint.CompletedDataBatches + checkpoint.CompletedFileBatches}/{totalPlannedBatches} batch selesai — jalankan ulang sinkronisasi untuk melanjutkan bagian yang belum terimport.)",
+                        checkpoint.CompletedRecordsCount,
                         batchDetails);
                 }
 
@@ -1883,6 +2031,11 @@ public class SyncService : ISyncService
 
                 executedBatches += subFileBatches;
                 totalFilesSent += fileSlice.Files.Count;
+                checkpoint.CompletedBatchKeys.Add(fileKey);
+                checkpoint.CompletedFileBatches++;
+                checkpoint.CompletedFilesCount += fileSlice.Files.Count;
+                _checkpointStore.Save(checkpoint);
+
                 var mbLabel = $"{fileSlice.TotalRawBytes / (1024.0 * 1024.0):F2} MB";
                 batchDetails.Add(
                     $"Batch Berkas {fIdx + 1}/{fileSlices.Count} [Periode {fileSlice.PeriodLabel}]: {fileSlice.Files.Count} berkas ({mbLabel}) berhasil dikirim" +
@@ -1894,6 +2047,9 @@ public class SyncService : ISyncService
                 }
             }
 
+            // Seluruh batch tuntas -> bersihkan checkpoint agar sinkronisasi berikutnya berjalan segar
+            _checkpointStore.Delete("push", cleanUrl);
+
             _context.SyncHistories.Add(new SyncHistory
             {
                 Direction = SyncDirection.Push,
@@ -1903,8 +2059,9 @@ public class SyncService : ISyncService
                 FileSizeBytes = uploadsSize,
                 SummaryJson = JsonSerializer.Serialize(new
                 {
-                    Mode = "BatchedByDataAndTime",
+                    Mode = skippedBatches > 0 ? "ResumedBatchedByDataAndTime" : "BatchedByDataAndTime",
                     TotalBatches = executedBatches,
+                    SkippedBatches = skippedBatches,
                     DataBatches = dataSlices.Count,
                     FileBatches = fileSlices.Count,
                     RecordsProcessed = totalRecordsProcessed,
@@ -1914,10 +2071,14 @@ public class SyncService : ISyncService
             });
             await _context.SaveChangesAsync();
 
+            var resumeNote = skippedBatches > 0
+                ? $" (Melanjutkan checkpoint: {skippedBatches} batch sebelumnya dilewati.)"
+                : string.Empty;
+
             return new SyncOperationResult
             {
                 Success = true,
-                Message = $"Sinkronisasi bertahap (multi-batch data & waktu) berhasil: {totalRecordsProcessed} rekod dan {totalFilesSent} berkas dikirim dalam {executedBatches} batch.",
+                Message = $"Sinkronisasi bertahap berhasil: {totalRecordsProcessed} rekod dan {totalFilesSent} berkas dikirim dalam {executedBatches} batch.{resumeNote}",
                 RecordsProcessed = totalRecordsProcessed,
                 FileSizeBytes = uploadsSize,
                 Status = SyncStatus.Success,
@@ -1926,11 +2087,15 @@ public class SyncService : ISyncService
         }
         catch (Exception ex)
         {
+            checkpoint.Status = "Failed";
+            checkpoint.LastErrorMessage = $"Push multi-batch terhenti: {ex.Message}";
+            _checkpointStore.Save(checkpoint);
+
             return await RecordAndReturnBatchFailureAsync(
                 cleanUrl,
                 triggeredByUserId,
-                $"Push multi-batch terhenti: {ex.Message}",
-                totalRecordsProcessed,
+                $"{checkpoint.LastErrorMessage} (Progres tersimpan — jalankan ulang sinkronisasi untuk melanjutkan.)",
+                checkpoint.CompletedRecordsCount,
                 batchDetails);
         }
     }
@@ -2002,7 +2167,8 @@ public class SyncService : ISyncService
         List<string> candidateKeys,
         bool allowUntrustedSsl,
         string sourceInstance,
-        SyncFileBatchSlice fileSlice)
+        SyncFileBatchSlice fileSlice,
+        SyncCheckpointState? checkpoint = null)
     {
         if (fileSlice.Files.Count == 0)
         {
@@ -2012,7 +2178,7 @@ public class SyncService : ISyncService
         // Jika berkas tunggal raksasa (> 85 MB), coba kompres dulu; bila Base64 > 120 MB kirim via binary chunk stream
         if (fileSlice.RequiresBinaryChunkStream && fileSlice.Files.Count == 1)
         {
-            return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0]);
+            return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0], checkpoint);
         }
 
         string zipBase64 = await SyncBatchPlanner.BuildFilesZipBase64Async(fileSlice.Files);
@@ -2020,7 +2186,7 @@ public class SyncService : ISyncService
         {
             if (fileSlice.Files.Count == 1)
             {
-                return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0]);
+                return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0], checkpoint);
             }
 
             int mid = fileSlice.Files.Count / 2;
@@ -2029,13 +2195,15 @@ public class SyncService : ISyncService
 
             var leftRes = await SendFileSliceWithAutoSplitAsync(
                 cleanUrl, candidateKeys, allowUntrustedSsl, sourceInstance,
-                new SyncFileBatchSlice(fileSlice.PeriodLabel, leftFiles, leftFiles.Sum(f => f.SizeBytes), false));
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, leftFiles, leftFiles.Sum(f => f.SizeBytes), false),
+                checkpoint);
             if (!leftRes.Success) return leftRes;
 
             var nextKeys = leftRes.WorkingKey != null ? new List<string> { leftRes.WorkingKey } : candidateKeys;
             var rightRes = await SendFileSliceWithAutoSplitAsync(
                 cleanUrl, nextKeys, allowUntrustedSsl, sourceInstance,
-                new SyncFileBatchSlice(fileSlice.PeriodLabel, rightFiles, rightFiles.Sum(f => f.SizeBytes), false));
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, rightFiles, rightFiles.Sum(f => f.SizeBytes), false),
+                checkpoint);
             return (rightRes.Success, rightRes.WorkingKey ?? leftRes.WorkingKey, leftRes.SubBatchCount + rightRes.SubBatchCount, rightRes.Error);
         }
 
@@ -2073,19 +2241,21 @@ public class SyncService : ISyncService
 
             var leftRes = await SendFileSliceWithAutoSplitAsync(
                 cleanUrl, candidateKeys, allowUntrustedSsl, sourceInstance,
-                new SyncFileBatchSlice(fileSlice.PeriodLabel, leftFiles, leftFiles.Sum(f => f.SizeBytes), false));
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, leftFiles, leftFiles.Sum(f => f.SizeBytes), false),
+                checkpoint);
             if (!leftRes.Success) return leftRes;
 
             var nextKeys = leftRes.WorkingKey != null ? new List<string> { leftRes.WorkingKey } : candidateKeys;
             var rightRes = await SendFileSliceWithAutoSplitAsync(
                 cleanUrl, nextKeys, allowUntrustedSsl, sourceInstance,
-                new SyncFileBatchSlice(fileSlice.PeriodLabel, rightFiles, rightFiles.Sum(f => f.SizeBytes), false));
+                new SyncFileBatchSlice(fileSlice.PeriodLabel, rightFiles, rightFiles.Sum(f => f.SizeBytes), false),
+                checkpoint);
             return (rightRes.Success, rightRes.WorkingKey ?? leftRes.WorkingKey, leftRes.SubBatchCount + rightRes.SubBatchCount, rightRes.Error);
         }
 
         if (isTooLarge && fileSlice.Files.Count == 1)
         {
-            return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0]);
+            return await SendLargeSingleFileBinaryChunksAsync(cleanUrl, candidateKeys, allowUntrustedSsl, fileSlice.Files[0], checkpoint);
         }
 
         return (false, keyUsed, 0, err);
@@ -2095,7 +2265,8 @@ public class SyncService : ISyncService
         string cleanUrl,
         List<string> candidateKeys,
         bool allowUntrustedSsl,
-        SyncFileEntryPlan file)
+        SyncFileEntryPlan file,
+        SyncCheckpointState? checkpoint = null)
     {
         if (!File.Exists(file.FullPath))
         {
@@ -2116,7 +2287,14 @@ public class SyncService : ISyncService
 
         for (int chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++)
         {
+            var chunkKey = SyncCheckpointStore.BuildFileChunkKey(relPath, chunkIndex, totalChunks, totalBytes);
             int bytesToRead = (int)Math.Min(chunkSize, totalBytes - fs.Position);
+            if (checkpoint != null && checkpoint.CompletedBatchKeys.Contains(chunkKey))
+            {
+                fs.Seek(bytesToRead, SeekOrigin.Current);
+                continue;
+            }
+
             int read = 0;
             while (read < bytesToRead)
             {
@@ -2165,6 +2343,12 @@ public class SyncService : ISyncService
             if (!chunkSent)
             {
                 return (false, resolvedKey, chunkIndex, $"Gagal mengirim chunk {chunkIndex + 1}/{totalChunks} berkas '{relPath}': {lastErr}");
+            }
+
+            if (checkpoint != null)
+            {
+                checkpoint.CompletedBatchKeys.Add(chunkKey);
+                _checkpointStore.Save(checkpoint);
             }
         }
 

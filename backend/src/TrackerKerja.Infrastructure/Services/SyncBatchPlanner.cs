@@ -582,6 +582,8 @@ public static class SyncBatchPlanner
         if (maxSingleZipFileBytes < maxRawBatchBytes) maxSingleZipFileBytes = Math.Max(maxRawBatchBytes, DefaultMaxSingleZipFileBytes);
 
         var filePlans = Directory.GetFiles(uploadBasePath, "*.*", SearchOption.AllDirectories)
+            .Where(fullPath => !fullPath.Contains($"{Path.DirectorySeparatorChar}.sync-checkpoints{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
+                            && !fullPath.Contains("/.sync-checkpoints/", StringComparison.OrdinalIgnoreCase))
             .Select(fullPath =>
             {
                 var info = new FileInfo(fullPath);

@@ -17,4 +17,6 @@ public interface ISyncService
     Task<SyncOperationResult> PullFromHostAsync(SyncPullRequest request, string? triggeredByUserId);
     Task<int> ClearTransactionalDataAsync();
     Task<IReadOnlyList<SyncHistoryDto>> GetSyncHistoryAsync(int limit = 30);
+    IReadOnlyList<SyncCheckpointSummaryDto> GetActiveSyncCheckpoints(string? direction = null, string? target = null);
+    bool ClearSyncCheckpoint(string direction, string target);
 }
